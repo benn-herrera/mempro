@@ -23,7 +23,7 @@ so the run is serial.
 | P5 | `ROADMAP.md` — Far-horizon's 7 items | landed | mechanical: own model, owner's direction |
 | P6 | `ROADMAP.md` — Parked plans; `justfile`; CONVENTIONS "Docs stay current" | landed | mechanical: own model, owner's direction |
 | P7 | `ACTIVE_PLAN_REVIEW.md` — post-plan review | landed | expert |
-| P8 | Post-plan burndown | drafted | mechanical: own model, owner's direction |
+| P8 | Post-plan burndown | in progress | mechanical: own model, owner's direction |
 
 ## Facts shared by P1–P6
 
@@ -224,7 +224,93 @@ Lifetime: shipped. Done-line: `just roadmap-check` green with `ACTIVE_PLAN_REVIE
 
 ## P8 — Post-plan burndown
 
-Drafted from `ACTIVE_PLAN_REVIEW.md` once the post-plan review lands.
+Drafted from `ACTIVE_PLAN_REVIEW.md`: the findings that cite a rule the project
+states, and only those. Scope: `justfile` (`roadmap-check` only),
+`PROJECT_DOCS/CONVENTIONS/build-test/docs-stay-current.md`, and `ROADMAP.md`
+(three ticket bodies' indentation).
 
-Lifetime: shipped. Done-line: named when the burndown's work list is written, from what it
-touches.
+**R1 — the leaf stops contradicting itself.** In `docs-stay-current.md`, replace
+
+```
+ROADMAP.md is updated when an item ships or is superseded; a known defect is a ROADMAP item,
+checked off by the change that fixes it.
+```
+
+with
+
+```
+ROADMAP.md is updated when an item ships or is superseded; a known defect is a ROADMAP item,
+removed by the change that fixes it.
+```
+
+That paragraph is then the leaf's one statement of the rule; the bullet's own second copy of it
+goes with R6's edit below.
+
+**R2, R3, R4, R5, R6, R7 — the recipe.** Replace the `roadmap-check:` line and its body — the
+file's last recipe, `justfile:515-520` — with:
+
+```make
+# Check ROADMAP.md's shape: no bold or bullet item outside a ticket, no checked-off item.
+roadmap-check:
+    @[[ -f '{{ ROADMAP_FILE }}' ]] || { echo "roadmap-check: no such file: {{ ROADMAP_FILE }}" >&2; exit 1; }
+    just docdicer check-roadmap '{{ ROADMAP_FILE }}'
+    awk '/^[[:space:]]*(```|~~~)/ { f = !f } \
+         !f && /^##?[^#]/ { t = 0 } \
+         !f && /^###[^#]/ { t = 1 } \
+         /^[[:space:]]*- \[[xX]\]/ { printf "roadmap-check: %s:%d: finished item still present: %s\n", FILENAME, FNR, $0 ; bad = 1 ; next } \
+         !f && (/^[[:space:]]*([-*+] |[0-9]+[.)] )/ || /^[[:space:]]*\*\*/) { \
+           if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, FNR, $0 ; bad = 1 } \
+           next } \
+         END { exit bad }' '{{ ROADMAP_FILE }}'
+```
+
+The comment block already above `ROADMAP_FILE` stays as it is; the new comment goes directly
+above the recipe line. By finding: fenced blocks tracked (R2); `#` closes a ticket (R3); both
+expansions quoted (R4); a missing file named before awk sees it (R5); a checked-off item flagged
+anywhere, which is what lets the bullet claim that clause (R6); the list description (R7).
+
+**R6 (second half) — the bullet's claim.** In the `**Shape.**` bullet of the same leaf, replace
+
+```
+  or bullet item never stands at category level, and a finished item is removed, never checked
+  off. `just roadmap-check` holds this.
+```
+
+with
+
+```
+  or bullet item never stands at category level. `just roadmap-check` fails on that, and on any
+  item still carrying a checkbox.
+```
+
+The removal rule then stands once, in R1's paragraph, and the recipe's claim is exact.
+
+**R10 (format half) — three bodies.** In `ROADMAP.md`, the bodies of
+`### U9 Restart persistence`, `### U10 Model family` and `### U11 CONVENTIONS rule` are indented
+two spaces; remove exactly two leading spaces from each of their lines, 17 in all
+(`grep -cE '^  [^ ]' ROADMAP.md` reads 22 before, 5 after — the five remaining are the
+Parked-plans continuations). Their text does not otherwise change: `U11`'s `Not adopted.**`
+fragment and `U7`'s headless last sentence are content, and wait on the owner.
+
+**Not in this list.** R8 (nothing invokes `roadmap-check`) edits the checkpoint gate's definition
+in CONVENTIONS, which is the owner's call. R9 (three dangling U-tags) is content the prune pass
+takes up. R11 was declined when the plan was approved. R12 is upstream.
+
+**Acceptance, each run recorded under `.devpro-temp/`.** `roadmap-check` on `ROADMAP.md`, green;
+`grep -cE '^  [^ ]' ROADMAP.md` reading 5; `just docdicer check-roadmap ROADMAP.md` at tickets
+81. Then four fixture copies, each `ROADMAP.md` with one line changed or inserted, run as
+`just ROADMAP_FILE=.devpro-temp/<name>.md roadmap-check`, each failing with the named awk line:
+
+| fixture | change | must print |
+|---|---|---|
+| `-a-` | under `## Parked plans`, before its ticket: a line `- probe item` | `item outside a ticket:` |
+| `-b-` | the same, with `# H1` inserted above the bullet and below the ticket | `item outside a ticket:` |
+| `-c-` | inside any ticket: a line `- [x] done item` | `finished item still present:` |
+| `-d-` | a copy of `ROADMAP.md` at a path containing a space | the same green line as `ROADMAP.md` |
+
+A fifth run, `just ROADMAP_FILE=.devpro-temp/absent.md roadmap-check`, fails printing
+`no such file:` before `docdicer` reports anything. The bullet `- probe item` is a plain bullet on
+purpose: opened `- **`, `check-roadmap` fails first and the awk never runs.
+
+Lifetime: shipped. Done-line: `just roadmap-check` — all three commands green —
+and `just docdicer check-roadmap ROADMAP.md` reporting tickets 81.
