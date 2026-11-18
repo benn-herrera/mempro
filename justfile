@@ -512,9 +512,15 @@ import? '.opencode/plugins/devpro/skills/docdicer/tools/runner-snippets/docdicer
 # just ROADMAP_FILE=.devpro-temp/roadmap-before.md roadmap-check
 ROADMAP_FILE := "ROADMAP.md"
 
+# Check ROADMAP.md's shape: no bold or bullet item outside a ticket, no checked-off item.
 roadmap-check:
-    just docdicer check-roadmap {{ ROADMAP_FILE }}
-    awk '/^##[^#]/ { t = 0 } /^###[^#]/ { t = 1 } \
-         /^[[:space:]]*([-*+] |[0-9]+[.)] )/ || /^[[:space:]]*\*\*/ { \
-           if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, NR, $0; bad = 1 } ; next } \
-         END { exit bad }' {{ ROADMAP_FILE }}
+    @[[ -f '{{ ROADMAP_FILE }}' ]] || { echo "roadmap-check: no such file: {{ ROADMAP_FILE }}" >&2; exit 1; }
+    just docdicer check-roadmap '{{ ROADMAP_FILE }}'
+    awk '/^[[:space:]]*(```|~~~)/ { f = !f } \
+         !f && /^##?[^#]/ { t = 0 } \
+         !f && /^###[^#]/ { t = 1 } \
+         /^[[:space:]]*- \[[xX]\]/ { printf "roadmap-check: %s:%d: finished item still present: %s\n", FILENAME, FNR, $0 ; bad = 1 ; next } \
+         !f && (/^[[:space:]]*([-*+] |[0-9]+[.)] )/ || /^[[:space:]]*\*\*/) { \
+           if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, FNR, $0 ; bad = 1 } \
+           next } \
+         END { exit bad }' '{{ ROADMAP_FILE }}'

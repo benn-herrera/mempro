@@ -23,7 +23,7 @@ so the run is serial.
 | P5 | `ROADMAP.md` — Far-horizon's 7 items | landed | mechanical: own model, owner's direction |
 | P6 | `ROADMAP.md` — Parked plans; `justfile`; CONVENTIONS "Docs stay current" | landed | mechanical: own model, owner's direction |
 | P7 | `ACTIVE_PLAN_REVIEW.md` — post-plan review | landed | expert |
-| P8 | Post-plan burndown | in progress | mechanical: own model, owner's direction |
+| P8 | Post-plan burndown | landed | mechanical: own model, owner's direction |
 
 ## Facts shared by P1–P6
 
@@ -280,7 +280,7 @@ with
 
 ```
   or bullet item never stands at category level. `just roadmap-check` fails on that, and on any
-  item still carrying a checkbox.
+  item checked off with `[x]`.
 ```
 
 The removal rule then stands once, in R1's paragraph, and the recipe's claim is exact.

@@ -36,27 +36,27 @@ never enters memory, whatever opencode's transcript shows: mempro composes its o
 and the transcript does not decide what enters it.
 
 ### U9 Restart persistence
-  After a service restart the model sees no earlier conversation
-  while the TUI shows all of it (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §3); today only the working set
-  reloads. (a) Persist in-run history and the turn counter. (b) Rebuild them from opencode's stored
-  messages. (c) Accept: threads carry the memory. Sets a SPEC continuity outcome (SPEC §1.6,
-  §4.5.8), and settles SPEC §4.3.3's rollback, which restores run-volatile state whose restart
-  persistence is this question. The same counter drives turn-based decay and the unknown-thread-id
-  owner fallback through the stored `last_engaged_turn` (`internal/turn/closure.go`
-  `decayEligible`). **Decide before A8.**
+After a service restart the model sees no earlier conversation
+while the TUI shows all of it (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §3); today only the working set
+reloads. (a) Persist in-run history and the turn counter. (b) Rebuild them from opencode's stored
+messages. (c) Accept: threads carry the memory. Sets a SPEC continuity outcome (SPEC §1.6,
+§4.5.8), and settles SPEC §4.3.3's rollback, which restores run-volatile state whose restart
+persistence is this question. The same counter drives turn-based decay and the unknown-thread-id
+owner fallback through the stored `last_engaged_turn` (`internal/turn/closure.go`
+`decayEligible`). **Decide before A8.**
 
 ### U10 Model family
-  ARCHITECTURE "Model-family as platform" targets one family (Gemma);
-  opencode lets the user pick any model. (a) Keep one tuned family for the memory prompts and warn
-  on others. (b) Support whatever opencode runs and measure tag and summarizer quality per family,
-  which grows the eval surface (U3's recall-tool option shrinks it). Gates no item below.
+ARCHITECTURE "Model-family as platform" targets one family (Gemma);
+opencode lets the user pick any model. (a) Keep one tuned family for the memory prompts and warn
+on others. (b) Support whatever opencode runs and measure tag and summarizer quality per family,
+which grows the eval surface (U3's recall-tool option shrinks it). Gates no item below.
 
 ### U11 CONVENTIONS rule
-  Not adopted.** External state (an agent's data home, telemetry) never
-  lives inside `~/.mempro/` or a test store directory, because crash recovery quarantines untracked files.
-  The requirement for opencode's data home holds either way (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §5,
-  ARCHITECTURE "Start order and resume"); the question is whether it becomes a general CONVENTIONS
-  rule. Yes or no; adopt into CONVENTIONS if yes.
+Not adopted.** External state (an agent's data home, telemetry) never
+lives inside `~/.mempro/` or a test store directory, because crash recovery quarantines untracked files.
+The requirement for opencode's data home holds either way (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §5,
+ARCHITECTURE "Start order and resume"); the question is whether it becomes a general CONVENTIONS
+rule. Yes or no; adopt into CONVENTIONS if yes.
 
 ## Sequence
 
