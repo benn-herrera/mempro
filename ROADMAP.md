@@ -584,6 +584,7 @@ consolidation pass would tidy.
 
 ## Parked plans
 
+### Parked plans in ROADMAP_DESIGNS
 `ROADMAP_DESIGNS/` holds designs not under way. Those that still apply:
 
 - `OPENCODE_SERVER_REPLACEMENT.md` — the fallback if the plugin route cannot give the memory system

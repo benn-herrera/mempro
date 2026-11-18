@@ -506,3 +506,15 @@ clean:
     rm -f {{ BINDIR }}/mempro
 
 import? '.opencode/plugins/devpro/skills/docdicer/tools/runner-snippets/docdicer.just'
+
+# The roadmap's shape: every item is a ### ticket under a ## category, so the board and
+# check-roadmap read one item where a human does. Override to check an older copy:
+# just ROADMAP_FILE=.devpro-temp/roadmap-before.md roadmap-check
+ROADMAP_FILE := "ROADMAP.md"
+
+roadmap-check:
+    just docdicer check-roadmap {{ ROADMAP_FILE }}
+    awk '/^##[^#]/ { t = 0 } /^###[^#]/ { t = 1 } \
+         /^[[:space:]]*([-*+] |[0-9]+[.)] )/ || /^[[:space:]]*\*\*/ { \
+           if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, NR, $0; bad = 1 } ; next } \
+         END { exit bad }' {{ ROADMAP_FILE }}
