@@ -5,9 +5,6 @@ A finished item leaves nothing. Do not mark it as done and let it persist. Just 
 
 ## Maintenance
 
-### Reformat ROADMAP
-It's a hodgepodge of old an new format and has violations of the 'remove when done' rule
-
 ### Installation path needed
 mempro needs to be installable via a conventional, expected opencode "front door"
 Whether that is self-installing or some other mechanism, TBD.
@@ -63,99 +60,124 @@ and the transcript does not decide what enters it.
 
 ## Sequence
 
-### Part A: blocks a first usable build of the plugin route
+## Part A: blocks a first usable build of the plugin route
 
 Runner-target done-lines are written when each item is planned. A8, A9, A10 and A12 wait on the
 decisions named in them.
 
-- [ ] **A2. Carry over the probe code worth keeping.** Bring the baseline comparator
-  (`sim-baseline`, `sim-fidelity`, the committed baselines) from `probe-path`, and decide whether
-  to keep `model.MockServer` (the mock served as an OpenAI-compatible endpoint; if kept, add it to
-  SPEC §9.2). Needed before A3, whose done-line uses the comparator. (SPEC §9.1–§9.2.)
-- [ ] **A3. Real runtime inversion.** Turn the runtime into the phase entry points opencode's hooks
-  trigger (prompt, context, tool deltas, turn close), exporting what `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §8
-  lists. The in-process sim reproduces its baselines unchanged. The probe counterpart
-  (`internal/turn/probe_phases.go` on `probe-path`) is reference only, not ported. Unblocks A5.
-  (ARCHITECTURE "Hook-driven turn phases".)
-- [ ] **A4. Decide whether acceptance needs an opencode-in-loop rung.** The SPEC §9.1 gate is the
-  in-process four-month simulation; nothing written says whether it also needs a rung with opencode
-  in the loop. Decide when A3 lands; a yes adds a rung to the ladder.
-- [ ] **A5. Production memory service and plugin.** The Go service as single writer and the
-  stateless plugin over loopback HTTP+JSON, with: events tied to opencode message ids; tool
-  results applied in call order (production must find a source for order, since real provider
-  tool-call ids carry no index); plugin-side sequence numbers taken as events arrive; turn close on
-  `session.execution.succeeded`; one non-empty system part; the `context` hook resetting
-  `options.maxTokens`; provider-side request counting; Go decoding of every part type of opencode's
-  provider-neutral messages, which have no machine-readable schema (opencode
-  `packages/ai/src/schema/messages.ts` is mirrored by hand), pinned by a contract test against
-  captured hook input (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §6 lessons
-  1–6, 8; `OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §3). Complete the delta mapping: `edit` (verify opencode
-  exposes post-edit file bytes for the SPEC §3.0.1 `fs.write` delta), generic `tool.result`, and
-  `read` stored as file bytes, not formatted output (SPEC §3.9.1). Failure policy interim:
-  fail-open (ARCHITECTURE "Failure handling"); A9 decides. The probe counterpart
-  (`internal/opencodehook/service.go`, `opencode-plugin/index.ts`, `internal/scenarios/opencode/*`
-  on `probe-path`) is reference only, not ported. (SPEC §1, §3.0.1; ARCHITECTURE "Plugin route".)
-- [ ] **A6. Injection handling.** Instructions slot rebuilt each request from per-source
-  `{key, text}` with content hashes; nested `AGENTS.md` captured as its own keyed source;
-  opencode-expectations slot; history rows typed by joining on message `id`; content already
-  accounted for dropped on re-injection; the evicted-content thunk. Unblocks A7's accounting.
-  (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§1–5; SPEC §1.3–§1.4.)
-- [ ] **A7. Per-slot budgets, including the tool-definition slot.** For every slot (instructions,
-  opencode expectations, tool definitions, existing layers) fix budget, internal priority, overflow
-  form and underusage; underusage flows from fixed slots to dynamic ones. Tool definitions count
-  against the token ceiling but are pass-through today, with no budget or overflow form
-  (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §5); candidate overflow forms are omitting rarely used tools
-  or listing them by name with definitions on demand (MCP tools carry a `<server>_` prefix).
-  Without this slot the whole-request ceiling cannot be enforced. Absorbs static-prompt-scaffolding
-  byte accounting (orientation preamble, topic-tag directive and headers ride on top of the byte
-  proxy unaccounted; a fixed deduction would zero the tiny ceilings the acceptance tests use).
-  Settles whether `conventions_paths` (SPEC §2.5.1) overlaps the instructions slot, and the
-  stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot policies".)
-- [ ] **A8. Resume and recovery.** First: `newHarness` (`internal/scenarios/harness_setup.go`)
-  does not run the startup reconcile that production runs, so a harness store directory's files stay
-  uncommitted and crash recovery quarantines them; crash scenarios through the shared harness are
-  not evidence until it does. Then: a recovery turn on a context call with no preceding prompt;
-  reconcile against opencode's stored messages at service start; start order (service listening
-  before opencode, managed background server included); opencode's data home outside
-  `~/.mempro/`; restart persistence per **U9**. Add a record that
-  distinguishes a retraction rollback from a crash rollback, so reconcile re-ingests
-  crash rollbacks and never a retracted turn (**U8**). (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §§4–5; SPEC §1.6,
-  §4.5.8.)
-- [ ] **A9. Plugin failure policy.** Spike what opencode does when the `context` hook throws or the
-  service refuses, then decide **U7** and adjust A5's fail-open interim. (ARCHITECTURE "Plugin
-  route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
-- [ ] **A10. Session-as-thread routing** per **U12**, settling **U3**. Turns route
-  to the session's thread; the topic tag's thread list, unknown-thread-id resolution, the
-  missing-tag fallback and the tag-triggered §5.5 fetch go; the session ID is stored on the thread; the sim
-  generator's unit becomes the session, and the tag-fidelity measures go. Needs session IDs from
-  the plugin (A5). Re-check the missing `derived_from` lineage under opencode
-  (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §11) now that recall fetches automatically. The
-  parser and tag-fidelity residuals of the old topic-tag item apply only if U3 keeps an in-band
-  tag. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1, §5.5, §9.1.)
-- [ ] **A11. Commit-cost growth: fixed; opencode-in-loop re-measure remains.** Single-load staging
-  (`793890f`) and excerpt bundles (`1cecf0c`–`631cd48`) hold per-turn commit cost flat (13–21 ms/turn
-  over 54 mock sim-days, `test/rundata/sim-workload-seed24095-dur2880h0m0s.261101104107`, stopped at
-  day 54) and the daily index near 2,000 entries. What remains is the re-measure with opencode in the
-  loop, worth running when it can show memory-side cost under real inference that a mock run
-  cannot. (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §§4, 11; SPEC §3.11, §9.1.)
-- [ ] **A11b. Whole-thread reads grow with thread length.** `store.ReadThreadBody` reads every
-  excerpt of a thread (`store.LoadThread` passes no byte budget), so its per-turn CPU rises with
-  sim-day. Its callers in a mock run are `turn.fetchThroughChain` and `turn.draftClosure`, via
-  `FileAdapter.LoadThread`. Measured per-turn ratio over the seed-24095 mock sim: 1.27 from day 9 to
-  day 20 and 1.47 from day 9 to day 31 (`ReadThreadBody` → `readExcerptText` alone: 1.21 and 1.44),
-  against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day 31). (SPEC §9.1.)
-- [ ] **A12. Install and config.** `mempro init` writes the opencode-side
-  settings (`compaction.auto: false`, the plugin entry) in opencode's own format, and the
-  `~/.config/mempro/config.toml` template once A12a fixes what `[embedding] model` names; the
-  store directory holds no settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
-  lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
-  "One inspection location".)
-- [ ] **A12a. Embeddings through opencode.** Recall's embedding index (SPEC §3.4) needs an
-  embedding endpoint, and mempro has no inference path of its own (**U5**). Establish opencode's
-  route for embeddings; if it has none, fork opencode to add one. No mempro-side endpoint
-  configuration.
+### A2. Carry over the probe code worth keeping.
+Bring the baseline comparator
+(`sim-baseline`, `sim-fidelity`, the committed baselines) from `probe-path`, and decide whether
+to keep `model.MockServer` (the mock served as an OpenAI-compatible endpoint; if kept, add it to
+SPEC §9.2). Needed before A3, whose done-line uses the comparator. (SPEC §9.1–§9.2.)
 
-### Part B: after the first usable build
+### A3. Real runtime inversion.
+Turn the runtime into the phase entry points opencode's hooks
+trigger (prompt, context, tool deltas, turn close), exporting what `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §8
+lists. The in-process sim reproduces its baselines unchanged. The probe counterpart
+(`internal/turn/probe_phases.go` on `probe-path`) is reference only, not ported. Unblocks A5.
+(ARCHITECTURE "Hook-driven turn phases".)
+
+### A4. Decide whether acceptance needs an opencode-in-loop rung.
+The SPEC §9.1 gate is the
+in-process four-month simulation; nothing written says whether it also needs a rung with opencode
+in the loop. Decide when A3 lands; a yes adds a rung to the ladder.
+
+### A5. Production memory service and plugin.
+The Go service as single writer and the
+stateless plugin over loopback HTTP+JSON, with: events tied to opencode message ids; tool
+results applied in call order (production must find a source for order, since real provider
+tool-call ids carry no index); plugin-side sequence numbers taken as events arrive; turn close on
+`session.execution.succeeded`; one non-empty system part; the `context` hook resetting
+`options.maxTokens`; provider-side request counting; Go decoding of every part type of opencode's
+provider-neutral messages, which have no machine-readable schema (opencode
+`packages/ai/src/schema/messages.ts` is mirrored by hand), pinned by a contract test against
+captured hook input (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §6 lessons
+1–6, 8; `OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §3). Complete the delta mapping: `edit` (verify opencode
+exposes post-edit file bytes for the SPEC §3.0.1 `fs.write` delta), generic `tool.result`, and
+`read` stored as file bytes, not formatted output (SPEC §3.9.1). Failure policy interim:
+fail-open (ARCHITECTURE "Failure handling"); A9 decides. The probe counterpart
+(`internal/opencodehook/service.go`, `opencode-plugin/index.ts`, `internal/scenarios/opencode/*`
+on `probe-path`) is reference only, not ported. (SPEC §1, §3.0.1; ARCHITECTURE "Plugin route".)
+
+### A6. Injection handling.
+Instructions slot rebuilt each request from per-source
+`{key, text}` with content hashes; nested `AGENTS.md` captured as its own keyed source;
+opencode-expectations slot; history rows typed by joining on message `id`; content already
+accounted for dropped on re-injection; the evicted-content thunk. Unblocks A7's accounting.
+(`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§1–5; SPEC §1.3–§1.4.)
+
+### A7. Per-slot budgets, including the tool-definition slot.
+For every slot (instructions,
+opencode expectations, tool definitions, existing layers) fix budget, internal priority, overflow
+form and underusage; underusage flows from fixed slots to dynamic ones. Tool definitions count
+against the token ceiling but are pass-through today, with no budget or overflow form
+(`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §5); candidate overflow forms are omitting rarely used tools
+or listing them by name with definitions on demand (MCP tools carry a `<server>_` prefix).
+Without this slot the whole-request ceiling cannot be enforced. Absorbs static-prompt-scaffolding
+byte accounting (orientation preamble, topic-tag directive and headers ride on top of the byte
+proxy unaccounted; a fixed deduction would zero the tiny ceilings the acceptance tests use).
+Settles whether `conventions_paths` (SPEC §2.5.1) overlaps the instructions slot, and the
+stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot policies".)
+
+### A8. Resume and recovery.
+First: `newHarness` (`internal/scenarios/harness_setup.go`)
+does not run the startup reconcile that production runs, so a harness store directory's files stay
+uncommitted and crash recovery quarantines them; crash scenarios through the shared harness are
+not evidence until it does. Then: a recovery turn on a context call with no preceding prompt;
+reconcile against opencode's stored messages at service start; start order (service listening
+before opencode, managed background server included); opencode's data home outside
+`~/.mempro/`; restart persistence per **U9**. Add a record that
+distinguishes a retraction rollback from a crash rollback, so reconcile re-ingests
+crash rollbacks and never a retracted turn (**U8**). (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §§4–5; SPEC §1.6,
+§4.5.8.)
+
+### A9. Plugin failure policy.
+Spike what opencode does when the `context` hook throws or the
+service refuses, then decide **U7** and adjust A5's fail-open interim. (ARCHITECTURE "Plugin
+route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
+
+### A10. Session-as-thread routing per U12, settling U3.
+Turns route
+to the session's thread; the topic tag's thread list, unknown-thread-id resolution, the
+missing-tag fallback and the tag-triggered §5.5 fetch go; the session ID is stored on the thread; the sim
+generator's unit becomes the session, and the tag-fidelity measures go. Needs session IDs from
+the plugin (A5). Re-check the missing `derived_from` lineage under opencode
+(`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §11) now that recall fetches automatically. The
+parser and tag-fidelity residuals of the old topic-tag item apply only if U3 keeps an in-band
+tag. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1, §5.5, §9.1.)
+
+### A11. Commit-cost growth: fixed; opencode-in-loop re-measure remains.
+Single-load staging
+(`793890f`) and excerpt bundles (`1cecf0c`–`631cd48`) hold per-turn commit cost flat (13–21 ms/turn
+over 54 mock sim-days, `test/rundata/sim-workload-seed24095-dur2880h0m0s.261101104107`, stopped at
+day 54) and the daily index near 2,000 entries. What remains is the re-measure with opencode in the
+loop, worth running when it can show memory-side cost under real inference that a mock run
+cannot. (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §§4, 11; SPEC §3.11, §9.1.)
+
+### A11b. Whole-thread reads grow with thread length.
+`store.ReadThreadBody` reads every
+excerpt of a thread (`store.LoadThread` passes no byte budget), so its per-turn CPU rises with
+sim-day. Its callers in a mock run are `turn.fetchThroughChain` and `turn.draftClosure`, via
+`FileAdapter.LoadThread`. Measured per-turn ratio over the seed-24095 mock sim: 1.27 from day 9 to
+day 20 and 1.47 from day 9 to day 31 (`ReadThreadBody` → `readExcerptText` alone: 1.21 and 1.44),
+against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day 31). (SPEC §9.1.)
+
+### A12. Install and config.
+`mempro init` writes the opencode-side
+settings (`compaction.auto: false`, the plugin entry) in opencode's own format, and the
+`~/.config/mempro/config.toml` template once A12a fixes what `[embedding] model` names; the
+store directory holds no settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
+lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
+"One inspection location".)
+
+### A12a. Embeddings through opencode.
+Recall's embedding index (SPEC §3.4) needs an
+embedding endpoint, and mempro has no inference path of its own (**U5**). Establish opencode's
+route for embeddings; if it has none, fork opencode to add one. No mempro-side endpoint
+configuration.
+
+## Part B: after the first usable build
 
 - [ ] **B2. `recall_query_latency_*` does not measure recall.** The sim's p50/p95/p99 gauges
   (`metricRecallQueryLatencyP50/P95/P99`, `internal/scenarios/sim/workload.go`, populated in
