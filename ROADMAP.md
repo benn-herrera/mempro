@@ -315,91 +315,134 @@ truncation, with a test on multi-byte input.
 
 Concrete, mostly single-package items; independent of the sequence above unless noted.
 
-- [ ] **Tracked-file content in the history repository.** The day commit puts each thread's
-  tracked-file store (`files.jsonl`, `files/`) in the history repository, and archival's capture
-  commit pins it there too, so the content of every file the assistant read or wrote is kept
-  permanently. SPEC §3.9.1 requires the store to live only
-  in the store working tree and the turn repository. Day-rollover completion's restore of the store
-  from history repository HEAD depends on the current behavior (ARCHITECTURE "Tracked-file store").
-- [ ] **Anchor projection can emit an anchor `mempro verify` rejects.** `turn.ProjectAnchors`
-  ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
-  paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
-  anchor outside 3–50 characters (`internal/verify/verify.go`), so a thread whose top symbol is a
-  long path fails the day-commit's thread registry integrity check.
-- [ ] **`digest.json` is tracked in both repositories.** The managed gitignore block
-  (`internal/store/init.go` `seedGitignoreBody`) ignores `symbols.jsonl` as derived but not
-  `projects/prj_<n>/digest.json`, so the day-commit step captures each digest before the
-  derived-rebuild step refreshes it, and a history-repository commit can pair a `spine.jsonl` with
-  a stale digest. Quarantine-and-proceed treats derived files as absent from history-repository
-  HEAD (`internal/memops/fileadapter/fileadapter_barrier.go`).
-- [ ] **`meta.json` `thread_count` is never written.** `memops.ProjectMeta.ThreadCount` is
-  decoded and `mempro verify` checks it is non-negative (`internal/verify/verify.go`), but no
-  code assigns it, so every project reads 0; the live count is `digest.json`'s
-  (`internal/index/digests.go`).
-- [ ] **Closing summaries are not length-bounded before they are written.**
-  `curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
-  `applyClosureResolution` (`internal/turn/closure.go`) writes it to `spine.jsonl` as is. The only
-  check is `mempro verify`'s `spine.entry-max-chars` bound (`internal/verify/verify.go`), which
-  `CheckSpineIntegrity` runs at the day-commit, so an over-long draft fails the day rollover's
-  thread registry integrity check (SPEC §2.2).
-- [ ] **Tag-less conversational turns are not kept.** `internal/turn/engage.go` returns before
-  writing any excerpt for a turn with no topic tag and no file edits, so its prompt and response
-  are unfindable, against SPEC §3.4's completeness invariant. Session-as-thread routing (A10)
-  gives every turn its session's thread as owner.
-- [ ] **Wire the mid-day re-baseline arming trigger.** The default-off knob that nukes and recreates
-  the turn repository when loose objects cross a threshold mid-session has recovery handling and marker
-  plumbing in place; the arming trigger is not wired. Adjacent: whether intra-day derived-watermark
-  staleness needs finer handling. (SPEC §3.11, §4.5.8 "Intra-day derived staleness".)
-- [ ] **Directive-file plumbing for the §2.6.1 parameters.** No §2.6.1 parameter is read from directive files; every
-  key (`context.token-budget`, `history.cap-per-thread`,
-  `anchor.projection-max`, `spine.entry-max-chars`, and so on) is a compiled-in constant. The
-  reader is built with its first consumer. (SPEC §2.6.1, §3.10.3, §3.1.)
-- [ ] **Intra-thread recall-preservation follow-ups.** Re-verify
-  `recall_intra_descent_divergence == 0` at a narrower beam (now k=8); build the brute-force O(n)
-  backstop for the user-asserted-confidence fallback path. (SPEC §3.4.)
-- [ ] **Turn-time (delta-time) budget enforcement.** The §3.0.2 step-4 budget check is a documented
-  no-op (guarded by `TestBudgetCheckIsExplicitNoOpV01`); the live protections are the FIFO
-  turn-pair cap and render-time byte truncation. Enabling delta-time eviction is a deliberate
-  decision, not an incremental fill-in. (SPEC §3.0.2 step 4, §9.1.)
-- [ ] **LLM-authored summary key for the within-thread summary tree.** Node keys are deterministic
-  exemplar sets (`recall/measure.ExemplarSummarizer`); an LLM-authored key at the same seam is
-  deferred. (SPEC §3.4.)
-- [ ] **Recall precision/recall tuning, deferred until data demands it.** Enrich the stored-thread
-  symbol set beyond the current 5 anchors; evaluate an asymmetric overlap coefficient in place of
-  symmetric Jaccard. (SPEC §3.4.)
-- [ ] **Non-ASCII symbols in the lexical completeness floor.** `exact.isWordRune`
-  (`internal/recall/exact/exact.go`) admits ASCII letters and digits only, so symbols containing
-  other letters are invisible to the floor. (SPEC §3.4.)
-- [ ] **Hop-0 embedding recall below aspiration.** Under live embedding, `wander_current_recall` at
-  hop 0 measured 0.882 against ~0.95 on the 14-day rung (report-only). Investigate threshold and
-  query composition if it persists on the next long rung. (`internal/scenarios/sim/wander.go`.)
-- [ ] **User-contributed file content sim.** The §3.9 file-editing workload models agentic edits,
-  where content arrives via tool deltas and the prompt stays generic. The variant models
-  user-dictated content: the prompt carries the literal lines. It exercises user-prompt symbol
-  extraction, transient-data classification (`RetentionDecision` vs `RetentionTask`) and
-  §3.9.2/§3.9.4 live-window handling of one literal appearing in prompt and file. (SPEC §3.9, §9.1.)
-- [ ] **`store.ThreadTurnWindow` imported directly by `internal/turn/engage.go`**, bypassing the
-  `MemoryOps` port. Accepted while the file adapter is the only one; revisit when a second adapter
-  arrives. (ARCHITECTURE "Port-and-adapter at the memory store boundary".)
-- [ ] **Flush-job re-enqueue on failure.** A failed embedding flush job is not re-enqueued. Parked
-  until live-run data shows failed embeds. (`internal/recall/measure`.)
-- [ ] **"Six-month" phrasings in Go comments.** Comments in `internal/memops`, `internal/autogit`,
-  `internal/clock`, `internal/store` and `internal/scenarios/sim` still say six-month; the
-  acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
-- [ ] **Code comments cite issue numbers.** About 460 comment lines in about 100 Go files cite
-  `#NNN` issue or burndown numbers (`git grep -n -E '#[0-9]+' -- '*.go'`); comments cite no
-  decision or review id, so a comment-only pass drops them and keeps the invariant each states.
-- [ ] **`last_active` is never refreshed.** `meta.json` `last_active` (ARCHITECTURE "Project
-  metadata": updated on any engagement) has no writer, so the other-projects slot's
-  most-recently-active order (`internal/workset/workset.go`, SPEC §3.1) is the creation order.
-- [ ] **Intra-thread recall finds but does not deliver.** An intra-thread match is logged as a
-  match-fire and not fetched: nothing puts a thread's earlier excerpts into the composed request
-  (SPEC §3.4 in-context exclusion; `internal/turn/recall.go`).
-- [ ] **The sim never resolves a project.** The harness seeds projects with
-  `store.SaveProjectMeta` (`internal/scenarios/harness_setup.go`), so `ResolveActiveProject`
-  (SPEC §4.5.7) runs only in unit tests.
-- [ ] **Named §9.4 scenarios and churn tests are missing.** SPEC §9.4's heavy-closing and
-  same-anchor-collision scenarios and the churn level have no test in `internal/scenarios`.
+### Tracked-file content in the history repository.
+The day commit puts each thread's
+tracked-file store (`files.jsonl`, `files/`) in the history repository, and archival's capture
+commit pins it there too, so the content of every file the assistant read or wrote is kept
+permanently. SPEC §3.9.1 requires the store to live only
+in the store working tree and the turn repository. Day-rollover completion's restore of the store
+from history repository HEAD depends on the current behavior (ARCHITECTURE "Tracked-file store").
+
+### Anchor projection can emit an anchor `mempro verify` rejects.
+`turn.ProjectAnchors`
+ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
+paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
+anchor outside 3–50 characters (`internal/verify/verify.go`), so a thread whose top symbol is a
+long path fails the day-commit's thread registry integrity check.
+
+### `digest.json` is tracked in both repositories.
+The managed gitignore block
+(`internal/store/init.go` `seedGitignoreBody`) ignores `symbols.jsonl` as derived but not
+`projects/prj_<n>/digest.json`, so the day-commit step captures each digest before the
+derived-rebuild step refreshes it, and a history-repository commit can pair a `spine.jsonl` with
+a stale digest. Quarantine-and-proceed treats derived files as absent from history-repository
+HEAD (`internal/memops/fileadapter/fileadapter_barrier.go`).
+
+### `meta.json` `thread_count` is never written.
+`memops.ProjectMeta.ThreadCount` is
+decoded and `mempro verify` checks it is non-negative (`internal/verify/verify.go`), but no
+code assigns it, so every project reads 0; the live count is `digest.json`'s
+(`internal/index/digests.go`).
+
+### Closing summaries are not length-bounded before they are written.
+`curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
+`applyClosureResolution` (`internal/turn/closure.go`) writes it to `spine.jsonl` as is. The only
+check is `mempro verify`'s `spine.entry-max-chars` bound (`internal/verify/verify.go`), which
+`CheckSpineIntegrity` runs at the day-commit, so an over-long draft fails the day rollover's
+thread registry integrity check (SPEC §2.2).
+
+### Tag-less conversational turns are not kept.
+`internal/turn/engage.go` returns before
+writing any excerpt for a turn with no topic tag and no file edits, so its prompt and response
+are unfindable, against SPEC §3.4's completeness invariant. Session-as-thread routing (A10)
+gives every turn its session's thread as owner.
+
+### Wire the mid-day re-baseline arming trigger.
+The default-off knob that nukes and recreates
+the turn repository when loose objects cross a threshold mid-session has recovery handling and marker
+plumbing in place; the arming trigger is not wired. Adjacent: whether intra-day derived-watermark
+staleness needs finer handling. (SPEC §3.11, §4.5.8 "Intra-day derived staleness".)
+
+### Directive-file plumbing for the §2.6.1 parameters.
+No §2.6.1 parameter is read from directive files; every
+key (`context.token-budget`, `history.cap-per-thread`,
+`anchor.projection-max`, `spine.entry-max-chars`, and so on) is a compiled-in constant. The
+reader is built with its first consumer. (SPEC §2.6.1, §3.10.3, §3.1.)
+
+### Intra-thread recall-preservation follow-ups.
+Re-verify
+`recall_intra_descent_divergence == 0` at a narrower beam (now k=8); build the brute-force O(n)
+backstop for the user-asserted-confidence fallback path. (SPEC §3.4.)
+
+### Turn-time (delta-time) budget enforcement.
+The §3.0.2 step-4 budget check is a documented
+no-op (guarded by `TestBudgetCheckIsExplicitNoOpV01`); the live protections are the FIFO
+turn-pair cap and render-time byte truncation. Enabling delta-time eviction is a deliberate
+decision, not an incremental fill-in. (SPEC §3.0.2 step 4, §9.1.)
+
+### LLM-authored summary key for the within-thread summary tree.
+Node keys are deterministic
+exemplar sets (`recall/measure.ExemplarSummarizer`); an LLM-authored key at the same seam is
+deferred. (SPEC §3.4.)
+
+### Recall precision/recall tuning, deferred until data demands it.
+Enrich the stored-thread
+symbol set beyond the current 5 anchors; evaluate an asymmetric overlap coefficient in place of
+symmetric Jaccard. (SPEC §3.4.)
+
+### Non-ASCII symbols in the lexical completeness floor.
+`exact.isWordRune`
+(`internal/recall/exact/exact.go`) admits ASCII letters and digits only, so symbols containing
+other letters are invisible to the floor. (SPEC §3.4.)
+
+### Hop-0 embedding recall below aspiration.
+Under live embedding, `wander_current_recall` at
+hop 0 measured 0.882 against ~0.95 on the 14-day rung (report-only). Investigate threshold and
+query composition if it persists on the next long rung. (`internal/scenarios/sim/wander.go`.)
+
+### User-contributed file content sim.
+The §3.9 file-editing workload models agentic edits,
+where content arrives via tool deltas and the prompt stays generic. The variant models
+user-dictated content: the prompt carries the literal lines. It exercises user-prompt symbol
+extraction, transient-data classification (`RetentionDecision` vs `RetentionTask`) and
+§3.9.2/§3.9.4 live-window handling of one literal appearing in prompt and file. (SPEC §3.9, §9.1.)
+
+### `store.ThreadTurnWindow` imported directly by `internal/turn/engage.go`, bypassing the `MemoryOps` port.
+Accepted while the file adapter is the only one; revisit when a second adapter
+arrives. (ARCHITECTURE "Port-and-adapter at the memory store boundary".)
+
+### Flush-job re-enqueue on failure.
+A failed embedding flush job is not re-enqueued. Parked
+until live-run data shows failed embeds. (`internal/recall/measure`.)
+
+### "Six-month" phrasings in Go comments.
+Comments in `internal/memops`, `internal/autogit`,
+`internal/clock`, `internal/store` and `internal/scenarios/sim` still say six-month; the
+acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
+
+### Code comments cite issue numbers.
+About 460 comment lines in about 100 Go files cite
+`#NNN` issue or burndown numbers (`git grep -n -E '#[0-9]+' -- '*.go'`); comments cite no
+decision or review id, so a comment-only pass drops them and keeps the invariant each states.
+
+### `last_active` is never refreshed.
+`meta.json` `last_active` (ARCHITECTURE "Project
+metadata": updated on any engagement) has no writer, so the other-projects slot's
+most-recently-active order (`internal/workset/workset.go`, SPEC §3.1) is the creation order.
+
+### Intra-thread recall finds but does not deliver.
+An intra-thread match is logged as a
+match-fire and not fetched: nothing puts a thread's earlier excerpts into the composed request
+(SPEC §3.4 in-context exclusion; `internal/turn/recall.go`).
+
+### The sim never resolves a project.
+The harness seeds projects with
+`store.SaveProjectMeta` (`internal/scenarios/harness_setup.go`), so `ResolveActiveProject`
+(SPEC §4.5.7) runs only in unit tests.
+
+### Named §9.4 scenarios and churn tests are missing.
+SPEC §9.4's heavy-closing and
+same-anchor-collision scenarios and the churn level have no test in `internal/scenarios`.
 
 ---
 
