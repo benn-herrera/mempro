@@ -31,7 +31,7 @@ keep-commits) and primary stays a single small pack forever (~365 commits/year).
 property: THE WORKTREE IS THE TRUTH and the daily DB is disposable scaffolding — every barrier crash
 window recovers by "commit worktree to primary if not yet committed; recreate daily"; no ordering
 can lose bytes. Barrier sequence: (1) archival batch against primary (if pressure), (2) day commit
-worktree → primary (`mempro-Day` trailer), (3) rm -rf .git-daily, (4) re-init daily + initial
+worktree → primary (`Mempro-Day` trailer), (3) rm -rf .git-daily, (4) re-init daily + initial
 commit of current state. R3b design pass covers: autogit dual-handle op-scoping (turn ops → daily;
 barrier/archival → primary); recovery-observable mapping across two repos (daily-missing = normal
 morning, NOT a crash signature; op=barrier marker cells); derived- watermark re-anchoring (primary
@@ -41,7 +41,7 @@ caps loose-object drift, trading intraday git archaeology the event log already 
 
 **Shared contracts fixed here (R2/R3 both consume; single source; amended by the R3-addendum —
 per-turn durability-protocol cost reduction):**
-- Commit trailer `mempro-Turn: <turn-id>` on per-turn commits — recovery reads HEADTURN from it.
+- Commit trailer `Mempro-Turn: <turn-id>` on per-turn commits — recovery reads HEADTURN from it.
 - Marker file `$MEMPRO_HOME/op-in-progress.json` (gitignored; survives reset): **batch ops only**
   — `{op: archival|sleep|recovery, turn?, orig?}`. The per-turn marker is FOLDED INTO THE JOURNAL: a
   NON-EMPTY `turn-journal.jsonl` IS the in-flight-turn signal, its first record carrying the turn id

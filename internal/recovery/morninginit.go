@@ -28,7 +28,7 @@ var (
 // MorningInit (re)creates .git-daily from the current worktree: nuke any
 // half-created remnant (idempotent — rm of an absent path is a no-op,
 // and the daily DB is disposable by construction, §9), init the daily
-// storage, baseline-commit the whole worktree (mempro-Turn-less,
+// storage, baseline-commit the whole worktree (Mempro-Turn-less,
 // AllowEmptyCommits so even a bare home mints a valid HEAD), and stamp
 // the derived watermark = baseline hash.
 //

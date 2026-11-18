@@ -291,7 +291,7 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 }
 
 // TestPipeline_TrailerAndInfo asserts the per-turn commit carries the
-// mempro-Turn trailer matching TurnInfo.TurnID, and CommitDuration is
+// Mempro-Turn trailer matching TurnInfo.TurnID, and CommitDuration is
 // a real measurement.
 func TestPipeline_TrailerAndInfo(t *testing.T) {
 	paths, meta := newTestHome(t)

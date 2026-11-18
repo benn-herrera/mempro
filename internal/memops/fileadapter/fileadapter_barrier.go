@@ -41,7 +41,7 @@ import (
 //	    (worktree only, byte-preserving, idempotent; lands in B2)
 //	B1c prune each thread's tracked-file store to its retention set
 //	    (worktree only, idempotent; lands in B2)
-//	B2  day-commit worktree → PRIMARY (`mempro-Day: N`,
+//	B2  day-commit worktree → PRIMARY (`Mempro-Day: N`,
 //	    AllowEmptyCommits — F3; spine-integrity gate on the staged tree
 //	    BEFORE the mint, structural errors only — F5/F1: a spine-broken
 //	    day-commit can never land), guarded by the one-day-commit-per-day
@@ -49,7 +49,7 @@ import (
 //	B3  rebuild derived from the now-committed worktree (absorbs
 //	    overnight hand-edits and B1's removals — F5)
 //	B4  nuke .git-daily
-//	B5  re-init daily + mempro-Turn-less baseline commit → H_d
+//	B5  re-init daily + Mempro-Turn-less baseline commit → H_d
 //	B6  stamp watermark = H_d; assert derived-fresh (the
 //	    once-a-day index.Check, moved off B2 per F5); clear marker
 //
@@ -76,7 +76,7 @@ var (
 
 // MaybeDayBarrier is the new-day poll (§2.1). Detection: the barrier
 // fires when the current clock day (the single-clock day index) exceeds
-// HEADDAY — the mempro-Day trailer of primary HEAD. The poll seals
+// HEADDAY — the Mempro-Day trailer of primary HEAD. The poll seals
 // only COMPLETED days; its target is the most recent completed day
 // (cur-1), so after sealing it the only unsatisfiable target advances
 // with the clock and re-fire is impossible (the one-day-commit guard
@@ -97,7 +97,7 @@ var (
 // (first-ever open, pre-Reconcile) → no fire; Reconcile's morning-init
 // always precedes this poll in the open sequence.
 // Detection vs. idempotence guard — deliberately NOT conflated (§4):
-// detection reads the mempro-Day trailer off HEAD regardless of
+// detection reads the Mempro-Day trailer off HEAD regardless of
 // commit shape; the no-re-fire GUARD is the stricter day-commit-shape
 // predicate for the target day. A trailered-but-non-day-shape HEAD (an
 // adopt, a repair) advances HEADDAY for detection but must NOT suppress

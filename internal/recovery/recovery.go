@@ -55,7 +55,7 @@
 //     cell 11 op=recovery (crash during recovery)      → re-run with the original marker; every
 //     phase is idempotent, so re-entry converges to the same terminal state
 //     cell 12 dirty, NO watermark ever                 → greenfield/legacy: verify-gated
-//     adopt-commit to PRIMARY (mempro-Day trailer), stamp repair, full rebuild
+//     adopt-commit to PRIMARY (Mempro-Day trailer), stamp repair, full rebuild
 //     op=barrier                                       → DETECT ONLY (F4): typed Pending to the
 //     adapter, which runs the idempotent §2.3 barrier-recovery routine; the DAILY
 //     observable is irrelevant to classification (the barrier owns daily's lifecycle)
@@ -624,7 +624,7 @@ func resetSequence(ctx context.Context, paths store.MemproPaths, rep *memops.Rec
 
 // adoptLegacy is cell 12's verify-gated adopt-commit: the dirty
 // worktree's content is structurally validated and committed as-is to
-// PRIMARY, carrying the mempro-Day trailer for the CURRENT day — the
+// PRIMARY, carrying the Mempro-Day trailer for the CURRENT day — the
 // sole bootstrap carve-out of the uniform-trailer rule (F3: no
 // marker-day and no prior HEADDAY exists on a greenfield/legacy home).
 // Derived drift is NOT part of the gate — a legacy home's derived state

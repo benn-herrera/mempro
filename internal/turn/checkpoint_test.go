@@ -59,7 +59,7 @@ func TestCheckpoint_ThreadCreateCommitsOnce(t *testing.T) {
 // assertion (per-turn commit supersedes the structural-only cadence): a
 // turn with NO structural change still lands exactly one per-turn commit
 // — the durability recovery point that bounds crash loss to ≤1 turn —
-// and that commit carries the mempro-Turn trailer.
+// and that commit carries the Mempro-Turn trailer.
 func TestCheckpoint_ContentOnlyTurnCommitsOnce(t *testing.T) {
 	paths, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
@@ -79,7 +79,7 @@ func TestCheckpoint_ContentOnlyTurnCommitsOnce(t *testing.T) {
 		t.Fatalf("HeadTurn: %v", err)
 	}
 	if headTurn == "" {
-		t.Fatalf("per-turn commit carries no mempro-Turn trailer")
+		t.Fatalf("per-turn commit carries no Mempro-Turn trailer")
 	}
 }
 

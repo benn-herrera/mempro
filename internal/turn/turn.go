@@ -1044,7 +1044,7 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 	// Step 5c: CommitTurn — the per-turn durability recovery point. Every
 	// turn commits: the turn's canonical writes (content + any §3.5
 	// structural changes from 5b) land in ONE commit carrying the
-	// mempro-Turn trailer, and the journal truncates (the scope
+	// Mempro-Turn trailer, and the journal truncates (the scope
 	// release). Structural changes ride this commit — the reason string
 	// still reports their counts forensically. Nothing in production calls
 	// Checkpoint; the clean-stop checkpoint belongs to the plugin route's

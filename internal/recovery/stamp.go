@@ -54,7 +54,7 @@ func unstampedEntries(paths store.MemproPaths) ([]memops.ArchiveEntry, error) {
 // recovery precedes validity (see autogit.ResetHard's flag rationale).
 //
 // R3b: the stamp commit targets PRIMARY (archival lives there) under
-// the recovery-repair exemption to primary's barrier exclusivity, and carries the mempro-Day
+// the recovery-repair exemption to primary's barrier exclusivity, and carries the Mempro-Day
 // trailer = HEADDAY-at-repair-time (F3) — a standalone stamp-repair
 // never advances the day; on a trailerless (pre-R3b) primary it falls
 // back to the current day, the bootstrap carve-out.
@@ -107,7 +107,7 @@ func stampRepair(ctx context.Context, paths store.MemproPaths, rep *memops.Recov
 		return fmt.Errorf("recovery: stamp repair: stage index: %w", err)
 	}
 	crashpoint.At(cpStampPreCommit)
-	// mempro-Day = HEADDAY at repair time (never advances the day).
+	// Mempro-Day = HEADDAY at repair time (never advances the day).
 	repairDay, ok, derr := autogit.HeadDay(ctx, paths, autogit.Primary)
 	if derr != nil {
 		return fmt.Errorf("recovery: stamp repair: read HEADDAY: %w", derr)

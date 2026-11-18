@@ -24,7 +24,7 @@ import (
 // per-turn commit's turn id. Recovery reads HEADTURN from it; a HEAD
 // commit without the trailer reads as "no turn recorded" (⊥) — the
 // normal state for every pre-per-turn-commit history.
-const TurnTrailerKey = "mempro-Turn"
+const TurnTrailerKey = "Mempro-Turn"
 
 // TurnCommitMessage composes the per-turn commit message: a short
 // subject built from reason, then the turn trailer as the final
@@ -38,7 +38,7 @@ func TurnCommitMessage(turnID, reason string) string {
 }
 
 // ParseTurnTrailer extracts the turn id from a commit message, or ""
-// when the message carries no mempro-Turn trailer. The last matching
+// when the message carries no Mempro-Turn trailer. The last matching
 // line wins, per git trailer convention.
 func ParseTurnTrailer(message string) string {
 	const prefix = TurnTrailerKey + ":"
