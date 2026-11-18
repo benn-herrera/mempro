@@ -448,53 +448,76 @@ same-anchor-collision scenarios and the churn level have no test in `internal/sc
 
 ## Mid-term
 
-- [ ] **No metric measures recall fetches.** Recall fidelity scores match-fires, and the sim
-  oracle copies the runtime's own fetches, so the auto-fetch bar, the top-3 bound and the
-  resident skip have unit tests but no acceptance series (SPEC §9.4).
-- [ ] **Recall's model-judgment signal is not built.** SPEC §3.4 signal 3; candidates are fetched
-  on the symbolic and embedding signals alone (ARCHITECTURE "The model drafts, deterministic code
-  writes").
-- [ ] **Event-log rotation.** `mempro init` creates `logs/archive/` (`internal/store/init.go`)
-  and startup recovery leaves it alone (`internal/recovery/logs.go`), but nothing rotates logs
-  into it. Intended layout: monthly gzipped tarballs of logs older than 90 days
-  (`logs/archive/YYYY-MM.tar.gz`), which would be the store's only non-text file and needs a
-  storage class.
-- [ ] **Cross-project recall.** Not built: the other-projects slot carries each project's digest,
-  but no recall path scans it, and a cross-project fetch or engagement is declined
-  (`internal/turn/lru.go` `crossProjectDecline`; SPEC §3.1, §3.2), though SPEC §2.6.1 names
-  `recall.cross-project-threshold`. Intended design: the digests scanned each turn
-  by the automatic-fetch path, at a higher threshold.
-- [ ] **No production trigger for consolidation.** `MemoryOps.Consolidate` runs only from the
-  turn-repository loose-object check (`internal/memops/fileadapter/fileadapter_recovery.go`) and
-  the scenario harness's day-off step, and `measure.RebuildTrees` only from that step
-  (`internal/scenarios/harness_run.go`), so outside the simulation no summary tree is built and
-  intra-thread recall always takes the flat scan (SPEC §3.4 *Long threads*).
-- [ ] **Deterministic-only memory.** Replace the memory-side model judgments — the summarizer,
-  the clusterer, recall's model-judgment signal and the vetting reviewer (SPEC §8.2.1) — with
-  deterministic code, so the memory service needs no model's services at all.
-- [ ] **Archive recall.** Match `archive/index.jsonl` anchors and fetch on restore so a
-  cold-storage thread resurfaces through the same automatic mechanism as a live one. The index
-  already carries `anchors` and `spine_summary`: additive, no schema change. (SPEC §3.8.4.)
-- [ ] **Synthesis-attribution residual.** When a thread synthesizes a prior thread's idea by
-  paraphrase with no recall hit, `derived_from` is left empty. Attributing it is a fuzzy judgment
-  reserved for an LLM-inference or human-declaration path; an open decision. (SPEC §2.7.3.)
-- [ ] **Git tags for project open/close lifecycle navigation.** Thread and project
-  *created*/*retired*/*archived* tags ship; *opened*/*closed*/*switched* are deferred because their
-  semantics are ambiguous (a project is never explicitly closed; open/switch overlap, and under
-  opencode the project follows the session directory). Resolve the vocabulary first. (SPEC §4.5.8.)
-- [ ] **Prompt/response timestamp index.** A metadata index of when each prompt was sent and each
-  response received, kept out-of-band and never injected into model context. The §2.8 event log
-  carries clock stamps; this is for efficient temporal queries. (SPEC §2.8.)
-- [ ] **Inter-agent data-sharing security.** Deterministic containment for sharing mempro's
-  memory with a client's agent system under NDA-class restrictions. Principle: exclusion, not
-  redaction; secret bytes never enter the model's context. Sketch: (1) prepare a redacted base
-  dataset offline (allow-list, default-deny hides existence); (2) rebuild all derived structures
-  (embedding index, `derived_from` edges, digests) from the clean set only; (3) `chown` the tree to
-  an unprivileged guest OS user; (4) run the liaison under OS-level containment, failing closed.
-  Reuses the rebuild-on-open primitive. Irreducible limit: prose cross-references inside allowed
-  content need human verification at prep time.
-- [ ] **Synonym cluster resolution**, if empirical pressure appears.
-- [ ] **Phrasal-concept symbol extraction.**
+### No metric measures recall fetches.
+Recall fidelity scores match-fires, and the sim
+oracle copies the runtime's own fetches, so the auto-fetch bar, the top-3 bound and the
+resident skip have unit tests but no acceptance series (SPEC §9.4).
+
+### Recall's model-judgment signal is not built.
+SPEC §3.4 signal 3; candidates are fetched
+on the symbolic and embedding signals alone (ARCHITECTURE "The model drafts, deterministic code
+writes").
+
+### Event-log rotation.
+`mempro init` creates `logs/archive/` (`internal/store/init.go`)
+and startup recovery leaves it alone (`internal/recovery/logs.go`), but nothing rotates logs
+into it. Intended layout: monthly gzipped tarballs of logs older than 90 days
+(`logs/archive/YYYY-MM.tar.gz`), which would be the store's only non-text file and needs a
+storage class.
+
+### Cross-project recall.
+Not built: the other-projects slot carries each project's digest,
+but no recall path scans it, and a cross-project fetch or engagement is declined
+(`internal/turn/lru.go` `crossProjectDecline`; SPEC §3.1, §3.2), though SPEC §2.6.1 names
+`recall.cross-project-threshold`. Intended design: the digests scanned each turn
+by the automatic-fetch path, at a higher threshold.
+
+### No production trigger for consolidation.
+`MemoryOps.Consolidate` runs only from the
+turn-repository loose-object check (`internal/memops/fileadapter/fileadapter_recovery.go`) and
+the scenario harness's day-off step, and `measure.RebuildTrees` only from that step
+(`internal/scenarios/harness_run.go`), so outside the simulation no summary tree is built and
+intra-thread recall always takes the flat scan (SPEC §3.4 *Long threads*).
+
+### Deterministic-only memory.
+Replace the memory-side model judgments — the summarizer,
+the clusterer, recall's model-judgment signal and the vetting reviewer (SPEC §8.2.1) — with
+deterministic code, so the memory service needs no model's services at all.
+
+### Archive recall.
+Match `archive/index.jsonl` anchors and fetch on restore so a
+cold-storage thread resurfaces through the same automatic mechanism as a live one. The index
+already carries `anchors` and `spine_summary`: additive, no schema change. (SPEC §3.8.4.)
+
+### Synthesis-attribution residual.
+When a thread synthesizes a prior thread's idea by
+paraphrase with no recall hit, `derived_from` is left empty. Attributing it is a fuzzy judgment
+reserved for an LLM-inference or human-declaration path; an open decision. (SPEC §2.7.3.)
+
+### Git tags for project open/close lifecycle navigation.
+Thread and project
+*created*/*retired*/*archived* tags ship; *opened*/*closed*/*switched* are deferred because their
+semantics are ambiguous (a project is never explicitly closed; open/switch overlap, and under
+opencode the project follows the session directory). Resolve the vocabulary first. (SPEC §4.5.8.)
+
+### Prompt/response timestamp index.
+A metadata index of when each prompt was sent and each
+response received, kept out-of-band and never injected into model context. The §2.8 event log
+carries clock stamps; this is for efficient temporal queries. (SPEC §2.8.)
+
+### Inter-agent data-sharing security.
+Deterministic containment for sharing mempro's
+memory with a client's agent system under NDA-class restrictions. Principle: exclusion, not
+redaction; secret bytes never enter the model's context. Sketch: (1) prepare a redacted base
+dataset offline (allow-list, default-deny hides existence); (2) rebuild all derived structures
+(embedding index, `derived_from` edges, digests) from the clean set only; (3) `chown` the tree to
+an unprivileged guest OS user; (4) run the liaison under OS-level containment, failing closed.
+Reuses the rebuild-on-open primitive. Irreducible limit: prose cross-references inside allowed
+content need human verification at prep time.
+
+### Synonym cluster resolution, if empirical pressure appears.
+
+### Phrasal-concept symbol extraction.
 
 ---
 

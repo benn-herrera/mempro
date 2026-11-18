@@ -19,8 +19,8 @@ so the run is serial.
 | P1 | `ROADMAP.md` — Sequence: Part A and Part B headings; Part A's 13 items | landed | mechanical |
 | P2 | `ROADMAP.md` — Part B's 17 items | landed | mechanical |
 | P3 | `ROADMAP.md` — Near-term's 23 items | landed | mechanical: own model, owner's direction |
-| P4 | `ROADMAP.md` — Mid-term's 13 items | in progress | mechanical: own model, owner's direction |
-| P5 | `ROADMAP.md` — Far-horizon's 7 items | dispatchable | mechanical: own model, owner's direction |
+| P4 | `ROADMAP.md` — Mid-term's 13 items | landed | mechanical: own model, owner's direction |
+| P5 | `ROADMAP.md` — Far-horizon's 7 items | in progress | mechanical: own model, owner's direction |
 | P6 | `ROADMAP.md` — Parked plans; `justfile`; CONVENTIONS "Docs stay current" | dispatchable | mechanical: own model, owner's direction |
 | P7 | `ACTIVE_PLAN_REVIEW.md` — post-plan review | drafted | expert |
 | P8 | Post-plan burndown | drafted | mechanical: own model, owner's direction |
