@@ -179,102 +179,135 @@ configuration.
 
 ## Part B: after the first usable build
 
-- [ ] **B2. `recall_query_latency_*` does not measure recall.** The sim's p50/p95/p99 gauges
-  (`metricRecallQueryLatencyP50/P95/P99`, `internal/scenarios/sim/workload.go`, populated in
-  `sim/telemetry.go`) copy turn-duration percentiles instead of timing recall queries. (SPEC §9.4.)
-- [ ] **B3. opencode database cleanup.** Checkpoint compactions must not grow opencode's database without
-  bound and cleanup must never break a kept session's scrollback, fork or revert; use
-  `modernc.org/sqlite` for any Go SQLite need. (SPEC §1.7; ARCHITECTURE "opencode database cleanup";
-  `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §3.4 for the measured growth.)
-- [ ] **B4. MCP prompt expansions and injection unknowns.** Detect MCP prompt expansions, which are
-  indistinguishable from typed prompts in the hook input and are treated as user input until a
-  route is found; establish hook order after a plugin reload and how system-role messages lower on
-  provider routes other than openai-chat. (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§2, 6; SPEC §1.2.)
-- [ ] **B4a. Events missed across a plugin reload.** opencode reloads a local plugin when its files
-  change. Whether `event.subscribe` delivers events published during the reload is unverified; the
-  source suggests a live bus with no replay, in which case recovery reads stored messages instead.
-  (`OPENCODE_RESEARCH/OPENCODE_INTEGRATION_OPTIONS.md` §5, item 5.)
-- [ ] **B5. Concurrent sessions.** Full design capture is kept here; `ARCHITECTURE.md` keeps a short
-  now-stub. The plugin route makes this reachable (the service is already the single writer).
+### B2. `recall_query_latency_*` does not measure recall.
+The sim's p50/p95/p99 gauges
+(`metricRecallQueryLatencyP50/P95/P99`, `internal/scenarios/sim/workload.go`, populated in
+`sim/telemetry.go`) copy turn-duration percentiles instead of timing recall queries. (SPEC §9.4.)
 
-  A user routinely interleaves work: two tasks open at once, attention alternating. CWD-scoped
-  agents get this for free, since each directory is an isolated context. mempro cannot take that
-  shortcut: its premise is a single unified awareness and career, so a context per directory would
-  fragment what the system exists to keep whole. It must multitask: multiple live conversations
-  open against one shared memory.
+### B3. opencode database cleanup.
+Checkpoint compactions must not grow opencode's database without
+bound and cleanup must never break a kept session's scrollback, fork or revert; use
+`modernc.org/sqlite` for any Go SQLite need. (SPEC §1.7; ARCHITECTURE "opencode database cleanup";
+`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §3.4 for the measured growth.)
 
-  Consequences, roughly in the order they bite: **thread safety** (concurrent sessions read and
-  mutate shared authoritative state — thread registry, thread files, the §3.0 chain — and need real
-  synchronization at the memory store boundary); **per-session working set** ("the active thread"
-  becomes session-scoped; so does `session.started active=`, which is logged per service run while
-  the active project is per opencode session); **cross-reference vs. isolation** (two active
-  threads may legitimately cross-reference, but the user must also be able to declare two lines of
-  work unrelated, which recall and working-set composition would have to honor).
+### B4. MCP prompt expansions and injection unknowns.
+Detect MCP prompt expansions, which are
+indistinguishable from typed prompts in the hook input and are treated as user input until a
+route is found; establish hook order after a plugin reload and how system-role messages lower on
+provider routes other than openai-chat. (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§2, 6; SPEC §1.2.)
 
-  Concurrency is also a fragmentation source: interleaved work touches threads out of order and
-  lets per-session working sets drift apart, which makes it prime material for the consolidation
-  cycle (Far-horizon, "Memory consolidation"). Distinct from multi-user (v2.0, locked): one user,
-  one career, many conversations. (ARCHITECTURE "Concurrent sessions"; SPEC §1.1.)
-- [ ] **B6. Fork and revert with sub-minds.** Design fork and revert together with sub-mind split
-  and re-merge: each decides whether a branch's work is incorporated or discarded. Memory side of
-  agent work: session memory readable by a sub-agent through recall-as-a-tool, no working-set dump
-  and no writes; a sub-agent may *propose* that a finding be cached, and promotion into career
-  memory is the main session's write. (SPEC §1.1.)
-- [ ] **B6a. Delegated large-file work.** A task that needs a file too large for its thread's Layer
-  B share is handed whole to a sub-mind: it reads, edits and checks the file, and returns a summary
-  of what it did and learned, with the identifiers of files it read or changed and the diffs it
-  made, so the main mind can check the summary against them. The returned summary is the main
-  thread's excerpt; no file literal crosses back. The size threshold forces delegation, and the main
-  mind may also delegate smaller work. On the plugin route, whether the plugin can route such a read
-  to an opencode child session, or only steer the model toward one, is an open research question.
-  Shares the sub-mind mechanics of B6. (SPEC §3.9.)
-- [ ] **B7. Agents and skills.** Whether and how opencode agent definitions and skills are
-  supported; candidate mapping: agent definitions as directives-slot directives scoped per agent, skill
-  content as transient task-class.
-- [ ] **B8. `/compact` and `/clear` mapping.** Both are no-ops today because memory is not keyed on
-  session (SPEC §1.1). Decide what they eventually map to and whether a TUI plugin can replace or
-  disable them. (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§4, 6.)
-- [ ] **B9. Resume cases not exercised.** A graceful stop with a turn in flight; a standalone-kill
-  claim later swept by a managed server; the resume budget, background-job, subagent and shell
-  recovery; how a real model answers a resumed request. (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
-- [ ] **B10. Memory vetting build.** Review of memory text before commit by a model applying a fixed
-  rubric; a single write path for behavior and process memory with provenance on every outcome; a
-  user-configurable acceptance policy that never blocks a turn; periodic re-review of standing
-  behavior and process memory; mechanical write checks and batch content review for career memory. Open within
-  it: the default acceptance policy, the rubric's content, which model reviews (through opencode, **U5**), the
-  re-review cadence. (SPEC §1.8; ARCHITECTURE "Memory vetting".)
-- [ ] **B11. Feedback directive tuning aggregation.** The cross-project digest, fallback dissection and
-  feedback directive tuning (the old "Phase 5"): tuning may propose a behavior-memory change only from
-  patterns aggregated across projects, through the B10 review path. Define the boundary between
-  behavior memory and process memory: every behavior adjustment learned in a project resolves to
-  exactly one of (a) promotion to universal behavior memory, or (b) a process-memory proposal
-  scoped to a project category or role, never a per-project behavior variant. Build the
-  process-memory store it proposes into: directive text whose changes take the B10 review path.
-  Open within it: the store's file layout and scope values, its place in directive precedence, how
-  the categories that apply to a project and the active role are determined (B7's per-agent
-  directives are a candidate for role). (SPEC §1.8; THESIS "Three kinds of memory"; ARCHITECTURE "Personalization through feedback directive
-  tuning".)
-- [ ] **B11a. Fallback dissection.** Intended design: it fires when budget pressure
-  exceeds `dissect.pressure-threshold` and normal closing is not keeping up; the clusterer groups
-  the oldest poorly threaded content into related clusters; each cluster becomes a thread
-  directory and registry record shaped like a normally closed thread and closes through the
-  closing flow; one mechanism covers the wandering user, one thread overrunning its share, and
-  content never cleanly threaded.
-- [ ] **Career memory has no store or write path.** SPEC §1.8 routes a pattern seen in one project
-  to career memory (a technique); nothing writes one and no layout exists, so B10's career-memory
-  write checks and batch review have no subject yet (ARCHITECTURE "Career memory").
-- [ ] **B12. Enforcement of "the service is the only writer of the store directory" (ARCHITECTURE "Automatic vs model-controlled").** opencode's shell reaches
-  `~/.mempro/`, so the statement cannot hold as written. Decide whether to enforce it (for
-  example a plugin hook on shell tool calls) or restate it as intention in SPEC and ARCHITECTURE.
-- [ ] **B13. `mempro init` refuses an existing store directory.** `init` creates a store directory and nothing else: it
-  succeeds on an absent or empty directory and otherwise exits non-zero, naming the path and
-  pointing to `mempro verify`. Drops "idempotent" from SPEC §4.1 and §8.1; touches
-  `cmd/init.go`, `store.Init` and the init tests.
-- [ ] **B14. Rune-safe truncation of thread descriptions and summaries.** `descriptionFromNewThread`
-  and `summarizeForNewThread` (`internal/turn/excerpt.go`) cut with `s[:maxLen-3]`, a byte index, so
-  multi-byte text can be split mid-rune; the invalid bytes reach `spine.jsonl`, where the JSON
-  encoder silently substitutes U+FFFD. Cut at a rune boundary, as SPEC §3.1 requires for layer
-  truncation, with a test on multi-byte input.
+### B4a. Events missed across a plugin reload.
+opencode reloads a local plugin when its files
+change. Whether `event.subscribe` delivers events published during the reload is unverified; the
+source suggests a live bus with no replay, in which case recovery reads stored messages instead.
+(`OPENCODE_RESEARCH/OPENCODE_INTEGRATION_OPTIONS.md` §5, item 5.)
+
+### B5. Concurrent sessions.
+Full design capture is kept here; `ARCHITECTURE.md` keeps a short
+now-stub. The plugin route makes this reachable (the service is already the single writer).
+
+A user routinely interleaves work: two tasks open at once, attention alternating. CWD-scoped
+agents get this for free, since each directory is an isolated context. mempro cannot take that
+shortcut: its premise is a single unified awareness and career, so a context per directory would
+fragment what the system exists to keep whole. It must multitask: multiple live conversations
+open against one shared memory.
+
+Consequences, roughly in the order they bite: **thread safety** (concurrent sessions read and
+mutate shared authoritative state — thread registry, thread files, the §3.0 chain — and need real
+synchronization at the memory store boundary); **per-session working set** ("the active thread"
+becomes session-scoped; so does `session.started active=`, which is logged per service run while
+the active project is per opencode session); **cross-reference vs. isolation** (two active
+threads may legitimately cross-reference, but the user must also be able to declare two lines of
+work unrelated, which recall and working-set composition would have to honor).
+
+Concurrency is also a fragmentation source: interleaved work touches threads out of order and
+lets per-session working sets drift apart, which makes it prime material for the consolidation
+cycle (Far-horizon, "Memory consolidation"). Distinct from multi-user (v2.0, locked): one user,
+one career, many conversations. (ARCHITECTURE "Concurrent sessions"; SPEC §1.1.)
+
+### B6. Fork and revert with sub-minds.
+Design fork and revert together with sub-mind split
+and re-merge: each decides whether a branch's work is incorporated or discarded. Memory side of
+agent work: session memory readable by a sub-agent through recall-as-a-tool, no working-set dump
+and no writes; a sub-agent may *propose* that a finding be cached, and promotion into career
+memory is the main session's write. (SPEC §1.1.)
+
+### B6a. Delegated large-file work.
+A task that needs a file too large for its thread's Layer
+B share is handed whole to a sub-mind: it reads, edits and checks the file, and returns a summary
+of what it did and learned, with the identifiers of files it read or changed and the diffs it
+made, so the main mind can check the summary against them. The returned summary is the main
+thread's excerpt; no file literal crosses back. The size threshold forces delegation, and the main
+mind may also delegate smaller work. On the plugin route, whether the plugin can route such a read
+to an opencode child session, or only steer the model toward one, is an open research question.
+Shares the sub-mind mechanics of B6. (SPEC §3.9.)
+
+### B7. Agents and skills.
+Whether and how opencode agent definitions and skills are
+supported; candidate mapping: agent definitions as directives-slot directives scoped per agent, skill
+content as transient task-class.
+
+### B8. `/compact` and `/clear` mapping.
+Both are no-ops today because memory is not keyed on
+session (SPEC §1.1). Decide what they eventually map to and whether a TUI plugin can replace or
+disable them. (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §§4, 6.)
+
+### B9. Resume cases not exercised.
+A graceful stop with a turn in flight; a standalone-kill
+claim later swept by a managed server; the resume budget, background-job, subagent and shell
+recovery; how a real model answers a resumed request. (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
+
+### B10. Memory vetting build.
+Review of memory text before commit by a model applying a fixed
+rubric; a single write path for behavior and process memory with provenance on every outcome; a
+user-configurable acceptance policy that never blocks a turn; periodic re-review of standing
+behavior and process memory; mechanical write checks and batch content review for career memory. Open within
+it: the default acceptance policy, the rubric's content, which model reviews (through opencode, **U5**), the
+re-review cadence. (SPEC §1.8; ARCHITECTURE "Memory vetting".)
+
+### B11. Feedback directive tuning aggregation.
+The cross-project digest, fallback dissection and
+feedback directive tuning (the old "Phase 5"): tuning may propose a behavior-memory change only from
+patterns aggregated across projects, through the B10 review path. Define the boundary between
+behavior memory and process memory: every behavior adjustment learned in a project resolves to
+exactly one of (a) promotion to universal behavior memory, or (b) a process-memory proposal
+scoped to a project category or role, never a per-project behavior variant. Build the
+process-memory store it proposes into: directive text whose changes take the B10 review path.
+Open within it: the store's file layout and scope values, its place in directive precedence, how
+the categories that apply to a project and the active role are determined (B7's per-agent
+directives are a candidate for role). (SPEC §1.8; THESIS "Three kinds of memory"; ARCHITECTURE "Personalization through feedback directive
+tuning".)
+
+### B11a. Fallback dissection.
+Intended design: it fires when budget pressure
+exceeds `dissect.pressure-threshold` and normal closing is not keeping up; the clusterer groups
+the oldest poorly threaded content into related clusters; each cluster becomes a thread
+directory and registry record shaped like a normally closed thread and closes through the
+closing flow; one mechanism covers the wandering user, one thread overrunning its share, and
+content never cleanly threaded.
+
+### Career memory has no store or write path.
+SPEC §1.8 routes a pattern seen in one project
+to career memory (a technique); nothing writes one and no layout exists, so B10's career-memory
+write checks and batch review have no subject yet (ARCHITECTURE "Career memory").
+
+### B12. Enforcement of "the service is the only writer of the store directory" (ARCHITECTURE "Automatic vs model-controlled").
+opencode's shell reaches
+`~/.mempro/`, so the statement cannot hold as written. Decide whether to enforce it (for
+example a plugin hook on shell tool calls) or restate it as intention in SPEC and ARCHITECTURE.
+
+### B13. `mempro init` refuses an existing store directory.
+`init` creates a store directory and nothing else: it
+succeeds on an absent or empty directory and otherwise exits non-zero, naming the path and
+pointing to `mempro verify`. Drops "idempotent" from SPEC §4.1 and §8.1; touches
+`cmd/init.go`, `store.Init` and the init tests.
+
+### B14. Rune-safe truncation of thread descriptions and summaries.
+`descriptionFromNewThread`
+and `summarizeForNewThread` (`internal/turn/excerpt.go`) cut with `s[:maxLen-3]`, a byte index, so
+multi-byte text can be split mid-rune; the invalid bytes reach `spine.jsonl`, where the JSON
+encoder silently substitutes U+FFFD. Cut at a rune boundary, as SPEC §3.1 requires for layer
+truncation, with a test on multi-byte input.
 
 ---
 

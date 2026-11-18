@@ -17,8 +17,8 @@ so the run is serial.
 | Package | Scope | State | Rating |
 |---|---|---|---|
 | P1 | `ROADMAP.md` — Sequence: Part A and Part B headings; Part A's 13 items | landed | mechanical |
-| P2 | `ROADMAP.md` — Part B's 17 items | dispatchable | mechanical |
-| P3 | `ROADMAP.md` — Near-term's 23 items | dispatchable | mechanical |
+| P2 | `ROADMAP.md` — Part B's 17 items | landed | mechanical |
+| P3 | `ROADMAP.md` — Near-term's 23 items | in progress | mechanical |
 | P4 | `ROADMAP.md` — Mid-term's 13 items | dispatchable | mechanical |
 | P5 | `ROADMAP.md` — Far-horizon's 7 items | dispatchable | mechanical |
 | P6 | `ROADMAP.md` — Parked plans; `justfile`; CONVENTIONS "Docs stay current" | dispatchable | mechanical |
