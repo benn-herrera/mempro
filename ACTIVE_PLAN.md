@@ -22,7 +22,7 @@ so the run is serial.
 | P4 | `ROADMAP.md` — Mid-term's 13 items | landed | mechanical: own model, owner's direction |
 | P5 | `ROADMAP.md` — Far-horizon's 7 items | landed | mechanical: own model, owner's direction |
 | P6 | `ROADMAP.md` — Parked plans; `justfile`; CONVENTIONS "Docs stay current" | landed | mechanical: own model, owner's direction |
-| P7 | `ACTIVE_PLAN_REVIEW.md` — post-plan review | in progress | expert |
+| P7 | `ACTIVE_PLAN_REVIEW.md` — post-plan review | landed | expert |
 | P8 | Post-plan burndown | drafted | mechanical: own model, owner's direction |
 
 ## Facts shared by P1–P6
