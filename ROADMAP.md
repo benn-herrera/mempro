@@ -523,53 +523,62 @@ content need human verification at prep time.
 
 ## Far-horizon
 
-- [ ] **Derived index if scale forces it.** bbolt first (a read-heavy, pure-Go B+ tree); SQLite
-  only if queries become SQL-shaped; Pebble (write-optimized) and LMDB (CGo) rejected. Trigger:
-  simulation data showing storage I/O dominates the sim's wall-clock per simulated month, most
-  plausibly in long inference- or embedding-in-loop runs; not a planned upgrade. The index sits
-  beside the authoritative text files, which stay authoritative, behind the `MemoryOps` port, and
-  is rebuilt by `MemoryOps.RegenerateDerivedState` and drift-checked like any derived file.
-- [ ] **Transient-data event-log compaction and class-aware tool-output budget.** Compaction of the
-  event log's transient data, and a budget on tool output that differs by data class. Builds on A7,
-  which sets per-slot budgets and the whole-request bound but does not classify tool output by
-  class. (SPEC §3.0, §3.1.)
-- [ ] **Encrypted at-rest storage** (back of mind).
-- [ ] **Configuration migration on system upgrade**, covering opencode-held settings that
-  `mempro init` writes as well as `~/.config/mempro/`.
-- [ ] **Multi-user** (v2.0; locked, not under active consideration).
-- [ ] **Weight-baked instinct from outcome history.** Once local fine-tuning is mature and stable,
-  the memory store's *outcome record*, not its content, becomes a training signal for a personal
-  alignment adapter. The memory store stays recall; weights become instinct. Baking memories by tuning on
-  raw memory store content is a bad trade (it displaces pretrained factual capacity for narrow recall
-  the memory store already holds verifiably); instead train on the shape of what worked and failed
-  (decision durability, estimate calibration, code-survival durability, user-correction patterns)
-  by preference-pair learning (DPO/IPO-style) over `(situation, approach_taken, observed_outcome)`
-  triples, producing a small low-rank LoRA on later layers. Constraints: the memory store remains
-  source of truth; each training pass is gated, reviewed and reversible (pre-tuned model
-  preserved, LoRA tagged with its memory store snapshot hash, eval-gated promotion, rollback on
-  failed evals); memory store items used in a pass get a `consolidated_at:` annotation so nothing
-  bakes twice. Depends on mature local fine-tuning, outcome-labeled memory store content at scale and a
-  tested eval methodology.
-- [ ] **Memory consolidation.** Full design capture is kept here;
-  `ARCHITECTURE.md` keeps a short now-stub covering what is built (`MemoryOps.Consolidate` git
-  gc/repack, SPEC §3.11; `measure.RebuildTrees`) plus the interface fact SPEC §3.10.8 needs.
+### Derived index if scale forces it.
+bbolt first (a read-heavy, pure-Go B+ tree); SQLite
+only if queries become SQL-shaped; Pebble (write-optimized) and LMDB (CGo) rejected. Trigger:
+simulation data showing storage I/O dominates the sim's wall-clock per simulated month, most
+plausibly in long inference- or embedding-in-loop runs; not a planned upgrade. The index sits
+beside the authoritative text files, which stay authoritative, behind the `MemoryOps` port, and
+is rebuilt by `MemoryOps.RegenerateDerivedState` and drift-checked like any derived file.
 
-  mempro's memory layering is deliberately analogous to organic memory: working short-term (the
-  live working set), consolidated long-term (thread registry and thread bodies, mostly read), archival cold
-  storage (off the thread registry, rarely touched), and a metadata layer for operating on active context fast.
-  Under sustained use this organization fragments — threads close out of order, the thread registry accretes,
-  derived structures and archival boundaries drift from ideal packing. In-turn maintenance keeps the
-  memory store *correct* but not *orderly*.
+### Transient-data event-log compaction and class-aware tool-output budget.
+Compaction of the
+event log's transient data, and a budget on tool output that differs by data class. Builds on A7,
+which sets per-slot budgets and the whole-request bound but does not classify tool output by
+class. (SPEC §3.0, §3.1.)
 
-  The remedy is an offline **consolidation cycle**. During idle time (the day off, or any unused
-  window) the runtime runs reorganization it cannot afford mid-turn: re-packing fragmented
-  structures, compacting the thread registry, advancing archival (beyond the git gc/repack and summary-tree
-  rebuild already wired), and making the final keep/toss calls on data the faster in-turn
-  transient-data lifecycle (§3.0) left questionable — the SPEC §3.10.8 content-retention precision
-  layer. It is also where batch content review of career memory (B10) runs. Concurrent sessions
-  (B5) create exactly the tangle this pass would clear. The day-off is already a real idle window
-  in the acceptance workload model, and closing (§3.5) and archival (§3.8) are the mechanisms a
-  consolidation pass would tidy.
+### Encrypted at-rest storage (back of mind).
+
+### Configuration migration on system upgrade, covering opencode-held settings that `mempro init` writes as well as `~/.config/mempro/`.
+
+### Multi-user (v2.0; locked, not under active consideration).
+
+### Weight-baked instinct from outcome history.
+Once local fine-tuning is mature and stable,
+the memory store's *outcome record*, not its content, becomes a training signal for a personal
+alignment adapter. The memory store stays recall; weights become instinct. Baking memories by tuning on
+raw memory store content is a bad trade (it displaces pretrained factual capacity for narrow recall
+the memory store already holds verifiably); instead train on the shape of what worked and failed
+(decision durability, estimate calibration, code-survival durability, user-correction patterns)
+by preference-pair learning (DPO/IPO-style) over `(situation, approach_taken, observed_outcome)`
+triples, producing a small low-rank LoRA on later layers. Constraints: the memory store remains
+source of truth; each training pass is gated, reviewed and reversible (pre-tuned model
+preserved, LoRA tagged with its memory store snapshot hash, eval-gated promotion, rollback on
+failed evals); memory store items used in a pass get a `consolidated_at:` annotation so nothing
+bakes twice. Depends on mature local fine-tuning, outcome-labeled memory store content at scale and a
+tested eval methodology.
+
+### Memory consolidation.
+Full design capture is kept here;
+`ARCHITECTURE.md` keeps a short now-stub covering what is built (`MemoryOps.Consolidate` git
+gc/repack, SPEC §3.11; `measure.RebuildTrees`) plus the interface fact SPEC §3.10.8 needs.
+
+mempro's memory layering is deliberately analogous to organic memory: working short-term (the
+live working set), consolidated long-term (thread registry and thread bodies, mostly read), archival cold
+storage (off the thread registry, rarely touched), and a metadata layer for operating on active context fast.
+Under sustained use this organization fragments — threads close out of order, the thread registry accretes,
+derived structures and archival boundaries drift from ideal packing. In-turn maintenance keeps the
+memory store *correct* but not *orderly*.
+
+The remedy is an offline **consolidation cycle**. During idle time (the day off, or any unused
+window) the runtime runs reorganization it cannot afford mid-turn: re-packing fragmented
+structures, compacting the thread registry, advancing archival (beyond the git gc/repack and summary-tree
+rebuild already wired), and making the final keep/toss calls on data the faster in-turn
+transient-data lifecycle (§3.0) left questionable — the SPEC §3.10.8 content-retention precision
+layer. It is also where batch content review of career memory (B10) runs. Concurrent sessions
+(B5) create exactly the tangle this pass would clear. The day-off is already a real idle window
+in the acceptance workload model, and closing (§3.5) and archival (§3.8) are the mechanisms a
+consolidation pass would tidy.
 
 ---
 
