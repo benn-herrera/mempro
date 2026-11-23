@@ -505,7 +505,6 @@ integration-test: build
 clean:
     rm -f {{ BINDIR }}/mempro
 
-import? '.opencode/plugins/devpro/skills/docdicer/tools/runner-snippets/docdicer.just'
 
 # The roadmap's shape: every item is a ### ticket under a ## category, so the board and
 # check-roadmap read one item where a human does. Override to check an older copy:
@@ -524,3 +523,5 @@ roadmap-check:
            if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, FNR, $0 ; bad = 1 } \
            next } \
          END { exit bad }' '{{ ROADMAP_FILE }}'
+
+import? '.opencode/plugins/devpro/tools/runner-snippets/devpro.just'
