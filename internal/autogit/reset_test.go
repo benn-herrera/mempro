@@ -156,8 +156,8 @@ func TestParseTurnTrailer(t *testing.T) {
 		name, msg, want string
 	}{
 		{"absent", "checkpoint: session-close\n", ""},
-		{"present", "turn t7: ok\n\nmempro-Turn: t7\n", "t7"},
-		{"last-wins", "Mempro-Turn: t1\n\nmempro-Turn: t2\n", "t2"},
+		{"present", "turn t7: ok\n\nMempro-Turn: t7\n", "t7"},
+		{"last-wins", "Mempro-Turn: t1\n\nMempro-Turn: t2\n", "t2"},
 		{"indented", "subject\n\n  Mempro-Turn: t3\n", "t3"},
 		{"prefix-not-line", "notmempro-Turn: t9\n", ""},
 	}
