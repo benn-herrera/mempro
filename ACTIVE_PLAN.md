@@ -489,7 +489,7 @@ recipe `docs-check-links`.
 - `just docs-check-links` exits non-zero and its output ends "links checked: 787, broken: 13"
   (seconds). These are the 13 links P5 fixes; this is the package's one named breakage.
 
-### P7 — Project documents: the prototype leaf, one statement of the comparator, the SPEC Open
+### P7 — Project documents: the prototype leaf, one statement of the comparator, the SPEC Open; the turn_gc_ms comments
 
 **Lifetime:** persistent. **Rating:** expert. **Findings:** R10, R11, R12, R13.
 
@@ -501,6 +501,9 @@ recipe `docs-check-links`.
 - `PROJECT_DOCS/ARCHITECTURE/testing-as-the-measurement-instrument/simulation-harness-structure/acceptance-run-mechanics.md`
 - `PROJECT_DOCS/ARCHITECTURE/testing-as-the-measurement-instrument/simulation-harness-structure/file-layout-internal-scenarios.md`
 - `PROJECT_DOCS/SPEC/9-measurement-and-validation-regime/9.1-the-four-month-simulation-the-v0-5-0-acceptance-criterion/the-acceptance-ladder.md`
+- `internal/scenarios/harness_run.go` (one comment)
+- `internal/scenarios/metric_keys.go` (one comment)
+- `internal/turn/turn.go` (one comment)
 
 **Facts:**
 - `git grep -n 'build branch' -- PROJECT_DOCS` → `tense.md:6,10`, `opencode-in-loop-harness.md:21,44`,
@@ -526,7 +529,7 @@ recipe `docs-check-links`.
   corpus-saturation floor, not a regression.**" (lines 10-13).
 
 **Work:** each item states what the edited text must leave true. The wording is the leaf's own
-voice. "Tree" means a diced document tree in this project, so do not use it for the code.
+voice; the `turn_gc_ms` comments item alone gives exact wording. "Tree" means a diced document tree in this project, so do not use it for the code.
 - R11, the comparator is stated once, in `acceptance-run-mechanics.md`.
   - That leaf states the comparator in present tense, as part of this repository's code. It names
     no branch and drops "it takes no executor".
@@ -551,8 +554,29 @@ voice. "Tree" means a diced document tree in this project, so do not use it for 
 - R12, the file-layout row. The `sim/sim_test.go` row lists the file's baseline flags
   (`-sim.baseline-write`, `-sim.baseline-check`) among its contents and cites "Acceptance-run
   mechanics". It does not describe the comparator.
+- The `turn_gc_ms` comments. `MaybeGC` runs every turn and is timed with the real clock
+  (`internal/turn/turn.go`: `gcStart := clock.Profiling()` / `state.Ops.MaybeGC(ctx)` /
+  `gcDur := clock.Since(gcStart)`), so `GCDuration` is never zero. The harness records
+  `float64(info.GCDuration.Microseconds())/1000.0`, which truncates to whole microseconds: of the
+  1015 `turn_gc_ms` samples in `internal/scenarios/testdata/baselines/sim-1d.json`, 979 are `0`,
+  21 are 0.001–0.004 and 15 are repack spikes (5.277 and up). Replace exactly these sentences,
+  leaving the rest of each comment unchanged (each quoted sentence crosses a comment line break):
+  - `internal/turn/turn.go`, the comment above `type TurnInfo struct`: "It is zero on the common
+    turn where the throttled check does not fire." becomes "On the common turn the throttled
+    check returns early and it is a few microseconds or less."
+  - `internal/scenarios/harness_run.go`, the comment above
+    `h.Metrics.Record(MetricTurnGCMs, …)`: "Zero on turns where the throttled check does not fire;
+    a spike marks a turn that carried a repack." becomes "Zero or a few microseconds on turns where
+    the throttled check returns early, since the sample truncates to whole microseconds; a spike
+    marks a turn that carried a repack."
+  - `internal/scenarios/metric_keys.go`, the comment above `MetricTurnJournalMs`: "timed outside
+    turn_commit_ms, non-zero even on turns where the check returns early." becomes "timed outside
+    turn_commit_ms; a sample is zero or a few microseconds on turns where the check returns early."
 
 **Done-line** (once, at the end; seconds):
+- `just build` passes.
+- `git grep -n -E 'does not fire|non-zero even on turns' -- internal/turn/turn.go internal/scenarios/harness_run.go internal/scenarios/metric_keys.go`
+  prints nothing.
 - `just docs-check-links` passes (exit 0, "broken: 0").
 - `git grep -n 'build branch' -- PROJECT_DOCS` prints nothing.
 - `git grep -n -i 'opencode in the loop' -- PROJECT_DOCS/SPEC` prints only the new line in
