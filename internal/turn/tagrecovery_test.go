@@ -1,8 +1,8 @@
 package turn
 
-// D6 missing-tag recovery tests (burn-down 2026-07b A1): the mid-turn tag
-// re-prompt, the close-time owner-default, the conversational asymmetry,
-// and the per-cause re-prompt cap interaction with the §5.5 fetch. The
+// Missing-tag recovery tests: the mid-turn tag re-prompt, the close-time
+// owner-default, the conversational asymmetry, and the per-cause
+// re-prompt cap interaction with the mid-turn fetch. The
 // retracted-abort terminal (owner-default → new thread on an empty working
 // window) lives in turn_test.go as
 // TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread.
@@ -21,7 +21,7 @@ import (
 	"mempro/internal/store"
 )
 
-// fsWriteDelta is the pre-prompt §3.9 file-edit event the D6 tests buffer
+// fsWriteDelta is the pre-prompt file-edit event the recovery tests buffer
 // to make the turn binding-required.
 func fsWriteDelta(path string) Delta {
 	return Delta{Source: memops.SourceFSWrite, Content: "v1", Meta: map[string]string{"path": path}}
@@ -44,7 +44,7 @@ func spineTurnCount(t *testing.T, paths store.MemproPaths, thrID string) int {
 	return 0
 }
 
-// TestRunTagRepromptRecoversBinding — D6 stage 1. First stream lacks a tag
+// TestRunTagRepromptRecoversBinding — recovery stage 1. First stream lacks a tag
 // while fs.write is buffered → exactly one re-prompt fires with
 // prompt.TopicTagReminder appended; the second response's tag binds
 // normally (owner, excerpt, tracked-file store), and no owner-default is needed.
@@ -59,7 +59,7 @@ func TestRunTagRepromptRecoversBinding(t *testing.T) {
 	mock.RecordCalls = true
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
 	// thr_42 already in Layer B so the second response cannot also trigger
-	// a §5.5 fetch — this test isolates the missing-tag cause.
+	// a mid-turn fetch — this test isolates the missing-tag cause.
 	state.ActiveThreads = []string{"thr_42"}
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
@@ -102,11 +102,11 @@ func TestRunTagRepromptRecoversBinding(t *testing.T) {
 	}
 }
 
-// TestRunOwnerDefaultBindsMostRecentlyEngaged — D6 stage 2 with a populated
-// working window. Two prior turns engage thr_42 then thr_43; the third turn
-// buffers fs.write and both its responses are tag-less. The owner-default
-// must bind the turn to thr_43 — the most recently engaged valid Layer-B
-// thread (highest LastEngagedTurn, the D2 fallback-(i) ordering) — write
+// TestRunOwnerDefaultBindsMostRecentlyEngaged — recovery stage 2 with a
+// populated working window. Two prior turns engage thr_42 then thr_43; the
+// third turn buffers fs.write and both its responses are tag-less. The
+// owner-default must bind the turn to thr_43 — the most recently engaged
+// valid Layer-B thread (highest LastEngagedTurn) — write
 // the excerpt there, bind the edits there, and emit thread.tag-defaulted
 // with reprompted=yes.
 func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
@@ -122,8 +122,8 @@ func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 	})
 	mock.RecordCalls = true
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
-	// Both threads pre-populated in Layer B so turns 1-2 don't spend §5.5
-	// fetches; the queue then maps one response per consult as scripted.
+	// Both threads pre-populated in Layer B so turns 1-2 don't spend
+	// mid-turn fetches; the queue then maps one response per consult as scripted.
 	state.ActiveThreads = []string{"thr_42", "thr_43"}
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
@@ -161,9 +161,8 @@ func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 	}
 }
 
-// TestRunTaglessConversationalTurnProceedsWithoutRecovery — decision (c):
-// a tag-less turn with NO binding-required deltas keeps the pre-D6
-// behavior — no re-prompt, no owner-default, no engagement; the turn
+// TestRunTaglessConversationalTurnProceedsWithoutRecovery — a tag-less
+// turn with NO binding-required deltas gets no tag recovery — no re-prompt, no owner-default, no engagement; the turn
 // proceeds tag-less with only the topic.tag-missing calibration line. The
 // recovery machinery is scoped to turns whose deltas require owner binding.
 func TestRunTaglessConversationalTurnProceedsWithoutRecovery(t *testing.T) {
@@ -202,10 +201,10 @@ func TestRunTaglessConversationalTurnProceedsWithoutRecovery(t *testing.T) {
 	}
 }
 
-// TestRunRepromptCapOnePerCauseBothCausesOneTurn — decision (d): the two
-// re-prompt causes are capped independently, one each. Response 1 is
-// tag-less (→ missing-tag re-prompt); response 2 tags a thread outside
-// Layer B (→ §5.5 missing-thread re-prompt); response 3 drains. Three
+// TestRunRepromptCapOnePerCauseBothCausesOneTurn — the two re-prompt
+// causes are capped independently, one each. Response 1 is tag-less
+// (→ missing-tag re-prompt); response 2 tags a thread outside Layer B
+// (→ missing-thread re-prompt); response 3 drains. Three
 // streams total — the documented ≤ 1 + 2 bound — and the turn binds
 // normally with no owner-default.
 func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
@@ -234,7 +233,7 @@ func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
 	if !strings.Contains(body, "THIRD") {
 		t.Errorf("body: %q; want THIRD", body)
 	}
-	// The reminder must survive the same-turn §5.5 fetch recompose: once the
+	// The reminder must survive the same-turn fetch recompose: once the
 	// tag re-prompt fires, EVERY later recomposition in the turn re-appends
 	// TopicTagReminder (buildSystemPrompt reads state.tagReprompted), so the
 	// fetch path cannot silently drop it.
@@ -300,7 +299,7 @@ func TestRunOwnerDefaultSurvivesRestartRecency(t *testing.T) {
 	// Session 2: fresh LoadSession (TurnNumber resets to 0, working set
 	// reloads [thr_42]). Work thr_43 for two turns — its LastEngagedTurn
 	// values (1, 2) are numerically far below thr_42's stale 91. Turn 1's
-	// thr_43 tag is outside Layer B, so the §5.5 fetch consumes one extra
+	// thr_43 tag is outside Layer B, so the mid-turn fetch consumes one extra
 	// scripted consult.
 	mock2 := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "*topic: thr_43 [e, f, g, h]*\nS2-T1."}, // aborted by fetch
@@ -397,8 +396,8 @@ func TestRunTagRepromptRearmsAcrossTurns(t *testing.T) {
 
 // TestRunFetchFirstThenTagReprompt — cause ordering fetch-first→tag-second
 // (the reverse of TestRunRepromptCapOnePerCauseBothCausesOneTurn, which pins
-// tag-first→fetch-second): response 1 tags a thread outside Layer B (§5.5
-// fetch re-prompt), response 2 is tag-less with buffered edits (missing-tag
+// tag-first→fetch-second): response 1 tags a thread outside Layer B
+// (missing-thread re-prompt), response 2 is tag-less with buffered edits (missing-tag
 // re-prompt), response 3 tags and binds. Three streams, both causes spent,
 // no owner-default; the reminder appears only after the tag cause fires.
 func TestRunFetchFirstThenTagReprompt(t *testing.T) {

@@ -24,7 +24,7 @@ import (
 	"mempro/internal/verify"
 )
 
-// The day barrier (#94 R3b §2) — homed HERE, in the adapter (F4): it
+// The day barrier — homed HERE, in the adapter: it
 // needs archiveBatch, both repo handles, the day-commit, and daily
 // lifecycle, all of which this package owns. Core recovery only detects
 // an interrupted barrier (op=barrier marker → RecoveryReport.Pending)
@@ -35,23 +35,23 @@ import (
 //
 //	B0  write marker (after the no-in-flight-scope check)
 //	B1  archival-if-pressure → PRIMARY, via archiveBatch inside the
-//	    already-open barrier scope (no nested op=archival marker, F4)
+//	    already-open barrier scope (no nested op=archival marker)
 //	B1b settle excerpt tiers: move each live thread's turn excerpts
 //	    between loose files and its folio to match the placement rule
 //	    (worktree only, byte-preserving, idempotent; lands in B2)
 //	B1c prune each thread's tracked-file store to its retention set
 //	    (worktree only, idempotent; lands in B2)
 //	B2  day-commit worktree → PRIMARY (`Mempro-Day: N`,
-//	    AllowEmptyCommits — F3; spine-integrity gate on the staged tree
-//	    BEFORE the mint, structural errors only — F5/F1: a spine-broken
+//	    AllowEmptyCommits; spine-integrity gate on the staged tree
+//	    BEFORE the mint, structural errors only: a spine-broken
 //	    day-commit can never land), guarded by the one-day-commit-per-day
 //	    shape predicate
 //	B3  rebuild derived from the now-committed worktree (absorbs
-//	    overnight hand-edits and B1's removals — F5)
+//	    overnight hand-edits and B1's removals)
 //	B4  nuke .git-daily
 //	B5  re-init daily + Mempro-Turn-less baseline commit → H_d
 //	B6  stamp watermark = H_d; assert derived-fresh (the
-//	    once-a-day index.Check, moved off B2 per F5); clear marker
+//	    once-a-day index.Check); clear marker
 //
 // Only B1/B2 mutate primary; B4/B5 are pure daily-DB lifecycle; B3/B6
 // touch derived + watermark (operational, disposable). The worktree is
@@ -90,8 +90,8 @@ var (
 // completed day is sealed exactly once": gap days with no activity are
 // folded into the next real seal rather than sealed individually.)
 //
-// HEADDAY-⊥ bootstrap: on a trailerless primary (greenfield, or the
-// R2→R3b migration) the poll anchors on the DAILY DB's last-activity
+// HEADDAY-⊥ bootstrap: on a trailerless primary (greenfield, or a home
+// migrated from the single-repo layout) the poll anchors on the DAILY DB's last-activity
 // day — the first day that completes after the daily was born/last
 // written is the "first completed day" the design fires for. No daily
 // (first-ever open, pre-Reconcile) → no fire; Reconcile's morning-init
@@ -162,14 +162,14 @@ func (a *FileAdapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierRes
 func (a *FileAdapter) runBarrier(ctx context.Context, day int, res *memops.DayBarrierResult) error {
 	start := clock.Profiling()
 	// Sample the day's loose-object accrual before B4 evaporates it (the
-	// §6.2 observable). Best-effort: a count failure records zero.
+	// re-baseline-knob observable). Best-effort: a count failure records zero.
 	if n, lerr := autogit.LooseObjectCount(a.paths, autogit.Daily); lerr == nil {
 		res.DailyLooseObjects = n
 	}
 	if n, ierr := autogit.IndexEntryCount(a.paths, autogit.Daily); ierr == nil {
 		res.DailyIndexEntries = n
 	}
-	// B0 — the marker owns the WHOLE sequence including B1's batch (F4).
+	// B0 — the marker owns the WHOLE sequence including B1's batch.
 	if err := store.WriteMarker(a.paths, store.Marker{Op: store.OpBarrier, Day: day}); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: marker: %w", err)
 	}
@@ -200,11 +200,10 @@ func (a *FileAdapter) runBarrier(ctx context.Context, day int, res *memops.DayBa
 
 // drainArchivalPressure is B1: archival-if-pressure against PRIMARY,
 // via archiveBatch inside the already-open barrier scope (no nested
-// op=archival marker, F4). Skipped under the high-water mark; then B2
-// is the sole worktree capture. Shared by the fresh run and the
-// completion routine — a barrier killed before its drain re-runs it
-// (§2.3 "before B1 → re-run barrier from B1"), so the crash cannot
-// silently defer the day's archival pressure.
+// op=archival marker). Skipped under the high-water mark; then B2 is the
+// sole worktree capture. Shared by the fresh run and the completion
+// routine — a barrier killed before its drain re-runs it from B1, so the
+// crash cannot silently defer the day's archival pressure.
 func (a *FileAdapter) drainArchivalPressure(ctx context.Context, day int, res *memops.DayBarrierResult) error {
 	recs, err := a.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
@@ -293,9 +292,9 @@ func (a *FileAdapter) pruneTrackedFiles(ctx context.Context) error {
 }
 
 // barrierTail is B2-B6 + marker clear — shared verbatim by the fresh
-// run (recovering=false) and the §2.3 idempotent completion routine
-// (recovering=true, which arms the §2.7 quarantine-and-proceed posture
-// on the persistent B2/B6 verify failures).
+// run (recovering=false) and the idempotent completion routine
+// (recovering=true, which arms the quarantine-and-proceed posture on the
+// persistent B2/B6 verify failures).
 func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayBarrierResult, recovering bool) error {
 	// B2 — day-commit, guarded to one per day.
 	if err := a.dayCommit(ctx, day, res, recovering); err != nil {
@@ -303,7 +302,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	}
 	crashpoint.At(cpBarrierPostDayCommit)
 
-	// B3 — rebuild derived from the now-committed worktree (F5). When B1
+	// B3 — rebuild derived from the now-committed worktree. When B1
 	// ran, its internal regen already freshened derived and this is a
 	// near-no-op; it is load-bearing on the archival-skipped + overnight-
 	// hand-edit path. Re-stamps the watermark against the pre-nuke daily
@@ -342,7 +341,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	// B6 — stamp watermark = baseline (cross-barrier continuity:
 	// without this every post-barrier open would see daily HEAD !=
 	// watermark and spuriously full-rebuild), then assert derived-fresh
-	// (the once-a-day index.Check, moved off B2 per F5).
+	// (the once-a-day index.Check).
 	if err := store.WriteDerivedWatermark(a.paths, baseline); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: stamp watermark: %w", err)
 	}
@@ -353,13 +352,13 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	a.logBarrier("reborn", fmt.Sprintf("day=%d baseline=%s", day, baseline))
 	crashpoint.At(cpBarrierPostWatermark)
 
-	// F1 tail guard: EVERY completed barrier must end with primary HEAD
+	// Tail shape guard: EVERY completed barrier must end with primary HEAD
 	// being the day-commit for `day`. A trailered-but-non-day-shape HEAD
 	// satisfies new-day DETECTION (HEADDAY == N) while failing the
 	// day-commit shape GUARD, so the next same-day open would re-fire runBarrier(N)
 	// — a second day-commit, a mid-day nuke of the live daily, and
 	// day-N+1 content sealed under trailer N. No current writer commits
-	// primary between B2 and here (dayCommit's §2.7 repair is a pure
+	// primary between B2 and here (dayCommit's quarantine repair is a pure
 	// worktree action), so this is a cheap expectation check; if a
 	// future B3–B6 writer ever trips it, re-mint the day-commit rather
 	// than complete a barrier that wedges the poll.
@@ -378,8 +377,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 		}
 	}
 
-	// Lifecycle tags: ONE derivation site (ARCHITECTURE.md "Git tags for
-	// project/thread lifecycle navigation"). Placed AFTER the F1 tail
+	// Lifecycle tags: ONE derivation site. Placed AFTER the tail shape
 	// guard so primary HEAD is guaranteed the day-commit for `day` (the
 	// target of created/retired/project tags), and BEFORE ClearMarker so
 	// it lives inside the op=barrier scope: a crash here leaves the marker
@@ -389,7 +387,8 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	crashpoint.At(cpBarrierPreTags)
 	a.deriveLifecycleTags(ctx, day)
 
-	// Marker clear is the LAST step — the §2.6 loop bound depends on it.
+	// Marker clear is the LAST step — Reconcile's bounded completion loop
+	// depends on it.
 	if err := store.ClearMarker(a.paths); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: clear marker: %w", err)
 	}
@@ -399,8 +398,8 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 }
 
 // dayCommit is B2: stage EVERYTHING (including overnight hand-edits
-// Reconcile's cell 3 deferred — F5) and mint the trailered day-commit
-// with AllowEmptyCommits (F3: an empty day still seals, so HEADDAY is
+// Reconcile's cell 3 deferred) and mint the trailered day-commit
+// with AllowEmptyCommits (an empty day still seals, so HEADDAY is
 // always defined and there is no tag path). Guarded to one per day: a HEAD
 // that is already a DayCommitMessage-shape commit for `day` skips the
 // mint — the guard is the shape match, NOT the trailer (every primary
@@ -409,21 +408,21 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 //
 // Integrity gate: STRUCTURAL spine integrity only — verify Errors,
 // never Drift: derived legitimately lags the just-staged worktree until
-// B3 rebuilds it (F5), so the CheckSpineIntegrity flag (whose HasErrors
+// B3 rebuilds it, so the CheckSpineIntegrity flag (whose HasErrors
 // folds derived drift in) would false-fail every mid-day-stale barrier.
 // The gate runs on the STAGED worktree BEFORE the mint — byte-for-byte
 // the tree the commit would capture, so it gates exactly what a
 // post-flag would, with the stronger consequence that a spine-broken
 // day-commit can NEVER land: "primary HEAD is always spine-good"
 // holds for B2 too, which makes HEAD the universal scoped-restore
-// source and keeps exactly-one-day-commit true even across a
-// §2.7 repair (F1: the one mint happens only after the worktree is
-// proven good, so no repair/re-mint commits ever fork or trail it).
+// source and keeps exactly-one-day-commit true even across a quarantine
+// repair (the one mint happens only after the worktree is proven good,
+// so no repair/re-mint commits ever fork or trail it).
 //
 // Failure semantics: fresh run → error with the marker in place (the
 // first idempotent drive; nothing landed on primary). Completion
 // re-drive (recovering=true) → the failure has persisted across one
-// idempotent re-drive, so the §2.7 quarantine-and-proceed posture runs
+// idempotent re-drive, so the quarantine-and-proceed posture runs
 // (spineQuarantineRepair): quarantine the offending paths' bytes,
 // scoped-restore exactly those paths from primary HEAD, re-verify once,
 // refuse (marker intact, no primary mutation) if still failing.
@@ -439,9 +438,9 @@ func (a *FileAdapter) dayCommit(ctx context.Context, day int, res *memops.DayBar
 		// Completion re-drive with the day-commit already on HEAD: the
 		// commit itself was spine-good when minted (the pre-mint gate),
 		// but the worktree may have been hand-broken while the marker was
-		// left. Re-assert; §2.7 on failure — a pure WORKTREE repair
-		// (restore source == HEAD), so HEAD stays the day-commit and no
-		// primary commit is minted.
+		// left. Re-assert; quarantine-and-proceed on failure — a pure
+		// WORKTREE repair (restore source == HEAD), so HEAD stays the
+		// day-commit and no primary commit is minted.
 		rep, verr := verify.Verify(a.paths, verify.VerifyOptions{Quiet: true})
 		if verr != nil {
 			return fmt.Errorf("fileadapter: day barrier: re-verify spine: %w", verr)
@@ -488,19 +487,19 @@ func (a *FileAdapter) dayCommit(ctx context.Context, day int, res *memops.DayBar
 	return nil
 }
 
-// spineQuarantineRepair is the §2.7 quarantine-and-proceed posture for
+// spineQuarantineRepair is the quarantine-and-proceed posture for
 // a persistent B2 spine-integrity failure. It NEVER resets and NEVER
 // commits: the offending paths (from the verify findings) are
 // quarantined byte-exact, scoped-restored from primary HEAD — which is
 // always spine-good now that B2's gate runs before the mint, so no
 // parent walk or day-shape special case is needed — and the single
-// §2.7 re-run is the re-verify at the end. A path absent from HEAD's
+// re-run is the re-verify at the end. A path absent from HEAD's
 // tree is an orphan add: quarantined and removed (nothing valid exists
 // to restore to). A finding in a thread's tracked-file store takes the
 // whole store, files.jsonl and files/, as one unit, once per thread; when
 // HEAD has neither, both stay removed. The CALLER owns any subsequent staging/mint, so a
 // completed barrier always ends with primary HEAD being the day-commit
-// (F1 — no trailing repair commit to leave HEAD non-day-shape and
+// (no trailing repair commit to leave HEAD non-day-shape and
 // re-fire the barrier on the next same-day open), and a refused open
 // leaves primary exactly as it found it (no accretion while wedged).
 func (a *FileAdapter) spineQuarantineRepair(ctx context.Context, findings []memops.VerifyFinding) error {
@@ -550,7 +549,7 @@ func (a *FileAdapter) spineQuarantineRepair(ctx context.Context, findings []memo
 	a.barrierQuarantineDir = q.relDir()
 	a.logBarrier("quarantined", fmt.Sprintf("paths=%d dir=%s restored=%d", len(q.moved), q.relDir(), len(a.scopedRestored)))
 
-	// The single §2.7 re-run: re-verify the repaired worktree —
+	// The single re-run: re-verify the repaired worktree —
 	// structural errors only, same rationale as dayCommit's gate
 	// (derived drift belongs to B3/B6).
 	rep, verr := verify.Verify(a.paths, verify.VerifyOptions{Quiet: true})
@@ -587,7 +586,7 @@ func trackedStoreThread(rel string) (string, bool) {
 
 // assertDerivedFresh is B6's once-a-day derived integrity gate. On
 // failure during a completion re-drive (recovering=true) it runs the
-// §2.7 posture scoped to derived artifacts: quarantine the offending
+// quarantine-and-proceed posture scoped to derived artifacts: quarantine the offending
 // derived paths (byte-exact), rebuild once, re-check; still failing →
 // error with the op=barrier marker intact (refuse-to-open). Derived
 // artifacts are never restored from primary HEAD — symbols.jsonl is
@@ -684,7 +683,7 @@ func (a *FileAdapter) dailyLastDay() (int, bool) {
 // ---------- lifecycle tags (the single derivation site) ----------
 
 // deriveLifecycleTags is the barrier's ONE lifecycle-tag derivation site.
-// It parses `day`'s §2.8 event log for the mappable life events and
+// It parses `day`'s event log for the mappable life events and
 // creates one primary tag per event at the commit that first captured it:
 //
 //	thread.created   → thread/<id>/created   @ the day-commit
@@ -694,7 +693,7 @@ func (a *FileAdapter) dailyLastDay() (int, bool) {
 //	                   (hash from the thread's archive-index entry)
 //
 // Ambiguous project open/close/switch semantics are deliberately NOT
-// mapped — they remain deferred (ARCHITECTURE.md). Idempotent by exact
+// mapped — they remain deferred. Idempotent by exact
 // name (ErrTagExists tolerated), so a completion re-drive re-derives
 // safely; names are timestamp-unique by construction.
 //
@@ -812,7 +811,7 @@ func (a *FileAdapter) readLogWindow(fromDay, toDay int) []string {
 	return out
 }
 
-// parseLogLine splits a §2.8 event line "<rfc3339> <cat>.<action> [details]".
+// parseLogLine splits an event-log line "<rfc3339> <cat>.<action> [details]".
 func parseLogLine(line string) (ts time.Time, event, details string, ok bool) {
 	parts := strings.SplitN(line, " ", 3)
 	if len(parts) < 2 {
@@ -848,7 +847,7 @@ func fieldValue(details, prefix string) string {
 	return ""
 }
 
-// ---------- completion (the recovery/adapter seam, F4) ----------
+// ---------- completion (the recovery/adapter seam) ----------
 
 // completionInfo carries the adapter-side completion context merged
 // into the final RecoveryReport by Reconcile's completion loop.
@@ -862,15 +861,15 @@ type completionInfo struct {
 // completePending runs the matching completion for a typed Pending
 // request. The marker is cleared only at the completion's FINAL step
 // (inside barrierTail for barriers, explicitly for archival), so a
-// crash mid-completion leaves it for the next process — the bounded
-// two-pass loop of §2.6.
+// crash mid-completion leaves it for the next process — Reconcile's
+// bounded two-pass completion loop.
 func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingCompletion) (completionInfo, error) {
 	var info completionInfo
 	a.scopedRestored = nil
 	a.barrierQuarantined = nil
 	a.barrierQuarantineDir = ""
 
-	// The trailer day for completion commits is the MARKER day (F3); an
+	// The trailer day for completion commits is the MARKER day; an
 	// archival marker predating the Day field (0) falls back to HEADDAY-
 	// at-repair, then current day (bootstrap).
 	day := p.Day
@@ -896,15 +895,15 @@ func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingComp
 		}
 	case memops.PendingBarrier:
 		info.cells = append(info.cells, recovery.CellBarrier)
-		// §2.3 idempotent barrier-recovery routine:
+		// Idempotent barrier-recovery routine:
 		//  1. complete any in-flight B1 batch from the unstamped worklist;
-		//  2. re-run the B1 pressure drain (the §2.3 "before B1 → re-run
-		//     barrier from B1" row): a barrier killed before/inside its
+		//  2. re-run the B1 pressure drain (killed before B1 → re-run the
+		//     barrier from B1): a barrier killed before/inside its
 		//     drain must not silently defer the day's archival pressure.
 		//     Gated on the day-commit NOT having landed — the post-B2
 		//     windows can never have candidates (B1 finished before B2),
 		//     and archival commits on top of a landed day-commit would
-		//     leave HEAD non-day-shape (the F1 re-fire wedge);
+		//     leave HEAD non-day-shape and re-fire the barrier;
 		//  3. re-run B1b and B1c under the same gate: once the day-commit
 		//     has landed, both had already finished;
 		//  4. B2 (guarded) … B6 + marker clear — barrierTail(recovering).
@@ -939,12 +938,12 @@ func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingComp
 	return info, nil
 }
 
-// completeArchivalBatch is the F1 roll-forward completion: finish a
+// completeArchivalBatch is the archival roll-forward completion: finish a
 // recorded batch from the unstamped-entry worklist (membership was
 // durable BEFORE the first removal, so the worklist is deterministic).
 // ensure-removed → ensure-spine-removed → regen → (deletion commit iff
 // locateDeletionCommit finds none, else stamp the located one) → stamp.
-// Safe to run at any §2.3 sub-window and safe to re-enter; a no-op when
+// Safe to run at any batch sub-window and safe to re-enter; a no-op when
 // nothing is unstamped (the batch never began deleting — it re-forms on
 // the next pressure check).
 //
@@ -1044,7 +1043,7 @@ func (a *FileAdapter) completeArchivalBatch(ctx context.Context, day int) error 
 
 // ---------- small helpers ----------
 
-// barrierQuarantine is the §2.7 byte-exact quarantine destination
+// barrierQuarantine is the byte-exact quarantine destination
 // (recovery/quarantine/<stamp>-barrier/<rel>). recovery/ is gitignored,
 // so quarantined bytes survive any later operation and are never
 // committed.

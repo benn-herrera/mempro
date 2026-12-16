@@ -110,7 +110,7 @@ func TestNewLifecycleFieldsRoundTrip(t *testing.T) {
 // lifecycle fields written) decodes with the zero-value semantics the
 // design relies on: Lifecycle "" ≡ active, EverCentral false,
 // LastActiveTurn 0, AnchorsProjectedAtTurn 0. This is the
-// greenfield-posture guarantee (SOLUTION §8): no migration shim needed.
+// greenfield-posture guarantee: no migration shim needed.
 func TestNewLifecycleFieldsZeroValueSemantics(t *testing.T) {
 	// A frontmatter whose history symbols carry only the legacy fields.
 	const legacy = `id: thr_7
@@ -164,7 +164,7 @@ history_symbols:
 	}
 }
 
-// TestDerivedFromRoundTrip — §2.7.3 origin provenance. A history symbol
+// TestDerivedFromRoundTrip — symbol origin provenance. A history symbol
 // carrying DerivedFrom survives the YAML frontmatter round-trip AND the
 // HistorySymbol JSON round-trip with its (sorted) origin set intact; a
 // symbol with no DerivedFrom decodes to nil (omitted in YAML/JSON via
@@ -376,10 +376,10 @@ func TestReadThreadBodyBudgetStopsEarly(t *testing.T) {
 
 // TestAppendThreadTurnRetainsPastWindow: appending past ThreadTurnWindow
 // RETAINS every excerpt on disk — retention is decoupled from the
-// assembly window per SPEC §2.3. The window now bounds only what
-// ReadThreadBody assembles into context (see TestReadThreadBodyWindowsOnRead);
-// the FIFO no longer deletes, so the retained set is the durable source
-// the §3.4 chunk index embeds for intra-thread recall of early content.
+// assembly window. The window bounds only what ReadThreadBody assembles
+// into context (see TestReadThreadBodyWindowsOnRead); the retained set is
+// the durable source the chunk recall index embeds for intra-thread
+// recall of early content.
 func TestAppendThreadTurnRetainsPastWindow(t *testing.T) {
 	paths := newThreadHome(t)
 	fm := sampleFrontmatter()
@@ -412,9 +412,7 @@ func TestAppendThreadTurnRetainsPastWindow(t *testing.T) {
 // TestReadThreadBodyWindowsOnRead: with more excerpts retained than the
 // assembly window holds, ReadThreadBody (no byte budget) reads only the
 // most-recent ThreadTurnWindow excerpts into the body — assembly is
-// windowed on read while the older excerpts stay retained on disk
-// (SPEC §2.3). This is the behavior the old FIFO-delete produced for the
-// assembled context, now achieved by read-windowing instead of deletion.
+// windowed on read while the older excerpts stay retained on disk.
 func TestReadThreadBodyWindowsOnRead(t *testing.T) {
 	paths := newThreadHome(t)
 	fm := sampleFrontmatter()
@@ -671,7 +669,7 @@ func TestListThreadIDsIgnoresLooseFiles(t *testing.T) {
 	}
 }
 
-// TestReadDebtWindowExcerpts is the #123 bounded-read boundary test: the
+// TestReadDebtWindowExcerpts is the bounded-read boundary test: the
 // debt-window read returns exactly the maxN excerpts immediately below the
 // assembly window (the recent scrolled-out tail), never the full retained set,
 // and nothing when nothing has scrolled out.

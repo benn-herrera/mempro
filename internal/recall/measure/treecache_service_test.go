@@ -13,13 +13,13 @@ import (
 	"mempro/internal/store"
 )
 
-// This file is the #111 Inc C Service-level test surface for the persisted
-// .tree sidecar: it drives a real Service over a fileadapter home, so the
-// .tree is written under .recall-cache/threads/ (gitignored), reloaded on a
-// fresh session WITHOUT a rebuild, and rebuilt-identically after the cache is
-// deleted (W5). The RebuildTrees return count is the build-counter the brief
-// asks for: >0 means a thread was (re)clustered via BuildTree this pass, 0
-// means every tree was reused (loaded verbatim from .tree, or unchanged).
+// This file is the Service-level test surface for the persisted .tree
+// sidecar: it drives a real Service over a fileadapter home, so the .tree is
+// written under .recall-cache/threads/ (gitignored), reloaded on a fresh
+// session WITHOUT a rebuild, and rebuilt-identically after the cache is
+// deleted. The RebuildTrees return count is the build counter: >0 means a
+// thread was (re)clustered via BuildTree this pass, 0 means every tree was
+// reused (loaded verbatim from .tree, or unchanged).
 
 // bigTurnBody builds a thread body with n distinct per-turn excerpts — enough
 // scrolled-out chunks (n >= TreeBuildThreshold) that a summary tree is built.

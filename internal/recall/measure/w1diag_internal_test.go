@@ -12,7 +12,7 @@ import (
 	"mempro/internal/store"
 )
 
-// TestClassifyW1Divergence locks in the #111 §7.1 diagnostic classifier: it
+// TestClassifyW1Divergence locks in the W1 diagnostic classifier: it
 // must label each descent-vs-flat divergence as strict-miss (a strictly
 // higher-cosine leaf was pruned → real recall loss), tie (an equal-cosine
 // leaf was substituted → not lost recall), or tree-mismatch (the flat scan
@@ -101,12 +101,12 @@ func TestClassifyW1Divergence(t *testing.T) {
 	}
 }
 
-// TestEmitW1Diag_ReturnsClassItBumps is the #111 single-classification guard:
+// TestEmitW1Diag_ReturnsClassItBumps is the single-classification guard:
 // emitW1Diag must RETURN the same class it bumps on the Service atomic. The
 // harness consumes the returned class to accumulate the run-total tally (the
 // instance-churn-proof reader), so a returned class that disagreed with the
-// bumped verdict would re-introduce the very divergence the fix removes — two
-// numbers describing the same probe that can drift apart. Classification
+// bumped verdict would yield two numbers describing the same probe that can
+// drift apart. Classification
 // happens exactly once (classifyW1Divergence), and both the atomic and the
 // return read that one verdict; this test pins that invariant.
 //
@@ -226,16 +226,14 @@ func forcedMissTree(query []float64, dim int) ([]scoring.ChunkVector, *scoring.S
 	return allLeaves, root
 }
 
-// TestW1Diag_TallyAndForensicLineCoEmit is the #119 regression guard for the
-// missing per-probe forensic emission. On a 1-month live rung the run tally
-// reported strict_miss=1 but NO recall.W1-diag line reached logs/, so the
-// missed-leaf cosines were unreadable. Root cause: the tally was bumped before
-// (and independent of) the log emission, which sat on a separate, droppable
-// path. This test drives a KNOWN strict-miss divergence through
-// intraThreadDivergence against a REAL substrate and asserts BOTH halves emit
-// together: the per-instance tally bumps AND a greppable recall.W1-diag line
-// with the class/flat/missed cosines lands in logs/. A regression that lets
-// the count bump without the line (or vice versa) fails here.
+// TestW1Diag_TallyAndForensicLineCoEmit guards against a counted divergence
+// with no per-probe forensic line: a tally without its recall.W1-diag line
+// leaves the missed-leaf cosines unreadable. This test drives a KNOWN
+// strict-miss divergence through intraThreadDivergence against a REAL
+// substrate and asserts BOTH halves emit together: the per-instance tally
+// bumps AND a greppable recall.W1-diag line with the class/flat/missed
+// cosines lands in logs/. A regression that lets the count bump without the
+// line (or vice versa) fails here.
 func TestW1Diag_TallyAndForensicLineCoEmit(t *testing.T) {
 	const dim = 6
 	query := make([]float64, dim)

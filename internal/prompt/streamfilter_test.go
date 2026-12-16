@@ -27,8 +27,8 @@ func TestStreamFilterStripsTopicTagFollowedByBody(t *testing.T) {
 	}
 }
 
-// TestStreamFilterStripsBareNewTopicAlias — the §5.1.2 bare new-topic
-// alias is a valid tag, so the filter must suppress it exactly like the
+// TestStreamFilterStripsBareNewTopicAlias — the bare new-topic alias is
+// a valid tag, so the filter must suppress it exactly like the
 // canonical form; a shape Parse accepts but the filter forwards would leak
 // wire syntax to the terminal. Covers both the terminated (mid-stream) and
 // newline-less trailing (Close-time fallback) positions.

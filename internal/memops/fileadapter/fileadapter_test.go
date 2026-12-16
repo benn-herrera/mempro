@@ -620,7 +620,7 @@ func TestArchiveThenRecover_TrackedFileStore(t *testing.T) {
 }
 
 // seedThreadWithDerivedFrom seeds a thread (seedThread) and then overwrites its
-// frontmatter so its history_symbols carry the given §2.7.3 DerivedFrom origin
+// frontmatter so its history_symbols carry the given DerivedFrom origin
 // provenance. Returns the history_symbols slice as written, for the caller to
 // compare against the post-recovery frontmatter.
 func seedThreadWithDerivedFrom(t *testing.T, a *FileAdapter, id, project string, syms []memops.HistorySymbol) []memops.HistorySymbol {
@@ -639,8 +639,8 @@ func seedThreadWithDerivedFrom(t *testing.T, a *FileAdapter, id, project string,
 }
 
 // assertDerivedFromEqual asserts two history_symbols slices carry identical
-// DerivedFrom values per Normalized symbol — exact and order-stable (§2.7.3
-// keeps DerivedFrom sorted+deduped). It keys by Normalized so it tolerates the
+// DerivedFrom values per Normalized symbol — exact and order-stable
+// (DerivedFrom is kept sorted+deduped). It keys by Normalized so it tolerates the
 // slice order being incidental while pinning each symbol's provenance exactly.
 func assertDerivedFromEqual(t *testing.T, want, got []memops.HistorySymbol) {
 	t.Helper()
@@ -668,10 +668,10 @@ func assertDerivedFromEqual(t *testing.T, want, got []memops.HistorySymbol) {
 	}
 }
 
-// TestArchiveThenRecover_PreservesDerivedFrom is the #105 guard: §2.7.3
-// symbol-level origin provenance (HistorySymbol.DerivedFrom) lives in plain
-// thread.md YAML frontmatter, so the #99 git-tree capture/restore round-trip
-// should preserve it verbatim with NO archival code change. This proves it:
+// TestArchiveThenRecover_PreservesDerivedFrom: symbol-level origin
+// provenance (HistorySymbol.DerivedFrom) lives in plain thread.md YAML
+// frontmatter, so the archival git-tree capture/restore round-trip should
+// preserve it verbatim with NO archival code change. This proves it:
 // archive a thread whose history_symbols carry DerivedFrom origin ids, recover
 // it, and assert every symbol's DerivedFrom survives exact and order-stable.
 func TestArchiveThenRecover_PreservesDerivedFrom(t *testing.T) {
@@ -703,9 +703,9 @@ func TestArchiveThenRecover_PreservesDerivedFrom(t *testing.T) {
 	assertDerivedFromEqual(t, want, got.HistorySymbols)
 }
 
-// TestArchive_DanglingDerivedFromOriginTolerated is the #105 dangling-origin
-// guard. DerivedFrom is an opaque string set (§2.7.3 "provenance only; never
-// dereferenced") — archiving an origin thread X must not affect a live child
+// TestArchive_DanglingDerivedFromOriginTolerated is the dangling-origin
+// guard. DerivedFrom is an opaque string set (provenance only; never
+// dereferenced) — archiving an origin thread X must not affect a live child
 // thread Z whose history_symbols carry DerivedFrom=[X].
 //
 // (a) is asserted directly: X is archived (off-spine, dir gone) while Z stays
@@ -996,7 +996,7 @@ func TestRecoverThread_UnknownIDNotFound(t *testing.T) {
 }
 
 // decayTripsForTest mirrors the ACTIVE-thread read path of
-// turn.decayEligible (internal/turn/closure.go): a thread trips the §3.5
+// turn.decayEligible (internal/turn/closure.go): a thread trips the
 // decay scan when it is idle past EITHER the turn-count threshold OR the
 // wall-clock threshold. It is replicated here (not imported) to keep this
 // adapter test decoupled from package turn; the field semantics it
@@ -1018,10 +1018,11 @@ func decayTripsForTest(lastEngagedTurn int, lastEngaged string, turnNumber int, 
 }
 
 // TestRecoverThread_StampsRecencyForDecay: recovery must stamp the
-// recovered spine record's engagement-recency fields so the §3.5 decay scan
-// cannot immediately close a just-recovered thread again, and the rebuilt spine record must agree with the restored
-// frontmatter on those fields (a spine↔frontmatter sync violation
-// checkThreads — which compares only id/project — would not catch).
+// recovered spine record's engagement-recency fields so the decay scan
+// cannot immediately close a just-recovered thread again, and the rebuilt
+// spine record must agree with the restored frontmatter on those fields
+// (a spine↔frontmatter sync violation checkThreads — which compares only
+// id/project — would not catch).
 func TestRecoverThread_StampsRecencyForDecay(t *testing.T) {
 	when := pinClock(t)
 	a := newAdapter(t)

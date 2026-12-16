@@ -11,7 +11,7 @@ import (
 	"mempro/internal/model"
 )
 
-// The #127 post-flight token-ceiling guard, both of its outcomes.
+// The post-flight token-ceiling guard, both of its outcomes.
 //
 // This guard had never been seen to fire: every real turn streams, and a
 // streamed response reported no usage at all until the request started

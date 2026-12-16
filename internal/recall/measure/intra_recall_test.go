@@ -118,7 +118,7 @@ func TestService_IndexerEnqueueSwap(t *testing.T) {
 	}
 }
 
-// TestService_EngagedBypassBelowCoarse is the §4.1-step-3 check: the
+// TestService_EngagedBypassBelowCoarse is the engaged-bypass check: the
 // engaged thread surfaces an intra-thread hit for its early chunk even
 // when the thread is in Exclude (so it cannot appear via the coarse/
 // thread-level pass) — the bypass admits its chunks by ID.

@@ -75,8 +75,8 @@ var round3ReportNames = []string{"V0", "H4T", "E", "G", "EG"}
 
 var round3Cells = []string{"E", "G", "EG"}
 
-// excerptBaseTime anchors the synthesized excerpt timestamps (the SPEC
-// §2.3 example's timestamp). Fixed construction, not a clock read.
+// excerptBaseTime anchors the synthesized excerpt timestamps. Fixed
+// construction, not a clock read.
 var excerptBaseTime = time.Date(2026, 5, 8, 3, 12, 0, 0, time.FixedZone("", -7*3600))
 
 // renderExcerptBlock is a faithful mirror of the unexported production
@@ -97,7 +97,7 @@ func renderExcerptBlock(turnN int, when time.Time, anchors []string, user, agent
 // excerptTurn synthesizes one replayed turn about fragment f of spine
 // entry e: a terse user ask plus an agent body carrying the fragment
 // near-verbatim (size parity with V0's section-format body, same corpus
-// content). The agent body is produced by building a VALID §5.1.2-tagged
+// content). The agent body is produced by building a VALID topic-tagged
 // response and stripping it exactly the way production does
 // (prompt.Parse → Body, TrimRight) — so the untagged precedent shown to
 // the model is precisely what renderTurnExcerpt stores.

@@ -3,8 +3,8 @@ package memops
 import "testing"
 
 // The memory-side shares are percentages of the MEMORY byte budget
-// (Total − LiveTurnReserve), per #127's re-denomination. The live-turn
-// reserve is carved from Total first.
+// (Total − LiveTurnReserve). The live-turn reserve is carved from Total
+// first.
 func memoryBudget(b Budget) int { return b.Total - b.LiveTurnReserve }
 
 func TestDefaultBudgetSumsToTotal(t *testing.T) {
@@ -106,11 +106,10 @@ func TestA6_ResponseHeadroom(t *testing.T) {
 	}
 }
 
-// A7 — spec/code agreement: the percentage constants must equal the
-// values SPEC §2.6.1 layer.budget.percentages documents
-// ({E:12, A1:10, A2:variable, B:55, C:15, live_turn:15}). A mismatch is
-// the m4-class doc/code drift the review flagged; keep this in lockstep
-// with the SPEC edit.
+// TestA7_SpecPercentagesMatchCode: the percentage constants must equal
+// the documented layer.budget.percentages defaults
+// ({E:12, A1:10, A2:variable, B:55, C:15, live_turn:15}); a change to
+// either side changes both.
 func TestA7_SpecPercentagesMatchCode(t *testing.T) {
 	want := map[string]int{
 		"E":         12,

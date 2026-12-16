@@ -15,17 +15,17 @@ import (
 	"mempro/internal/store"
 )
 
-// TestSimBarrier2Day is the #94 R3b barrier-crossing rung: a 2-simulated-
-// day mock run MUST cross one day barrier end-to-end — the sim's
+// TestSimBarrier2Day is the barrier-crossing rung: a 2-simulated-day
+// mock run MUST cross one day barrier end-to-end — the sim's
 // OnSimDayClose fires MaybeDayBarrier at the day-0→day-1 boundary — and
 // leave the dual-repo evidence behind:
 //
 //   - exactly one DayCommitMessage-shape commit on PRIMARY for the
-//     sealed day, with HEADDAY defined and no tag path (F3);
+//     sealed day, with HEADDAY defined and no tag path;
 //   - the DAILY DB reborn at the barrier: its history holds only day-1
 //     turns + the baseline, far shallower than the run's total turns;
 //   - watermark == daily HEAD and a clean terminal Reconcile;
-//   - the §6.3 gauges recorded (barrier_count, barrier/day-commit/
+//   - the day-barrier gauges recorded (barrier_count, barrier/day-commit/
 //     morning-init durations, day_commit_bytes, daily loose objects).
 //
 // It reuses the full runSimRung acceptance gates (mock path: every hard

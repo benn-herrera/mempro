@@ -21,8 +21,8 @@ import (
 // phantom. It must never enter `engaged`, ActiveThreads, or the persisted
 // working set; if it was the would-be owner, ownership falls back to the
 // most-recent valid engaged thread, else a new thread is created — the
-// turn's excerpt is never dropped (spec §3.2: the tag is advisory,
-// ownership assignment is a runtime decision).
+// turn's excerpt is never dropped (the tag is advisory, ownership
+// assignment is a runtime decision).
 
 // assertNoThread fails if thrID has a spine record.
 func assertNoThread(t *testing.T, paths store.MemproPaths, thrID string) {
@@ -61,7 +61,7 @@ func TestPhantomOwnerFallsBackToValidEngaged(t *testing.T) {
 	})
 	adapter := fileadapter.NewFileAdapter(paths)
 	state := NewState(adapter, meta, mock)
-	state.ActiveThreads = []string{"thr_2"} // suppress §5.5 fetch for the valid thread
+	state.ActiveThreads = []string{"thr_2"} // suppress mid-turn fetch for the valid thread
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "phantom owner", io.Discard); err != nil {
@@ -94,9 +94,9 @@ func TestPhantomOwnerFallsBackToValidEngaged(t *testing.T) {
 }
 
 // TestPhantomOwnerNoValidCreatesNewThread — engaged-miss as owner with NO
-// valid co-engaged thread (D2 fallback ii): a new thread is created from
-// the turn exactly as a *new-topic* tag would be — excerpt present,
-// turn_count 1, description from the prompt (spec §2.3) — and the phantom
+// valid co-engaged thread (phantom fallback ii): a new thread is created
+// from the turn exactly as a *new-topic* tag would be — excerpt present,
+// turn_count 1, description from the prompt — and the phantom
 // never persists anywhere.
 func TestPhantomOwnerNoValidCreatesNewThread(t *testing.T) {
 	paths, meta := newTestHome(t)
@@ -180,9 +180,9 @@ func TestPhantomNonOwnerDropped(t *testing.T) {
 }
 
 // TestCrossProjectOwnerFallsBackToValidEngaged — cross-project decline as
-// would-be owner with a valid co-engaged thread (D2 fallback i). Driven
-// through closeTurnAndUpdateEngagement directly so the assertion targets
-// the engagement path itself (the §5.5 mid-turn fetch is out of scope).
+// would-be owner with a valid co-engaged thread (phantom fallback i).
+// Driven through closeTurnAndUpdateEngagement directly so the assertion
+// targets the engagement path itself (the mid-turn fetch is out of scope).
 func TestCrossProjectOwnerFallsBackToValidEngaged(t *testing.T) {
 	paths, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
@@ -339,7 +339,7 @@ func logsContain(t *testing.T, paths store.MemproPaths, marker string) bool {
 
 // TestCrossProjectDeclinedAtRepromptFetch_FullRun is the end-to-end
 // proof: a topic tag naming another project's thread
-// NOT in Layer B triggers the §5.5 mid-turn fetch, which DECLINES it at the
+// NOT in Layer B triggers the mid-turn fetch, which DECLINES it at the
 // fetch seam (crossProjectDecline, thread.fetch-cross-project) — no
 // promotion, no re-prompt (nothing was fetched) — and the turn-close
 // resolution declines it again, so after the full Run the foreign id is in
@@ -356,8 +356,8 @@ func TestCrossProjectDeclinedAtRepromptFetch_FullRun(t *testing.T) {
 	})
 	adapter := fileadapter.NewFileAdapter(paths)
 	state := NewState(adapter, meta, mock)
-	// thr_2 resident in Layer B; thr_1 absent → the tag triggers the §5.5
-	// fetch for exactly the cross-project thread.
+	// thr_2 resident in Layer B; thr_1 absent → the tag triggers the
+	// mid-turn fetch for exactly the cross-project thread.
 	state.ActiveThreads = []string{"thr_2"}
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
@@ -365,7 +365,7 @@ func TestCrossProjectDeclinedAtRepromptFetch_FullRun(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	// The §5.5 seam was exercised and declined (not silently skipped).
+	// The mid-turn fetch seam was exercised and declined (not silently skipped).
 	if !logsContain(t, paths, "fetch-cross-project") {
 		t.Errorf("no thread.fetch-cross-project log line: the §5.5 fetch seam did not decline the foreign thread")
 	}

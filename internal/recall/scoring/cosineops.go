@@ -1,8 +1,8 @@
 package scoring
 
 // CosineCounter is a caller-owned tally of the cosine comparisons a recall
-// scan actually performs (design within-thread-summary-hierarchy.md §7.2:
-// recall_query_cosine_ops MEASURED, not modeled). The pure scoring matchers
+// scan actually performs (recall_query_cosine_ops is MEASURED, not
+// modeled). The pure scoring matchers
 // (ProposeEmbedding, ProposeChunks, DescendChunks) bump it once per
 // cosineSimilarity call they make when a non-nil counter is supplied via
 // their options. It is deliberately the ONE place the otherwise-pure scoring
@@ -17,7 +17,7 @@ package scoring
 // call sites, which is exactly what threading this counter through does. A
 // flat scan increments len(leaves); a descent increments only the pruned
 // levels' children plus the terminal frontier — the empirical O(log n)-vs-O(n)
-// contrast the §0 perf bend validates.
+// contrast the perf bend validates.
 //
 // Not safe for concurrent use; a counter is owned by one query's scan. The
 // Service aggregates per-query totals into its own atomic run counter.

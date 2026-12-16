@@ -95,8 +95,8 @@ func TestListProjectsSortedAndSkipsMissing(t *testing.T) {
 		}
 	}
 
-	// Bare prj_default directory with no meta.json — must be skipped, per
-	// §4.5.7's reservation.
+	// Bare prj_default directory with no meta.json — must be skipped: the
+	// default project is reserved but has no on-disk record until written.
 	if err := os.MkdirAll(filepath.Join(paths.ProjectsDir, DefaultProjectID), 0o755); err != nil {
 		t.Fatalf("mkdir prj_default: %v", err)
 	}

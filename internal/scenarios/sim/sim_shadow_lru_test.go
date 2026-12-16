@@ -13,10 +13,10 @@ import (
 // harness and asserts the reverse cross-check (shadow-held /
 // runtime-evicted) sits at 0 — the generator's runtime-mirror Layer-B now
 // models the two documented legitimate eviction sources (measurement-carrier
-// displacement and §3.5 decay closure) that the plain engage()-only shadow
+// displacement and decay closure) that the plain engage()-only shadow
 // does not, so any residual is a real runtime/mirror LRU disagreement.
 //
-// Forward divergence (the existing hard #8 gate: runtime-resident absent from
+// Forward divergence (the existing hard gate: runtime-resident absent from
 // the engage()-only shadow) is asserted here too, so a regression in either
 // direction is caught by the EDIT GATE without a full rung walk.
 func TestShadowLayerB_ReverseDivergence(t *testing.T) {

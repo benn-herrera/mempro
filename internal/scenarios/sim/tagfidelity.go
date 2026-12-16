@@ -1,7 +1,6 @@
 package sim
 
-// Tag-fidelity instrumentation for the live-inference rung (A2 / SPEC §9.1;
-// first datum: the 1d live run's turn-91 missing tag). It grades how well the
+// Tag-fidelity instrumentation for the live-inference rung. It grades how well the
 // LIVE model's topic-tag discipline matches the generator's PLAN INTENT across
 // three series (keys in the scenarios metric_keys registry):
 //
@@ -493,7 +492,7 @@ func buildPlanTurns(cfg WorkloadConfig) []planTurn {
 
 // turnBoundaryAction / turnBoundaryDetail identify the event log's per-turn
 // boundary line — `context.modified source=user.prompt`, emitted exactly once
-// per turn by the §3.0 chain (§2.8) — which buildObservedTurns segments on.
+// per turn by the per-delta pipeline — which buildObservedTurns segments on.
 const (
 	turnBoundaryAction = "context.modified"
 	turnBoundaryDetail = "source=user.prompt"
@@ -662,19 +661,19 @@ func buildLiveThreads(paths store.MemproPaths) []liveThread {
 // no runtime hook is needed. Returns (meanJaccard, observedThreadCount,
 // detSymbolTotal); (0, 0, 0) on a load failure.
 //
-// VACUITY (burndown 2026-07b item 5): detSymbolTotal is the run-total count of
-// persisted source=deterministic history symbols across ALL threads. When it is
-// 0 the mean Jaccard is 0-against-empty-set BY CONSTRUCTION — the metric is
-// UNMEASURED, not 0.000, and the caller must report it so (the Jul-16 live run's
-// "0.000 over 151 threads" false alarm). The §3.3 deterministic pass extracts
+// VACUITY: detSymbolTotal is the run-total count of persisted
+// source=deterministic history symbols across ALL threads. When it is 0 the
+// mean Jaccard is 0-against-empty-set BY CONSTRUCTION — the metric is
+// UNMEASURED, not 0.000, and the caller must report it so. The deterministic
+// extraction pass extracts
 // only identifier-class symbols (URLs / file paths / hex IDs), so a workload
 // whose conversational content carries none yields detSymbolTotal == 0 honestly.
 //
 // NOTE: this is a RUN-LEVEL realization of the "per-turn" intent — the
-// authoritative per-turn source split (model anchors vs the §3.3 deterministic
+// authoritative per-turn source split (model anchors vs the deterministic
 // pass, per turn) is not in the event log; the frontmatter carries the same two
 // sets accumulated per thread. A true per-turn series would need a one-line
-// runtime log hook (see the A2 report).
+// runtime log hook.
 func anchorEmissionOverlap(paths store.MemproPaths) (float64, int, int) {
 	fms, err := store.LoadAllThreadFrontmatter(paths, nil)
 	if err != nil {

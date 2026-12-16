@@ -7,7 +7,7 @@ import (
 
 // TestClassifyNearMiss is the forensic near-miss taxonomy table: it locks
 // in which shapes count as an attempted-but-invalid tag and how each is
-// classified. The detector is a loose heuristic (not the §5.1.2 contract),
+// classified. The detector is a loose heuristic (not the topic-tag contract),
 // so the table doubles as its documented behavior.
 func TestClassifyNearMiss(t *testing.T) {
 	cases := []struct {
@@ -88,9 +88,8 @@ func TestClassifyNearMiss(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			// The unclosed-inner-literal tolerance (§5.1.2; 2026-07-16 live
-			// evidence, 364/380 misses) makes this shape a VALID tag — it must
-			// stop counting as a bad-thread-list near-miss.
+			// The unclosed-inner-literal tolerance makes this shape a VALID
+			// tag — it must not count as a bad-thread-list near-miss.
 			name:   "unclosed inner new-topic in canonical wrapper is not a near-miss",
 			in:     "*topic: *new-topic [trefoil, unknot]*\nbody",
 			wantOK: false,

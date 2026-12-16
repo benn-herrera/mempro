@@ -143,7 +143,7 @@ func centroidOnlySummarizer(children []*SummaryNode) [][]float64 {
 	return [][]float64{centroidOf(children)}
 }
 
-// TestExemplarSet_RecoversCentroidMiss is THE #111 Finding A headline test:
+// TestExemplarSet_RecoversCentroidMiss is THE exemplar-set headline test:
 // it constructs the exact W1 failure mode the exemplar set fixes — a query
 // whose best leaf sits under a HETEROGENEOUS cluster whose CENTROID cosine-
 // misses the query (so a single-centroid key prunes that branch at the beam
@@ -296,13 +296,13 @@ func applySummaryKey(n *SummaryNode, summarize Summarizer) {
 	}
 }
 
-// TestExemplarSet_ComposesUpTree is the #111 Finding A RESIDUAL W1 gate: the
+// TestExemplarSet_ComposesUpTree is the multi-level W1 gate: the
 // exemplar-spread coverage property must COMPOSE up a multi-level tree, not
-// just hold one level. The earlier summarizer spread over each child's PRIMARY
-// vector only (its medoid), so an extreme leaf under a central-medoid level-1
-// node was averaged away at the level ABOVE it — the branch holding the single
-// highest-cosine leaf for a query was pruned at the top of a deep tree (a real
-// W1 divergence on a thread deep enough to need ≥2 internal levels). Pooling
+// just hold one level. A summarizer that spreads over each child's PRIMARY
+// vector only (its medoid) averages an extreme leaf under a central-medoid
+// level-1 node away at the level ABOVE it — the branch holding the single
+// highest-cosine leaf for a query is pruned at the top of a deep tree (a W1
+// divergence on a thread deep enough to need ≥2 internal levels). Pooling
 // the children's FULL exemplar sets keeps that extreme leaf a candidate at
 // every level, so it propagates to the root and its branch stays alive.
 //

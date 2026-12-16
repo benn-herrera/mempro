@@ -7,8 +7,8 @@ import (
 )
 
 // This file holds pure, no-I/O helpers that operate on the domain
-// model: symbol-surface normalization (spec §2.7.2), source-precedence
-// resolution (spec §2.7.3), and the ID-format regexes. They belong with
+// model: symbol-surface normalization, source-precedence resolution, and
+// the ID-format regexes. They belong with
 // the port's contract rather than the substrate — they perform no I/O
 // and only need stdlib (strings, regexp, unicode).
 
@@ -29,8 +29,8 @@ func ValidProjectName(name string) bool {
 	return !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-// High-specificity identifier patterns. These are the §2.7.1 /
-// §3.3-pass-1 deterministic identifier shapes — URLs, file paths, and
+// High-specificity identifier patterns. These are the deterministic
+// identifier shapes of the first extraction pass — URLs, file paths, and
 // git-SHA-shaped hex IDs — that the extractor finds *within* prose
 // content. They live here, in the memops domain layer, so the single
 // definition is shared by two consumers: the turn-package extractor
@@ -52,7 +52,7 @@ var (
 	URLProseRE = regexp.MustCompile(`https?://[^\s)\]]+`)
 
 	// FilePathProseRE matches tokens that look like file paths ending
-	// in one of the curated extensions. Two accept shapes per §3.3:
+	// in one of the curated extensions. Two accept shapes:
 	// any non-whitespace token containing at least one `/`, or a token
 	// starting with `./` or `~/`. The extension list is intentionally
 	// narrow; broadening later is low-risk, over-matching now pollutes
@@ -106,8 +106,7 @@ func matchWhole(re *regexp.Regexp, raw string) bool {
 	return loc != nil && loc[0] == 0 && loc[1] == len(raw)
 }
 
-// canonicalEntityStopWords is the spec §2.7.2 multi-word entity stop-word
-// set. Project-scoped additions (ProjectMeta.IgnoreSymbols) are applied at
+// canonicalEntityStopWords is the multi-word entity stop-word set. Project-scoped additions (ProjectMeta.IgnoreSymbols) are applied at
 // the call site, not here.
 var canonicalEntityStopWords = map[string]struct{}{
 	"the": {}, "a": {}, "an": {},
@@ -118,7 +117,7 @@ var canonicalEntityStopWords = map[string]struct{}{
 }
 
 // Normalize converts a raw symbol surface form to its canonical normalized
-// form per spec §2.7.2. The category determines which rule set applies.
+// form. The category determines which rule set applies.
 //
 //   - SymbolIdentifier: returned unchanged. Identifiers are file paths, code
 //     symbols, URLs, commit SHAs — collision requires exact match, so
@@ -154,13 +153,13 @@ func Normalize(raw string, category SymbolCategory) string {
 	}
 
 	// Unknown category: conservative passthrough rather than panic. The
-	// SymbolCategory enum is closed (spec §2.7.1), so this is unreachable
+	// SymbolCategory enum is closed, so this is unreachable
 	// from validated callers; surfacing input unchanged is the least
 	// destructive behavior on a programming error.
 	return raw
 }
 
-// normalizeEntity implements the §2.7.2 entity rule set. Tokenize on
+// normalizeEntity implements the entity rule set. Tokenize on
 // whitespace, drop tokens that match a canonical stop word, lowercase and
 // strip disallowed punctuation from each remaining token, then rejoin with
 // `-`.
@@ -220,7 +219,7 @@ func stripEntityPunct(s string) string {
 	return b.String()
 }
 
-// normalizeTag implements the §2.7.2 tag rule set. Strip a single leading
+// normalizeTag implements the tag rule set. Strip a single leading
 // `#`, lowercase, replace whitespace runs with `-`, and strip punctuation
 // other than `-`.
 func normalizeTag(raw string) string {
@@ -253,7 +252,7 @@ func normalizeTag(raw string) string {
 	return strings.TrimRight(b.String(), "-")
 }
 
-// DominantSource implements the spec §2.7.3 source-precedence rule:
+// DominantSource implements the source-precedence rule:
 //
 //	curator > user > model > deterministic
 //
@@ -273,7 +272,7 @@ func DominantSource(a, b SymbolSource) SymbolSource {
 	return b
 }
 
-// sourceRank returns the §2.7.3 precedence rank. Higher rank wins.
+// sourceRank returns the source-precedence rank. Higher rank wins.
 // An empty/unrecognized source ranks 0, which lets DominantSource
 // upgrade an unset value to any concrete source on first sighting.
 func sourceRank(s SymbolSource) int {

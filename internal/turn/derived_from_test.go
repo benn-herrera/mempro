@@ -109,7 +109,7 @@ func TestPopulateDerivedFrom_EmptySurfacedNoOp(t *testing.T) {
 
 // TestSurfacedSymbolSets_MirrorsScorerSet — the I/O half: a recall-accepted
 // thread's loaded symbol set is Anchors ∪ history_symbols Normalized — the
-// same surface the §3.4 scorer matches against. selfID is never loaded.
+// same surface the recall scorer matches against. selfID is never loaded.
 func TestSurfacedSymbolSets_MirrorsScorerSet(t *testing.T) {
 	paths, meta := newTestHome(t)
 	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta"})
@@ -169,11 +169,11 @@ func TestSurfacedSymbolSets_EvictedFromLayerB_NotEligible(t *testing.T) {
 	}
 }
 
-// TestFetchThreadForReprompt_SameTurnDerivedFrom is the §5.5 mid-turn-fetch
+// TestFetchThreadForReprompt_SameTurnDerivedFrom is the mid-turn-fetch
 // end-to-end proof: a fetch promotes parent X (carrying symbol S) into Layer B
 // BEFORE the turn's merge, so X is resident when the engaged thread merges S —
 // and S's DerivedFrom acquires X within the SAME turn (no one-turn lag, the
-// property that distinguishes §5.5 fetch from §3.4 accept). The fetch path
+// property that distinguishes a mid-turn fetch from a recall accept). The fetch path
 // reaches promoteToLayerB via fetchThreadForReprompt; the chokepoint now owns
 // the recallSurfaced marking, so this exercises exactly the production wiring.
 func TestFetchThreadForReprompt_SameTurnDerivedFrom(t *testing.T) {
@@ -184,7 +184,7 @@ func TestFetchThreadForReprompt_SameTurnDerivedFrom(t *testing.T) {
 
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
 
-	// §5.5 mid-turn fetch of X. This is the path that calls promoteToLayerB:
+	// Mid-turn fetch of X. This is the path that calls promoteToLayerB:
 	// it both pulls X into ActiveThreads AND marks it recallSurfaced — all
 	// BEFORE this turn's merge runs.
 	if !fetchThreadForReprompt(context.Background(), state, "thr_X") {

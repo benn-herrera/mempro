@@ -27,8 +27,8 @@ func newTestHome(t *testing.T) (store.MemproPaths, memops.ProjectMeta) {
 	// store.Init scaffolds the directory tree, an empty spine, AND a git
 	// repo with a bootstrap commit. The git repo is required now that
 	// archival (surfaceArchivalCandidates → ArchiveThreads) goes through
-	// internal/autogit and commits the recoverable deletion (#99 I2); the
-	// older hand-built home had no .git and silently failed every archive.
+	// internal/autogit and commits the recoverable deletion; a home with
+	// no .git silently fails every archive.
 	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
 		t.Fatalf("store.Init: %v", err)
 	}
@@ -223,8 +223,7 @@ func TestRunNoTopicTagIsNonFatal(t *testing.T) {
 
 // TestRunNewTopicZeroAnchorsCreatesThread — there is no anchor floor.
 // A *new-topic* emission whose
-// anchor list is empty (a vague-start thread, spec §5.1 / §2.7.x) is now
-// legal: the turn succeeds, a spine record is written with 0 anchors, and
+// anchor list is empty (a vague-start thread) is legal: the turn succeeds, a spine record is written with 0 anchors, and
 // no error is returned. The anchor count is advisory — the projection
 // owns the AnchorProjectionMax ceiling deterministically, and there is no
 // minimum.
@@ -511,7 +510,7 @@ func sliceEqual(a, b []string) bool {
 
 // TestRunNewTopicWritesThreadFile verifies that *new-topic* creation
 // produces a thread file at <Home>/threads/thr_<n>.md with the expected
-// frontmatter and a single turn excerpt (spec §2.3).
+// frontmatter and a single turn excerpt.
 func TestRunNewTopicWritesThreadFile(t *testing.T) {
 	paths, meta := newTestHome(t)
 
@@ -616,7 +615,7 @@ func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
 		{Content: "*topic: thr_42 [trefoil, unknot, body-topology, electron-shape]*\nFollow-up reply."},
 	})
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
-	// Pre-populate ActiveThreads so the §5.5 mid-turn fetch does not
+	// Pre-populate ActiveThreads so the mid-turn fetch does not
 	// fire — this test is about the close-time engagement-update path,
 	// not the re-prompt path.
 	state.ActiveThreads = []string{"thr_42"}
@@ -668,7 +667,7 @@ func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
 // TestRunHistorySymbolsAccumulation drives a sequence of turns where
 // the same symbol is emitted under different sources; verifies that
 // the history_symbols entry is incremented and its source upgrades per
-// the §2.7.3 dominance rule (curator > user > model > deterministic).
+// the source dominance rule (curator > user > model > deterministic).
 func TestRunHistorySymbolsAccumulation(t *testing.T) {
 	paths, meta := newTestHome(t)
 
@@ -954,7 +953,7 @@ func seedThreadAndSpine(t *testing.T, paths store.MemproPaths, project, thrID st
 // topic tag references a thread not in Layer B but loadable from disk,
 // the runtime aborts the stream, fetches the thread, and re-issues the
 // request. The scripted mock serves the same response per turn (the
-// §5.5 re-prompt re-issues the same request, so the model emits the
+// mid-turn re-prompt re-issues the same request, so the model emits the
 // same tag + body), so the assertion is that the body appears exactly
 // once — the aborted first stream must not leak a duplicate.
 func TestRunRePromptFiresForMissingThread(t *testing.T) {
@@ -1027,7 +1026,7 @@ func TestRunRePromptSkippedWhenFetchFails(t *testing.T) {
 // references yet another missing thread (with a loadable file), the
 // re-prompt cap holds: total stream attempts == 2, and the third
 // thread is not fetched mid-turn (it would enter ActiveThreads at
-// close via the LRU fallback path, not via §5.5).
+// close via the LRU fallback path, not via the mid-turn fetch).
 func TestRunRePromptCappedAtOnePerTurn(t *testing.T) {
 	paths, meta := newTestHome(t)
 	seedThreadAndSpine(t, paths, meta.ID, "thr_99")
@@ -1088,7 +1087,7 @@ func TestRunNoRePromptWhenTagThreadsAlreadyActive(t *testing.T) {
 	}
 }
 
-// TestRunRePromptLogsThreadFetchedDelta — the §5.5 fetch must fire a
+// TestRunRePromptLogsThreadFetchedDelta — the mid-turn fetch must fire a
 // thread.fetched context delta (logged as context.modified) and a
 // topic.re-prompt event line.
 func TestRunRePromptLogsThreadFetchedDelta(t *testing.T) {
@@ -1121,7 +1120,7 @@ func TestRunRePromptLogsThreadFetchedDelta(t *testing.T) {
 // response whose topic tag is NOT on the first line (a <think> block or
 // conversational filler precedes it, as real models emit) must still:
 //
-//	(a) fire the §5.5 mid-turn fetch for a referenced not-in-Layer-B thread,
+//	(a) fire the mid-turn fetch for a referenced not-in-Layer-B thread,
 //	(b) NOT leak the *topic:…* line to the terminal,
 //	(c) record engagement (spine TurnCount increments),
 //	(d) NOT reject the turn.
@@ -1515,7 +1514,7 @@ func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 
 // TestRunFileEditWithTopicTagSucceeds — companion to the fail-loud
 // path above. With a valid topic tag in the same turn as an fs.write,
-// the turn must succeed and the §3.9 tracked-file store must absorb the edit.
+// the turn must succeed and the tracked-file store must absorb the edit.
 // This is the baseline that TestRunBuffersFileEditsIntoThreadStore
 // already exercises end-to-end; we re-assert the contract here in the
 // vocabulary of the MAD B2 fix (error nil, store populated) so a

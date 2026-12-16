@@ -58,7 +58,7 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 
 	// The mock holds a single current-response slot. runStep sets it from
 	// each step's MockResponse before driving the turn; every consult
-	// within that turn — including a §5.5 mid-turn re-prompt (a second,
+	// within that turn — including a mid-turn re-prompt (a second,
 	// legitimate consult triggered when a topic tag names a thread not in
 	// Layer B) — re-serves that one response. The re-prompt re-issues the
 	// same request; once the missing thread is fetched the topic tag
@@ -124,11 +124,11 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 		h.Metrics.Set("final_thread_count", float64(len(recs)))
 	}
 	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Paths)))
-	// #94 R3: end-of-run loose-object level — with per-turn commits this is
+	// End-of-run loose-object level — with per-turn commits this is
 	// the accrual since the last sleep-cycle gc, the gc-cadence watch metric.
 	h.Metrics.Set(metricGitLooseObjectsFinal, float64(looseObjectCount(h.Paths.Home)))
 
-	// Recovery-fetch gauge (AC1): the honest "recoverable,
+	// Recovery-fetch gauge: the honest "recoverable,
 	// measured" signal. Runs ONCE here — AFTER the measured run and AFTER the
 	// final invariant sweep — because it mutates the substrate (it recovers
 	// threads back onto the spine), so it must not perturb any measured series
@@ -210,7 +210,7 @@ func runStep(t *testing.T, h *Harness, idx int, step Step) StepFeedback {
 		RecallExpected:         len(step.ExpectedRecallMatches),
 		TargetRecoverable:      stepRecoverable(h, livePost),
 		RecallExpectedForgiven: rec.expectedForgiven,
-		// Burndown #8: expose the runtime's authoritative Layer-B set so a
+		// Expose the runtime's authoritative Layer-B set so a
 		// shadow-keeping StepSource can cross-check. Copy it — ActiveThreads is
 		// turn.State's live, mutable slice; the source must read a stable
 		// snapshot, not alias state that the next turn rewrites.
@@ -243,7 +243,7 @@ func stepSetup(t *testing.T, h *Harness, idx int, label string, step Step) {
 	}
 
 	// Install this step's mock response. Every consult during the turn —
-	// including a §5.5 mid-turn re-prompt — re-serves this one response.
+	// including a mid-turn re-prompt — re-serves this one response.
 	// Under inference-in-loop the live client is installed instead, so
 	// the canned response is neither served nor relevant — skip it.
 	if h.liveClient == nil {
@@ -273,7 +273,7 @@ func stepSetup(t *testing.T, h *Harness, idx int, label string, step Step) {
 // re-anchoring the clock to the planned timeline. There is no rival integrate
 // branch — relative steps are normalized to absolute, then the one set runs.
 //
-// Forensic monotonic assert (§4/m3): At must never land before the prior
+// Forensic monotonic assert: At must never land before the prior
 // clock — a backward jump would mean a re-anchor landed before a prior turn
 // (the original-bug shape the deleted `td < 0 → 0` clamp used to swallow).
 // Non-fatal: route through the log, not t.Fatalf — it is a tripwire, not a
@@ -319,7 +319,7 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	if h.liveClient != nil {
 		h.Metrics.Record(MetricRequestPromptTokens, float64(info.PromptTokens))
 	}
-	// Per-turn commit latency (#94 R3, the design's open cost question).
+	// Per-turn commit latency.
 	// The runtime measures its own CommitTurn wall-clock (TurnInfo); one
 	// sample per turn, mock and live alike — the commit is equally real on
 	// both paths. Cross-seam key: the sim's daily series reads it.
@@ -335,7 +335,7 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	// where the throttled check returns early, since the sample truncates to
 	// whole microseconds; a spike marks a turn that carried a repack.
 	h.Metrics.Record(MetricTurnGCMs, float64(info.GCDuration.Microseconds())/1000.0)
-	// Day-barrier gauges (#94 R3b §6.3): the PRE-TURN poll inside
+	// Day-barrier gauges: the PRE-TURN poll inside
 	// turn.RunWithInfo is where a sim's day boundary usually seals (the
 	// first step past midnight runs before the harness's day-close
 	// catch-up), so the measurements surface via TurnInfo. Cross-seam
@@ -418,10 +418,10 @@ type stepRecall struct {
 }
 
 // stepMeasureRecall scores every recall layer for this step: the symbolic
-// Jaccard layer (recall_fidelity_*, the gate), the embedding head-to-head
-// (#98), the intra-thread fine tier (#109), and the W1 descent-vs-flat
-// quality measure. livePost is the in-scope live-spine ID set, passed
-// to the recall-fidelity scorer to avoid a redundant ReadSpine.
+// Jaccard layer (recall_fidelity_*, the gate), the embedding head-to-head,
+// the intra-thread fine tier, and the W1 descent-vs-flat quality measure.
+// livePost is the in-scope live-spine ID set, passed to the recall-fidelity
+// scorer to avoid a redundant ReadSpine.
 func stepMeasureRecall(t *testing.T, h *Harness, idx int, label string, step Step, stepLines []string, livePost map[string]struct{}) stepRecall {
 	t.Helper()
 	matchFires := matchFireSet(stepLines)
@@ -499,8 +499,8 @@ func stepMeasureW1(h *Harness, step Step) {
 	// Accumulate the per-probe classification tally HERE, in lockstep with the
 	// divergence counter, so a strict-miss classified on an earlier
 	// per-session Service instance is not lost when a RestartSession swaps in a
-	// fresh Service with zeroed W1 atomics (the #111 bug). div==0 returns the
-	// empty class and bumps nothing.
+	// fresh Service with zeroed W1 atomics. div==0 returns the empty class
+	// and bumps nothing.
 	recordW1Class(h, class)
 }
 
@@ -520,7 +520,7 @@ func stepRecordMetrics(h *Harness, step Step, elapsed time.Duration, preSpine, p
 	// Response size + topic-tag presence accounting. Under mock inference these
 	// read the canned step.MockResponse (the bytes the mock served, the tag the
 	// plan emitted) — cheap cross-version drift signal. Under inference-in-loop
-	// (#98) the canned response is NOT what the model produced, so these mock-
+	// the canned response is NOT what the model produced, so these mock-
 	// derived figures are meaningless: the REAL model's response bytes never
 	// reach the harness (turn.Run streams + tag-strips the body), and its tag
 	// discipline is measured authoritatively from the runtime's own
@@ -543,17 +543,17 @@ func stepRecordMetrics(h *Harness, step Step, elapsed time.Duration, preSpine, p
 	}
 }
 
-// stepCloseDays runs the per-sim-day-close catch-up (§3.5/M1, #120). The step
+// stepCloseDays runs the per-sim-day-close catch-up. The step
 // set pinnedClock = Step.At above, and the boundary's heavy invariants have
 // now run on settled state. Close every sim-day the DERIVED day index crossed,
 // dating each close with the day it REPRESENTS: when the index has advanced
 // from lastClosedDay to cur, days lastClosedDay..cur-1 are now complete, so
 // fire each day d's close stamped with its OWN grid-exact date
-// simDayCloseDate(d) (NOT d+1, and NOT the jittered Step.At — §3.5/M2
-// preserves sim_date 24h contiguity). This is the labeling fix: day d's
-// just-completed work is dated the day d it represents, so the 0-turn weekly
-// day-off (Sunday, day index 6) lands ON the Sunday record rather than the
-// Monday after it. In normal operation §3.3's 8am mid-bucket anchor crosses
+// simDayCloseDate(d) (NOT d+1, and NOT the jittered Step.At — the grid date
+// preserves sim_date 24h contiguity). Day d's just-completed work is dated
+// the day d it represents, so the 0-turn weekly day-off (Sunday, day index
+// 6) lands ON the Sunday record rather than the Monday after it. In normal
+// operation the 8am mid-bucket anchor crosses
 // exactly one boundary per step; the loop is correct by construction for a
 // legitimate multi-day jump (the future vacation path) too, each intervening
 // day carrying its own grid date. Gated on a non-zero cadence (heavyCadence>0):
@@ -574,7 +574,7 @@ func stepCloseDays(h *Harness) {
 
 // stepRecoverable builds the archival-recoverability predicate for a
 // StepSource that measures recall against a target it did NOT declare as an
-// expected match (the #96 abandoned-topic probe). It applies the shared
+// expected match (the abandoned-topic probe). It applies the shared
 // classifyRecoverability rule so it can never drift from
 // recordRecallFidelity's expected-set filter: a target on the live spine is
 // recoverable; one absent AND archived is off the LIVE recall surface
@@ -611,7 +611,7 @@ func stepRecoverable(h *Harness, livePost map[string]struct{}) func(string) bool
 // linesShowTagMiss reports whether this turn's freshly-tailed log lines
 // carry a topic.tag-missing or topic.tag-invalid event — the runtime's
 // authoritative signal that the turn's FINAL response bound no valid
-// §5.1.2 tag. tag-missing fires for every tag-less final response;
+// topic tag. tag-missing fires for every tag-less final response;
 // tag-invalid is the additive near-miss forensic (chain.go). Either means
 // turn.Run performed no tag-strip, so the returned body is the raw model
 // response worth retaining.
@@ -720,7 +720,7 @@ func restartSession(t *testing.T, h *Harness, idx int, label string) {
 	// that exists at relaunch. A no-op when no factory is set.
 	h.installRecaller(t, rebuilt)
 
-	// Drain the pre-shutdown session's §6.5 flush cost into the run-total
+	// Drain the pre-shutdown session's flush cost into the run-total
 	// counter BEFORE the State is discarded: a relaunch rebuilds a fresh
 	// State whose flush counters reset to 0, so the count this ended session
 	// accrued would be lost otherwise. The new session resumes counting from 0;
@@ -865,7 +865,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	// companion, so a rung shows what the reclaim COSTS as loose-object
 	// accrual scales with per-turn commits.
 	h.Metrics.Record(MetricGCRepackMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
-	// §6.4 recall-cache sweep: drop persisted .vec files for archived/absent
+	// Recall-cache sweep: drop persisted .vec files for archived/absent
 	// threads, alongside the substrate gc. The cache is operational state the
 	// adapter's Consolidate cannot reach, so the seam is on the Service the
 	// harness already holds (measure.Service.SweepCache). A recaller that does
@@ -877,11 +877,11 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 			}
 		}
 	}
-	// §5.3 within-thread summary-tree build, AFTER the cache sweep so the
-	// trees summarize a settled leaf set (ordering: leaf reconcile → sweep →
-	// tree rebuild). Offline, in the sleep pass — never the turn loop (W6).
-	// The rebuild count is the recall_intra_tree_rebuild_calls trip-wire
-	// (§7.2 / F-B). A recaller without trees (symbolic-only) is not driven.
+	// Within-thread summary-tree build, AFTER the cache sweep so the trees
+	// summarize a settled leaf set (ordering: leaf reconcile → sweep → tree
+	// rebuild). Offline, in the sleep pass — never the turn loop. The
+	// rebuild count is the recall_intra_tree_rebuild_calls trip-wire. A
+	// recaller without trees (symbolic-only) is not driven.
 	if h.State != nil && h.State.Recaller != nil {
 		if tb, ok := h.State.Recaller.(treeRebuilder); ok {
 			rebuilt, err := tb.RebuildTrees(context.Background())
@@ -908,7 +908,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 
 // looseObjectCount counts loose objects in home's .git/objects — files
 // under the two-hex-digit fan-out directories (pack/ and info/ excluded).
-// Per-turn commits (#94 R3) accrue ~2-4 loose objects per turn between
+// Per-turn commits accrue ~2-4 loose objects per turn between
 // sleep-cycle gcs; this gauge is the growth-vs-reclaim forensic. Walk
 // errors degrade to the count so far (forensic, not load-bearing).
 func looseObjectCount(home string) int64 {
@@ -951,7 +951,7 @@ func packedBytes(home string) int64 {
 	return n
 }
 
-// foldEndedSessionFlushCost drains a NOW-ENDING session's OBSERVED §6.5 flush
+// foldEndedSessionFlushCost drains a NOW-ENDING session's OBSERVED flush
 // cost (turn.State.FlushCalls/FlushChunks) into the run-total counters.
 // It is called at every RestartSession, just before the pre-shutdown State is
 // discarded, so the ended session's count is preserved across the per-session
@@ -959,7 +959,7 @@ func packedBytes(home string) int64 {
 // here — FlushCostRunToDate adds its not-yet-drained count to these counters at
 // read time, so the run-to-date total is correct at any point without
 // double-counting. A no-op when there is no live State (defensive). The counted
-// cost is the §6.2 debt-cap + dormancy policy's flush rate — the real cost N
+// cost is the debt-cap + dormancy policy's flush rate — the real cost N
 // pays, replacing the prior model that divided scrolled-out chunks by a mirror
 // of turn.EmbeddingDebtCap.
 func foldEndedSessionFlushCost(h *Harness) {
@@ -974,7 +974,7 @@ func foldEndedSessionFlushCost(h *Harness) {
 	}
 }
 
-// FlushCostRunToDate returns the OBSERVED §6.5 flush cost run-to-date (#126):
+// FlushCostRunToDate returns the OBSERVED flush cost run-to-date:
 // the run-total counters (drained from sessions that have already ended at a
 // RestartSession) plus the live current session's not-yet-drained
 // FlushCalls/FlushChunks. This is the true run-to-date at ANY point — interior
@@ -1011,7 +1011,7 @@ func gitDirBytes(home string) int64 {
 	return total
 }
 
-// runRecoveryGauge is the §6.3 / AC1 "recoverable, measured" gauge. It reads
+// runRecoveryGauge is the "recoverable, measured" gauge. It reads
 // the archive index and, for up to recoveryGaugeSample entries, drives
 // h.Ops.RecoverThread under the realistic accumulated state the run produced,
 // asserting each comes back as a wip spine record. It records:
@@ -1034,7 +1034,7 @@ func runRecoveryGauge(t *testing.T, h *Harness) {
 	}
 	// Record 0 explicitly so the metric is always present in the blob, even
 	// when nothing was archived — a missing key and a measured zero are
-	// otherwise indistinguishable to the §9.4 baseline comparison.
+	// otherwise indistinguishable to the baseline comparison.
 	h.Metrics.Counter("archive_recovered_verified", 0)
 	h.Metrics.Counter("archive_recover_integrity_fail", 0)
 	if len(entries) == 0 {

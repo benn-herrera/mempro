@@ -1,11 +1,11 @@
 package memops
 
-// Log-event categories for MemoryOps.Log (spec §2.8 event-log format).
+// Log-event categories for MemoryOps.Log.
 //
 // Categories are a finite, controlled vocabulary; actions trail off into
 // a much longer tail and stay as free-form strings at the call site.
-// On-the-wire spellings must remain byte-identical to what SPEC.md §2.8
-// documents.
+// On-the-wire spellings are a documented contract with log readers: a
+// value never changes spelling.
 const (
 	LogCategoryArchive     = "archive"
 	LogCategoryBarrier     = "barrier"

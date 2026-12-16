@@ -12,8 +12,8 @@ import (
 // so the literal in the function body reads naturally.
 type ThreadMeta = memops.ThreadMeta
 
-// historyCapPerThread is the v0.1 default for `history.cap-per-thread`
-// (spec §2.6.1). Directive-file lookup arrives in Phase 3+; until then
+// historyCapPerThread is the v0.1 default for `history.cap-per-thread`.
+// Directive-file lookup arrives in Phase 3+; until then
 // the cap is a constant.
 const historyCapPerThread = 40
 
@@ -39,18 +39,17 @@ func frontmatterFromSpine(rec memops.SpineRecord) ThreadMeta {
 }
 
 // mergeHistorySymbols folds the per-turn coalesced symbol set into an
-// existing history_symbols list and enforces the cap (spec §2.3 +
-// §2.6.1, default 40).
+// existing history_symbols list and enforces the cap (default 40).
 //
 // For each per-turn symbol:
 //   - if its normalized form already appears: increment count, upgrade
-//     source per §2.7.3 dominance.
+//     source by source dominance.
 //   - else: append a new entry with first_seen_turn = currentTurn.
 //
 // Eviction policy when the merged list exceeds the cap: lowest count
 // first; ties broken by lowest first_seen_turn (oldest among lowest).
-// Spec §2.3 OPEN flags the precise weight formula as deferred to v0.1.1;
-// v0.1 uses count alone. Order of return is stable: existing entries
+// The precise weight formula is deferred to v0.1.1; v0.1 uses count
+// alone. Order of return is stable: existing entries
 // retain insertion order, new entries append in the input order.
 func mergeHistorySymbols(existing []memops.HistorySymbol, turnSymbols []coalescedSymbol, currentTurn int) []memops.HistorySymbol {
 	// Index existing by normalized for O(1) lookup.
@@ -89,8 +88,8 @@ func mergeHistorySymbols(existing []memops.HistorySymbol, turnSymbols []coalesce
 	}
 
 	// NOTE: eviction is deliberately NOT performed here. Per the
-	// anchor-lifecycle ordering (SOLUTION §2 / Build-Plan Risk R5) the
-	// sequence at owner-turn close is merge → project → evict: ProjectAnchors
+	// anchor-lifecycle ordering the sequence at owner-turn close is
+	// merge → project → evict: ProjectAnchors
 	// must run on the FULL merged set first (latching EverCentral and
 	// flipping supersession), and only THEN may eviction consume the
 	// freshly-latched flags. A symbol that enters the projection this turn is
@@ -101,7 +100,7 @@ func mergeHistorySymbols(existing []memops.HistorySymbol, turnSymbols []coalesce
 	return out
 }
 
-// populateDerivedFrom is the §2.7.3 origin-provenance population step. It
+// populateDerivedFrom is the origin-provenance population step. It
 // is pure (no I/O): the caller loads the recall-surfaced threads' symbol
 // sets and passes them in.
 //
@@ -111,8 +110,8 @@ func mergeHistorySymbols(existing []memops.HistorySymbol, turnSymbols []coalesce
 // (the synthesis-carry-in case) AND re-emitted existing symbols that newly
 // coincide with a recall this turn — origins accumulate, never clear
 // (monotonic), and the union is idempotent for an origin already recorded.
-// Because the union is applied to EVERY coinciding entry (spec §2.7.3:
-// "origins accumulate, never clear"), newness is not a gate — the per-symbol
+// Because the union is applied to EVERY coinciding entry (origins
+// accumulate, never clear), newness is not a gate — the per-symbol
 // monotonic union is the whole rule. selfID (the thread these symbols belong
 // to) is never attributed to itself — a thread is not its own origin.
 //
@@ -157,7 +156,7 @@ func unionSorted(existing []string, v string) []string {
 
 // surfacedSymbolSets loads the recall-surfaced threads' normalized symbol
 // sets — the I/O half of derived_from population, kept out of the pure
-// populateDerivedFrom. For each surfaced thread it returns the set the §3.4
+// populateDerivedFrom. For each surfaced thread it returns the set the
 // recall scorer matches against: Anchors ∪ {h.Normalized for h in
 // history_symbols}. This MIRRORS recall/scoring.buildThreadSet's notion of a
 // thread's symbol set; it is replicated (not imported) because that function
@@ -167,7 +166,7 @@ func unionSorted(existing []string, v string) []string {
 // is opportunistic and must never abort turn close); selfID is never loaded
 // (a thread is not its own origin).
 //
-// Eligibility (§2.7.3 "Deterministic population") is recallSurfaced ∩ Layer-B
+// Eligibility is recallSurfaced ∩ Layer-B
 // residency: a recall-promoted parent is an eligible origin only while it is
 // still resident in state.ActiveThreads (Layer B). Once it is evicted from the
 // working set — displaced past BTopK by other engagements — it is no longer in
@@ -239,11 +238,11 @@ func residentRecallOrigins(state *State) map[string]struct{} {
 	return resident
 }
 
-// capHistorySymbols enforces the §2.6.1 hard total cap (default 40) over the
+// capHistorySymbols enforces the hard total cap (default 40) over the
 // active+superseded set, applying the union-protection eviction predicate.
 // It is the post-projection step of the merge → project → evict sequence:
 // callers run ProjectAnchors first so the EverCentral flags eviction reads
-// are already latched for this turn (Build-Plan Risk R5).
+// are already latched for this turn.
 func capHistorySymbols(syms []memops.HistorySymbol) []memops.HistorySymbol {
 	if len(syms) <= historyCapPerThread {
 		return syms
@@ -344,7 +343,7 @@ func topByWeight(out []memops.HistorySymbol, idxs []int, n int) []int {
 
 // topProtected returns the n indices to KEEP under the graceful-degradation
 // branch, where the protected set alone exceeds the cap. The superseded-
-// first eviction sub-rule (SOLUTION §2 last sentence) means active
+// first eviction sub-rule means active
 // ever-central symbols are preferred over superseded ones: rank superseded
 // LAST regardless of weight, then by the shared discipline. Keeping the top
 // n of that ranking evicts the lowest-Count superseded entries first.

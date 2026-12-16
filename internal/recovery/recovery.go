@@ -1,12 +1,10 @@
 // Package recovery is the startup reconcile orchestrator for the
-// mempro substrate. Every open runs Reconcile
-// between Init and the first session read; the clean path is a cheap
-// no-op, and every unclean-shutdown shape maps to exactly one cell of
-// the recovery state machine below (the MAD-converged design in
-// mad-design/crash-stability/SOLUTION.md as amended by
-// ROADMAP_DESIGNS/dual-repo-barrier.md).
+// mempro substrate. Every open runs Reconcile between Init and the first
+// session read; the clean path is a cheap no-op, and every
+// unclean-shutdown shape maps to exactly one cell of the recovery state
+// machine below.
 //
-// # Dual-repo model (#94 R3b)
+// # Dual-repo model
 //
 // Two git DBs track the one shared worktree: DAILY (.git-daily,
 // per-turn, disposable — nuked and reborn at each day barrier) and
@@ -21,19 +19,19 @@
 // Observables at open: MARKER (the in-flight-op signal, op-typed),
 // DAILY (present / missing / half-created — probed defensively FIRST,
 // before any daily-repo read; an open failure on a corrupt .git-daily
-// is the half-created signal, never an error, F7), WT (canonical
+// is the half-created signal, never an error), WT (canonical
 // worktree dirtiness vs DAILY HEAD — see the logs/ carve-out below),
 // HEADTURN (the turn id in daily HEAD's commit trailer, ⊥ when absent),
 // ARCH (unstamped archive-index entries on primary, evaluated AFTER
 // worktree normalization), DERIVED (watermark vs daily HEAD).
 //
-// MARKER has two carriers (the R3-addendum marker-into-journal fold):
+// MARKER has two carriers (the turn marker is folded into the journal):
 //
 //   - MARKER(turn,T) := the turn journal is NON-EMPTY and its first
 //     record carries turn id T (T=⊥ for a torn/corrupt first record —
 //     still an in-flight turn, id unknown, which HEADTURN≠⊥ can never
 //     equal, so it classifies as "not committed": cell 4/6, never a
-//     false cell 5). (A legacy op=turn marker FILE from pre-addendum
+//     false cell 5). (A legacy op=turn marker FILE written by older
 //     code is still honored and cleared.)
 //
 //   - MARKER(archival|sleep|recovery|barrier|rebaseline) := the
@@ -46,7 +44,7 @@
 //     cell 5  op=turn, clean, HEADTURN==T              → committed; clear marker, zero loss
 //     cell 6  op=turn, clean, HEADTURN≠T               → nothing landed; preserve journal, clear
 //     cell 7  cell 4 coinciding with unstamped ARCH    → cell 4 then the stamp pass
-//     cell 8  op=archival                              → DETECT ONLY (F1/F4): typed Pending
+//     cell 8  op=archival                              → DETECT ONLY: typed Pending
 //     returned to the adapter, which roll-forward COMPLETES the batch — no reset,
 //     no re-archive-as-drift, marker left in place for the completion
 //     cell 9  unstamped ARCH (any cell, post-normalization) → locate deletion commit, stamp;
@@ -56,11 +54,11 @@
 //     phase is idempotent, so re-entry converges to the same terminal state
 //     cell 12 dirty, NO watermark ever                 → greenfield/legacy: verify-gated
 //     adopt-commit to PRIMARY (Mempro-Day trailer), stamp repair, full rebuild
-//     op=barrier                                       → DETECT ONLY (F4): typed Pending to the
-//     adapter, which runs the idempotent §2.3 barrier-recovery routine; the DAILY
+//     op=barrier                                       → DETECT ONLY: typed Pending to the
+//     adapter, which runs the idempotent barrier-recovery routine; the DAILY
 //     observable is irrelevant to classification (the barrier owns daily's lifecycle)
 //     op=rebaseline                                    → rm -rf .git-daily + morning-init
-//     unconditionally; no primary touch (§6.2 knob, F7)
+//     unconditionally; no primary touch (the mid-day re-baseline knob)
 //     morning-init rows (marker absent, daily missing/half-created):
 //     greenfield (no watermark)      → [adopt if primary-dirty] + morning-init + rebuild
 //     benign morning (watermark)     → morning-init; rebuild iff derived stale
@@ -98,7 +96,7 @@
 // Before its first mutating action Reconcile replaces the observed
 // marker with {op: recovery, orig: <observed op>} and clears it only
 // after the terminal state is reached. The op=barrier / op=archival
-// markers are the EXCEPTION (F4): they are returned typed and left in
+// markers are the EXCEPTION: they are returned typed and left in
 // place — the marker itself is the completion's idempotent re-entry
 // token, and the ADAPTER clears it as its completion's final step.
 //
@@ -154,10 +152,11 @@ const (
 	// worktree: benign morning, interrupted init, greenfield first-open,
 	// the op=rebaseline row, and the op=turn-with-daily-missing corner.
 	CellMorningInit = "cell-morning-init"
-	// CellRebaseline is the op=rebaseline crash row (§6.2 knob, F7).
+	// CellRebaseline is the op=rebaseline crash row (the mid-day
+	// re-baseline knob).
 	CellRebaseline = "cell-rebaseline"
 	// CellBarrier is appended by the ADAPTER's completion when it runs
-	// the §2.3 idempotent barrier-recovery routine for a detected
+	// the idempotent barrier-recovery routine for a detected
 	// op=barrier marker (same detect-vs-complete split as Cell8Archival).
 	CellBarrier = "cell-barrier"
 )
@@ -354,7 +353,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	needMorningInit := daily != autogit.DailyPresent
 	switch {
 	case effPresent && eff.Op == store.OpRebaseline:
-		// §6.2 knob crash (F7): recreate daily from the worktree
+		// Re-baseline knob crash: recreate daily from the worktree
 		// UNCONDITIONALLY — no primary touch. Recreating an already-fresh
 		// daily is intentionally accepted (cheap, disposable-daily-
 		// consistent).

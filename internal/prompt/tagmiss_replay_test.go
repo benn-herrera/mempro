@@ -25,7 +25,7 @@ const TagMissReplayDirEnv = "MEMPRO_TAGMISS_REPLAY_DIR"
 //
 // A parser tolerance is accepted by REPLAY against the capture, not by a
 // live rerun: the capture is the ground truth of what the model actually
-// emitted. Evidence run for the §5.1.2 unclosed-inner-literal tolerance:
+// emitted. Evidence run for the unclosed-inner-literal tolerance:
 // test/rundata/sim-workload-seed24095-dur24h0m0s.260716100051/tagmiss/
 // (380 files; ~364 expected to recover).
 func TestTagMissReplay(t *testing.T) {

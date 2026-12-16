@@ -9,11 +9,11 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// This file is the #111 Inc B (within-thread summary hierarchy) internal
-// test surface: it reaches the private indexSnapshot.tree field and the
-// private intraChunks / intraThreadDivergence / treeUsable seams directly,
-// which the external _test package cannot. It proves (a) the no-tree
-// runtime default is byte-identical to the pre-#111 flat scan, (b) the
+// This file is the within-thread summary hierarchy's internal test surface:
+// it reaches the private indexSnapshot.tree field and the private
+// intraChunks / intraThreadDivergence / treeUsable seams directly, which the
+// external _test package cannot. It proves (a) the no-tree runtime default
+// is byte-identical to the flat scan, (b) the
 // descent path is taken when a usable tree is installed and returns the
 // same top-Kf leaves the flat scan would (W1), (c) the divergence hook
 // detects a real beam miss, and (d) the W8 below-threshold fallback.
@@ -91,7 +91,7 @@ func axisVec(dim, axis int, perturb float64) []float64 {
 // chunks and the given tree (nil for the no-tree default). It also stamps the
 // parallel fineHash (one synthetic per-leaf hash, the chunk_hash stand-in)
 // and, when a tree is supplied, the treeHash composed from those leaf hashes
-// — so treeUsable's #111 Inc C childrenHash key matches a freshly installed
+// — so treeUsable's childrenHash key matches a freshly installed
 // full tree. A test that mutates the fine tier after building the tree leaves
 // treeHash stale on purpose (the staleness path).
 func snapWithFine(engaged string, fine []scoring.ChunkVector, tree *scoring.SummaryNode) *indexSnapshot {
@@ -266,11 +266,11 @@ func TestTreeUsable_BelowThreshold_FlatFallback(t *testing.T) {
 	}
 }
 
-// TestTreeUsable_StaleChildrenHash_FlatFallback proves the #111 Inc C
-// childrenHash staleness guard: a tree whose stored treeHash no longer matches
-// the composed hash of the CURRENT leaf chunk hashes (a leaf added/trimmed/
-// changed since the build) is not used — it falls back to the flat scan
-// (W8 / G8). The tree is usable while the leaves are unchanged, and becomes
+// TestTreeUsable_StaleChildrenHash_FlatFallback proves the childrenHash
+// staleness guard: a tree whose stored treeHash no longer matches the
+// composed hash of the CURRENT leaf chunk hashes (a leaf added/trimmed/
+// changed since the build) is not used — it falls back to the flat scan.
+// The tree is usable while the leaves are unchanged, and becomes
 // stale the moment the leaf set moves.
 func TestTreeUsable_StaleChildrenHash_FlatFallback(t *testing.T) {
 	const dim = 8

@@ -234,7 +234,7 @@ func TestBuildSymbolsCombinesAnchorsAndHistory(t *testing.T) {
 	}
 }
 
-// TestBuildSymbolsDominantSourceAggregation pins the §2.7.3 precedence
+// TestBuildSymbolsDominantSourceAggregation pins the source-rank precedence
 // when the same normalized symbol appears as a curator anchor in one
 // thread and a user-source history_symbol in another:
 // curator > user → SourceCurator wins, threads is the union, anchor_in

@@ -41,7 +41,8 @@ type JournalRecord struct {
 
 // AppendJournal appends one record to turn-journal.jsonl with a per-append
 // file fsync, so the appended content bytes are durable before the caller
-// proceeds (the ≤1-turn durability bar in SPEC §4.5.8 depends on this).
+// proceeds (the at-most-one-turn loss bound on unclean shutdown depends
+// on this).
 //
 // Durability honesty (dir-fsync gap): the file's data is fsynced on every
 // append. The parent directory is fsynced ONCE, when this append creates
@@ -51,7 +52,7 @@ type JournalRecord struct {
 // directory). This is strictly stronger than the atomic-write path:
 // WriteFileAtomic fsyncs the temp's data but does NOT fsync the parent
 // directory after its rename, so under power loss the *rename* is not
-// guaranteed durable (§4.5.8's known rename-durability gap). The journal
+// guaranteed durable (a known rename-durability gap). The journal
 // avoids rename entirely (pure append), so its content-durability
 // guarantee does not inherit that gap.
 func AppendJournal(paths MemproPaths, turnID string, kind JournalKind, content []byte) error {
@@ -102,7 +103,7 @@ func AppendJournal(paths MemproPaths, turnID string, kind JournalKind, content [
 	return nil
 }
 
-// JournalOwner reads the in-flight-turn signal (#94 R3-addendum): a
+// JournalOwner reads the in-flight-turn signal: a
 // NON-EMPTY turn-journal.jsonl IS the op=turn marker. The first record
 // of a turn's journal carries the turn id, and the first append's fsync
 // is what makes the signal durable — marker-set durability rides the

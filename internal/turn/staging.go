@@ -14,8 +14,7 @@ import (
 // promoted into the persistent symbol index. The staging buffer holds
 // the candidates during their window.
 type stagedSymbol struct {
-	// Normalized is the canonical normalized form (per §2.7.2). The
-	// map key.
+	// Normalized is the canonical normalized form. The map key.
 	Normalized string
 
 	// Raw is the original surface form. Preserved so a future

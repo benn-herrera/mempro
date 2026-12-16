@@ -1,8 +1,8 @@
 // Package verify implements `mempro verify` — a read-only structural
-// validation pass over the canonical state in $MEMPRO_HOME (spec
-// §2.1, §2.2, §2.5.1). It checks SpineRecord and ProjectMeta hard
-// limits, cross-references between them, and delegates derived-file
-// drift detection to internal/index.Check.
+// validation pass over the canonical state in $MEMPRO_HOME. It checks
+// SpineRecord and ProjectMeta hard limits, cross-references between
+// them, and delegates derived-file drift detection to
+// internal/index.Check.
 //
 // Verify is non-mutating: it never writes a file, never invokes git,
 // and never touches the LLM. Findings are returned as a
@@ -35,9 +35,8 @@ type VerifyOptions struct {
 	Logger func(format string, args ...any)
 }
 
-// defaultEntryMaxChars is the spec §2.6.1 default for
-// spine.entry-max-chars. Used when directives/defaults.md is missing
-// or unparseable.
+// defaultEntryMaxChars is the default for spine.entry-max-chars. Used
+// when directives/defaults.md is missing or unparseable.
 const defaultEntryMaxChars = 200
 
 // Verify walks the canonical state at paths and returns a
@@ -99,7 +98,7 @@ func Verify(paths store.MemproPaths, opts VerifyOptions) (memops.VerifyReport, e
 	return report, nil
 }
 
-// checkSpine validates each SpineRecord against the spec §2.2 hard
+// checkSpine validates each SpineRecord against the spine record's hard
 // limits and accumulates Findings on report.
 func checkSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMax int, knownProjects map[string]bool) {
 	seenIDs := make(map[string]int, len(spine)) // id → first line where seen
@@ -122,8 +121,8 @@ func checkSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 			}
 		}
 
-		// project: regex + cross-ref. "prj_default" is reserved (spec
-		// §2.5.1) and exempt from the strict /^prj_\d+$/ pattern.
+		// project: regex + cross-ref. "prj_default" is reserved and
+		// exempt from the strict /^prj_\d+$/ pattern.
 		switch {
 		case rec.Project == "":
 			report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "project", Message: "project is empty"})
@@ -164,7 +163,7 @@ func checkSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 		// TODO(phase-2-anchors): category-aware normalization validation
 		// (identifier preserves case; entity is lowercase + hyphenated;
 		// tag has leading '#' stripped) — requires per-project pattern
-		// info + symbol-source tracking we don't yet have. Spec §2.7.2.
+		// info + symbol-source tracking we don't yet have.
 
 		// summary length.
 		if len(rec.Summary) > entryMax {
@@ -396,7 +395,7 @@ func parseRFC3339(v, loc, field string, report *memops.VerifyReport) (time.Time,
 	return t, true
 }
 
-// validThreadState reports whether s is one of the spec §2.2.1 enum values.
+// validThreadState reports whether s is one of the thread-state enum values.
 func validThreadState(s memops.ThreadState) bool {
 	switch s {
 	case memops.ThreadActive, memops.ThreadPaused, memops.ThreadBlocked,
@@ -435,7 +434,7 @@ func loadKnownProjects(projectsDir string) map[string]bool {
 
 // isProjectDirName reports whether name is a recognized project
 // directory under projects/. Accepts both /^prj_\d+$/ and the reserved
-// "prj_default" handle (spec §2.5.1).
+// "prj_default" handle.
 func isProjectDirName(name string) bool {
 	return name == memops.DefaultProjectID || memops.ProjectIDPattern.MatchString(name)
 }
@@ -520,9 +519,8 @@ func checkProjectMeta(report *memops.VerifyReport, dirName string, meta memops.P
 	}
 
 	// current_root_path: must be present. We do not check disk existence:
-	// a moved directory is a new project (spec §4.5.2), not a broken one.
-	// prj_default carries an empty path by reservation (spec §2.5.1);
-	// allow that special case.
+	// a moved directory is a new project, not a broken one. prj_default
+	// carries an empty path by reservation; allow that special case.
 	if meta.CurrentRootPath == "" && meta.ID != memops.DefaultProjectID {
 		report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "current_root_path",
 			Message: "current_root_path is empty"})
@@ -544,11 +542,10 @@ func checkProjectMeta(report *memops.VerifyReport, dirName string, meta memops.P
 }
 
 // readEntryMaxChars reads spine.entry-max-chars from
-// directives/defaults.md. Falls back to the spec §2.6.1 default
-// (defaultEntryMaxChars) on any failure: missing file, unreadable,
-// missing key, malformed integer. A non-nil Finding is returned on the
-// recoverable parse-fail/missing path so the caller can record a
-// warning. A truly missing file returns (default, nil) — no warning,
+// directives/defaults.md. Falls back to defaultEntryMaxChars on any
+// failure: missing file, unreadable, missing key, malformed integer. A
+// non-nil Finding is returned on the recoverable parse-fail/missing path
+// so the caller can record a warning. A truly missing file returns (default, nil) — no warning,
 // since first-run scaffolding writes it and its absence is unusual but
 // not actionable from verify.
 //

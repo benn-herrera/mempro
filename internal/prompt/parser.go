@@ -4,7 +4,7 @@
 // The two responsibilities are intentionally co-located: the prompt
 // instructs the model on the tag format, and the parser is the
 // deterministic counterpart that reads it back. Drift between the two would
-// break the engagement-update path (spec §3.2), so they live next to each
+// break the engagement-update path, so they live next to each
 // other and are exercised by the same test suite.
 package prompt
 
@@ -20,10 +20,10 @@ import (
 
 // ErrNoTopicTag is returned by Parse when no valid topic tag is present in
 // the model response. The caller (turn loop) is expected to warn-log and
-// continue without an engagement update — see spec §5.1.2.
+// continue without an engagement update.
 var ErrNoTopicTag = errors.New("prompt: no valid topic tag found")
 
-// topicTagRE is the spec §5.1.2 regex, multi-line so each line is anchored
+// topicTagRE is the topic-tag regex, multi-line so each line is anchored
 // independently. Group 1 is the thread list (before `[`); group 2 is the
 // anchor list (between `[` and `]`).
 var topicTagRE = regexp.MustCompile(`(?m)^\s*\*topic:\s*([^\[]+?)\s*\[([^\]]*)\]\s*\*\s*$`)
@@ -32,14 +32,13 @@ var topicTagRE = regexp.MustCompile(`(?m)^\s*\*topic:\s*([^\[]+?)\s*\[([^\]]*)\]
 //
 //	*new-topic* [<anchor-list>]
 //
-// as equivalent to `*topic: *new-topic* [<anchor-list>]*` (spec §5.1.2
-// alias). This is a DETERMINISTIC-TIER ABSORPTION of a demonstrably-
-// confusable wire syntax, not a general loosening: the 2026-07-15 live
-// elicitation probe (round 3, `excerptgenre_probe_test.go`) caught the model intermittently
-// "unwrapping" the nested-asterisk new-topic form into exactly this shape
-// on work-switch turns. The alias is strict — line-anchored, identical
-// anchor-list grammar (empty-in-brackets valid, per the §5.1.2 contract) —
-// and a bare `*new-topic*` with NO `[...]` bracket pair stays invalid
+// as equivalent to `*topic: *new-topic* [<anchor-list>]*`. This is a
+// DETERMINISTIC-TIER ABSORPTION of a demonstrably-confusable wire syntax,
+// not a general loosening: live elicitation probes caught the model
+// intermittently "unwrapping" the nested-asterisk new-topic form into
+// exactly this shape on work-switch turns. The alias is strict —
+// line-anchored, identical anchor-list grammar (empty-in-brackets valid)
+// — and a bare `*new-topic*` with NO `[...]` bracket pair stays invalid
 // (classified NearMissBareNewTopic for forensics). Built from
 // NewTopicLiteral so the sentinel stays single-sourced. Group 1 is the
 // anchor list.
@@ -48,11 +47,11 @@ var newTopicAliasRE = regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(NewTopicL
 // PreambleScanLineCap bounds how many leading lines of a streaming model
 // response are scanned for a topic tag before giving up. Real models emit
 // a `<think>…</think>` reasoning block, conversational filler, or a code
-// fence before the §5.1.2 tag, so first-line-only detection (the mock's
+// fence before the topic tag, so first-line-only detection (the mock's
 // shape) misses the tag entirely. Scanning is bounded — not the whole
 // response — so streaming latency stays bounded: until the scan resolves,
 // the stream filter must hold its buffer rather than forward bytes, and
-// the §5.5 mid-turn fetch decision must wait. PreambleScanLineCap lines or
+// the mid-turn fetch decision must wait. PreambleScanLineCap lines or
 // PreambleScanByteCap bytes (whichever comes first) is the worst-case
 // hold before bytes flow to the terminal. A reasoning block plus a short
 // preamble fits comfortably inside this bound; a response that buries its
@@ -65,7 +64,7 @@ const PreambleScanLineCap = 64
 // holds a reasoning block; past it the preamble is treated as tag-less.
 const PreambleScanByteCap = 8 << 10
 
-// PreambleScan looks for the first §5.1.2 topic-tag line within the
+// PreambleScan looks for the first topic-tag line within the
 // bounded leading region of buf (the accumulated start of a streaming
 // response). It is the streaming counterpart to Parse: Parse classifies a
 // complete response; PreambleScan answers, incrementally, whether enough
@@ -112,9 +111,9 @@ func PreambleScan(buf []byte) (start, end int, found, done bool) {
 }
 
 // firstTagMatch returns the earliest full-match span of either tag shape —
-// the §5.1.2 canonical form or the bare new-topic alias — or nil when
-// neither matches. Shared by PreambleScan so the streaming-side tag
-// authority (the §5.5 fetch decision, the D6 missing-tag trigger, and the
+// the canonical form or the bare new-topic alias — or nil when neither
+// matches. Shared by PreambleScan so the streaming-side tag authority
+// (the mid-turn fetch decision, the missing-tag re-prompt trigger, and the
 // stream-filter suppression all sit on PreambleScan) accepts exactly what
 // Parse accepts; a shape only one side recognized would either leak the
 // alias line to the terminal or fire a wasted missing-tag re-prompt on a
@@ -157,7 +156,7 @@ func preambleScanLimit(buf []byte) int {
 }
 
 // NewTopicLiteral is the literal token a model emits to indicate a new
-// thread should be created (spec §5.1.1). It is matched as a whole token
+// thread should be created. It is matched as a whole token
 // after thread-list comma-splitting. Exported as the single source of
 // truth for the wire-protocol sentinel: callers across the runtime
 // (turn dispatch, mock LLM, scenario sim, prompt template) reference
@@ -169,12 +168,11 @@ const NewTopicLiteral = "*new-topic*"
 // newTopicUnclosed is the probe- and live-run-observed degradation of
 // NewTopicLiteral inside the canonical `*topic: ... *` wrapper: the inner
 // literal's CLOSING asterisk dropped (`*topic: *new-topic [anchors]*`).
-// The 2026-07-16 1d live-inference run showed 364/380 captured tag misses
-// were exactly this shape (classified bad-thread-list) — the THIRD
-// nested-asterisk confusion variant, after the markdown mangle and the
-// unwrapped bare alias (d0e4a52). parseThreadList accepts it as the
-// new-topic sentinel — deterministic-tier absorption per SPEC §5.1.2 —
-// STRICTLY scoped: thread-list position only, leading asterisk required
+// Live-inference runs showed most captured tag misses were exactly this
+// shape (classified bad-thread-list) — the THIRD nested-asterisk
+// confusion variant, after the markdown mangle and the unwrapped bare
+// alias. parseThreadList accepts it as the new-topic sentinel — a
+// deterministic-tier absorption — STRICTLY scoped: thread-list position only, leading asterisk required
 // (`new-topic` and `**new-topic` stay invalid), normalized to
 // NewTopicLiteral on output so downstream consumers see one sentinel.
 // Derived from NewTopicLiteral so the two cannot drift.
@@ -208,7 +206,7 @@ type tagCandidate struct {
 	alias      bool
 }
 
-// tagCandidates collects every tag-shaped line — canonical §5.1.2 form and
+// tagCandidates collects every tag-shaped line — canonical form and
 // the bare new-topic alias — in document order. The two regexes cannot
 // match the same line (disjoint required prefixes), so no dedup is needed.
 func tagCandidates(response string) []tagCandidate {
@@ -236,7 +234,7 @@ func tagCandidates(response string) []tagCandidate {
 
 // Parse extracts the topic tag from a model response.
 //
-// Behavior (spec §5.1.2):
+// Behavior:
 //
 //   - The first fully valid tag in document order wins. "Tag" covers both
 //     the canonical `*topic: ... [...]*` form and the bare new-topic alias
@@ -245,12 +243,12 @@ func tagCandidates(response string) []tagCandidate {
 //   - A "valid" tag has a non-empty thread list (each entry either matching
 //     memops.ThreadIDPattern or equal to "*new-topic*"). The anchor list
 //     is advisory and MAY be empty: the tag's job is thread binding;
-//     anchors are the model's per-turn symbol contribution (spec §5.1 /
-//     §2.7.x). A tag whose anchor list normalizes to empty (0 anchors —
-//     a vague-start emission) is still a valid tag, not ErrNoTopicTag.
+//     anchors are the model's per-turn symbol contribution. A tag whose
+//     anchor list normalizes to empty (0 anchors — a vague-start
+//     emission) is still a valid tag, not ErrNoTopicTag.
 //   - Subsequent valid tags become a warning naming the count of extras;
 //     they are not stripped from the body.
-//   - The anchor count is never gated. The §2.2 anchor projection owns
+//   - The anchor count is never gated. The spine anchor projection owns
 //     the AnchorProjectionMax ceiling deterministically; the parser does
 //     not warn or fail on cardinality.
 //   - The chosen tag's exact line (and its trailing newline, if present)
@@ -280,9 +278,8 @@ func Parse(response string) (ParseResult, error) {
 			}
 		}
 
-		// An anchor list that
-		// normalizes to empty is NOT a tag-validity failure. 0 anchors is
-		// legal (a vague-start emission, spec §5.1 / §2.7.x) — the tag's
+		// An anchor list that normalizes to empty is NOT a tag-validity
+		// failure. 0 anchors is legal (a vague-start emission) — the tag's
 		// job is thread binding, which the valid thread list above already
 		// satisfies. Anchors are advisory, so an empty list yields a valid
 		// tag rather than falling through to ErrNoTopicTag.
@@ -313,10 +310,10 @@ func Parse(response string) (ParseResult, error) {
 }
 
 // Near-miss reasons — the forensic classification of a line that LOOKS
-// like an attempted §5.1.2 topic tag but fails strict validation. These
-// are terse, stable tokens for the topic.tag-invalid event detail; they
-// decompose the tag-omission population
-// into {never-attempted, malformed, misplaced}.
+// like an attempted topic tag but fails strict validation. These are
+// terse, stable tokens for the topic.tag-invalid event detail; they
+// decompose the tag-omission population into {never-attempted,
+// malformed, misplaced}.
 const (
 	// NearMissMarkdownMangled: the candidate carries markdown decoration
 	// (bold `**`, or an inline code/backtick wrap) — the dominant real
@@ -327,19 +324,16 @@ const (
 	// pair) — the tag's skeleton is wrong.
 	NearMissBadDelimiters = "bad-delimiters"
 	// NearMissBadThreadList: frame and brackets are present, but the
-	// thread-list group fails §5.1.2 (empty, trailing comma, or a token
-	// that is neither `thr_<n>` nor "*new-topic*"). NOTE: the unclosed
-	// inner literal `*topic: *new-topic [anchors]*` — 364/380 of the
-	// 2026-07-16 1d live run's misses, formerly the dominant occupant of
-	// this bin — is now a VALID tag (see newTopicUnclosed) and never
-	// reaches the classifier.
+	// thread-list group fails validation (empty, trailing comma, or a
+	// token that is neither `thr_<n>` nor "*new-topic*"). NOTE: the
+	// unclosed inner literal `*topic: *new-topic [anchors]*` is a VALID
+	// tag (see newTopicUnclosed) and never reaches the classifier.
 	NearMissBadThreadList = "bad-thread-list"
 	// NearMissBareNewTopic: a line-anchored bare `*new-topic*` token that
 	// fails strict validation — i.e. without the `[anchor-list]` bracket
-	// pair the §5.1.2 alias requires. The residual invalid variant of the
-	// probe-observed unwrapped shape (2026-07-15 round 3, signature (b));
-	// the WITH-anchors variant is now a valid tag via the alias and never
-	// reaches this classifier.
+	// pair the alias requires. The residual invalid variant of the
+	// probe-observed unwrapped shape; the WITH-anchors variant is a valid
+	// tag via the alias and never reaches this classifier.
 	NearMissBareNewTopic = "bare-new-topic"
 )
 
@@ -358,7 +352,7 @@ type NearMiss struct {
 }
 
 // nearMissTagRE is a DELIBERATELY LOOSE forensic heuristic — NOT the
-// §5.1.2 contract. It flags a line whose first non-decoration content is
+// topic-tag contract. It flags a line whose first non-decoration content is
 // `topic:` (case-insensitive), tolerating leading markdown emphasis
 // (`*`, backtick, `#`, `>`, `_`, `~`, `-`) and whitespace. It exists only
 // to distinguish "the model attempted a tag and mangled it" from "the
@@ -375,7 +369,7 @@ var nearMissTagRE = regexp.MustCompile("(?im)^[ \t>*`#_~-]*topic:")
 var nearMissNewTopicRE = regexp.MustCompile(`(?im)^[ \t]*` + regexp.QuoteMeta(NewTopicLiteral))
 
 // ClassifyNearMiss reports whether response contains a near-miss topic-tag
-// candidate — a line that looks like an attempted §5.1.2 tag (either the
+// candidate — a line that looks like an attempted topic tag (either the
 // canonical form or the bare new-topic alias) but fails strict validation —
 // and, if so, classifies the first such line in document order.
 //
@@ -461,15 +455,15 @@ func truncateRunes(s string, n int) string {
 
 // parseThreadList splits and validates the thread-list group. Returns the
 // validated entries and whether every entry passed validation; a single
-// failed entry rejects the whole tag (per spec §5.1.2 the thread list must
-// match `thr_\d+|\*new-topic\*`).
+// failed entry rejects the whole tag (every thread-list entry must match
+// `thr_\d+|\*new-topic\*`).
 func parseThreadList(raw string) ([]string, bool) {
 	parts := strings.Split(raw, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		t := strings.TrimSpace(p)
 		if t == "" {
-			// An empty entry (e.g. trailing comma) fails the §5.1.2 alternation.
+			// An empty entry (e.g. trailing comma) fails the thread-list alternation.
 			return nil, false
 		}
 		if t == newTopicUnclosed {
@@ -516,7 +510,7 @@ func parseAnchorList(raw string) []string {
 // trailing newline if one is present. Other whitespace inside the response
 // is preserved verbatim — the parser does not normalize the body.
 //
-// Note: the spec §5.1.2 regex ends with `\s*$` in multi-line mode, so the
+// Note: topicTagRE ends with `\s*$` in multi-line mode, so the
 // engine may already consume the line-terminator newline as part of the
 // match. Advancing past one further newline is conditional: only when the
 // match did not already include it.

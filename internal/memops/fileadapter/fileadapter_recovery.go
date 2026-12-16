@@ -102,15 +102,15 @@ func (a *FileAdapter) checkNoInFlightScope() error {
 // call, and a stale parse surviving into ProposeRecall would violate
 // the cache-coherence invariant (fmcache.go).
 //
-// F4 completion loop (#94 R3b §2.6): core recovery DETECTS an in-flight
+// Completion loop: core recovery DETECTS an in-flight
 // op=barrier / op=archival scope and returns it typed
 // (RecoveryReport.Pending, marker left in place); THIS adapter — which
 // owns the archival batch, both repo handles and the day-commit —
 // COMPLETES it, then re-invokes recovery.Reconcile exactly once for the
 // terminal clean classification, merging the two reports. The loop is
 // bounded: completion clears the marker LAST, so on success the second
-// pass sees no marker; on a completion error (including the §2.7
-// persistent-failure refuse) the marker STAYS, the error propagates as
+// pass sees no marker; on a completion error (including the
+// quarantine-and-proceed persistent-failure refuse) the marker STAYS, the error propagates as
 // refuse-to-open, and the NEXT process re-enters detection.
 func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, error) {
 	if err := ctx.Err(); err != nil {
@@ -160,7 +160,7 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 // turn's crash-recovery scope: a non-empty journal IS the in-flight-turn
 // signal (first record carries the turn id), and the append's fsync
 // makes the signal durable — the scope opens before every canonical
-// write because the §3.0 pipeline journals the prompt before touching
+// write because the per-delta pipeline journals the prompt before touching
 // canonical state. No separate marker write, no extra sync.
 func (a *FileAdapter) JournalTurn(ctx context.Context, turnID string, kind memops.TurnContentKind, content []byte) error {
 	if err := ctx.Err(); err != nil {

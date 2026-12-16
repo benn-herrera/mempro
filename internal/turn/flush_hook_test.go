@@ -19,7 +19,7 @@ type flushCall struct {
 // recordingRecaller is a Recaller that also satisfies the flushEnqueuer
 // optional interface (like the embedding measure.Service), recording every
 // EnqueueFlush. The Recall stack itself is a no-op — these tests exercise
-// only the §6.2 debt/dormancy enqueue wiring in turn, not recall scoring.
+// only the debt/dormancy enqueue wiring in turn, not recall scoring.
 type recordingRecaller struct {
 	calls []flushCall
 }
@@ -159,13 +159,13 @@ func TestTouchActiveLRU_DemotionFlushes(t *testing.T) {
 }
 
 // TestFlushHooks_SymbolicOnlyCountsButNoDispatch: with a Recaller that does
-// NOT satisfy flushEnqueuer (the symbolic-only path), the §6.5 flush COST is
+// NOT satisfy flushEnqueuer (the symbolic-only path), the flush COST is
 // still observed — the debt accrues and the flushCalls/flushChunks counters
 // bump on a debt-cap fire — but no index DISPATCH happens (EnqueueFlush is not
-// satisfied). This is the #126 contract: the flush cost gauge reports what the
-// policy actually did, which is the same cost an embedding run would pay for
-// this workload; only the embed work below the turn layer is gated on the
-// embedder (I7, now narrowed from "no debt tracking" to "no dispatch").
+// satisfied). The contract: the flush cost gauge reports what the policy
+// actually did, which is the same cost an embedding run would pay for this
+// workload; only the embed dispatch below the turn layer is gated on the
+// embedder, not the debt tracking.
 func TestFlushHooks_SymbolicOnlyCountsButNoDispatch(t *testing.T) {
 	paths, meta := newTestHome(t)
 	ops := fileadapter.NewFileAdapter(paths)

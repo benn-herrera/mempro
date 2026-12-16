@@ -363,10 +363,10 @@ func TestRouting_MixedTurnIsolatesByClass(t *testing.T) {
 	}
 }
 
-// B.3 promotion tests: a decision-class delta that cites a previously
-// staged symbol promotes it out of staging and into coalesce. The
-// staged Source merges with the citing delta's via §2.7.3 dominance
-// (handled by coalesce.addSymbol; no B.3-specific code).
+// Cross-reference promotion tests: a decision-class delta that cites a
+// previously staged symbol promotes it out of staging and into coalesce.
+// The staged Source merges with the citing delta's via source dominance
+// (handled by coalesce.addSymbol; no promotion-specific code).
 
 // TestPromotion_SameTurn_DecisionCitesStaged — a task delta stages
 // internal/store/foo.go in the same turn that a user.prompt cites it.

@@ -20,8 +20,7 @@ func turnAnchorList(responseBody string, fallback []string) []string {
 }
 
 // renderTurnExcerpt renders a single per-turn excerpt block — the unit
-// the new thread format stores as one turns/<n>.md file (spec §2.3 body
-// content guidelines):
+// the new thread format stores as one turns/<n>.md file:
 //
 //	## Turn <N> · <RFC3339> · [a, b, c]
 //
@@ -75,11 +74,11 @@ func fileEventLines(edits []fileEdit) []string {
 	return lines
 }
 
-// descriptionFromNewThread derives a thread's Description (spec §2.3):
+// descriptionFromNewThread derives a thread's Description:
 // the triggering utterance — the user prompt that spawned the thread.
 // v0.1 sets it deterministically (no LLM paraphrase): collapse the
 // userInput's whitespace and truncate to the same length bound as the
-// summary so the field stays within the §2.2 spine budget. Distinct
+// summary so the field stays within the spine record's budget. Distinct
 // from summarizeForNewThread, which derives from the response body.
 func descriptionFromNewThread(userInput string) string {
 	const maxLen = 120

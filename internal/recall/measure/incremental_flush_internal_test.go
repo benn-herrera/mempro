@@ -115,10 +115,10 @@ func TestProcessJob_FirstFlushEmbedsAll(t *testing.T) {
 	}
 }
 
-// TestProcessJob_SecondFlushEmbedsOnlyDelta is the headline #102 check: after
-// a first flush indexes the whole thread, a second flush that appends K new
-// turns embeds ONLY the body + K new chunks — NOT the whole grown thread. The
-// embed-count delta is the O(Δ), not O(thread), proof.
+// TestProcessJob_SecondFlushEmbedsOnlyDelta is the incremental-flush check:
+// after a first flush indexes the whole thread, a second flush that appends K
+// new turns embeds ONLY the body + K new chunks — NOT the whole grown thread.
+// The embed-count delta is the O(Δ), not O(thread), proof.
 func TestProcessJob_SecondFlushEmbedsOnlyDelta(t *testing.T) {
 	emb := newCountingMock()
 	body1 := "## Turn 1\nquasar redshift\n\n## Turn 2\nglacier moraine\n\n## Turn 3\nenzyme catalysis\n"

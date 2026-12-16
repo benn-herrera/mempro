@@ -1,5 +1,5 @@
 // Package eventlog appends events to the daily-rotated plain-text event
-// log under <Home>/logs/YYYY-MM-DD.log (spec §2.8).
+// log under <Home>/logs/YYYY-MM-DD.log.
 //
 // Each line has the shape:
 //
@@ -29,7 +29,7 @@ var writeMu sync.Mutex
 // Log appends one event line to <Home>/logs/<YYYY-MM-DD>.log.
 //
 // Creates the day's file (and the logs directory) if missing. category
-// and action are joined with "." per spec §2.8 vocabulary; details is
+// and action are joined with "." into the event name; details is
 // free-form. category and action must be non-empty and contain no
 // whitespace; details may be empty (the line still gets a trailing
 // space-then-newline).
@@ -78,15 +78,15 @@ func dayFileName(at time.Time) string {
 
 // DayLogRel returns the repo-relative (slash) path of the event-log file
 // an append at instant `at` lands in — the seam the file adapter's
-// scoped per-turn staging (#94 R3-addendum) uses to record which log
+// scoped per-turn staging uses to record which log
 // file a turn's event lines touched. Same naming source as Log itself,
 // so the recorded path cannot drift from the written one.
 func DayLogRel(at time.Time) string {
 	return "logs/" + dayFileName(at)
 }
 
-// LogContextModified emits the per-§3.0 chain logging step. source is
-// one of the §3.0.1 event names ("user.prompt", "model.response",
+// LogContextModified emits the per-delta pipeline's logging step. source
+// is one of the delta source names ("user.prompt", "model.response",
 // "tool.result", "thread.fetched", ...); byteSize is the delta size in
 // bytes.
 func LogContextModified(paths store.MemproPaths, source string, byteSize int) error {

@@ -17,11 +17,10 @@
 // # Port abstraction policy
 //
 // The port is substrate-agnostic by design with one file-based
-// implementation today. ARCHITECTURE.md's "Port abstraction policy"
-// section is the source of truth — read it for the four design rules
-// governing what does and doesn't belong at this layer
-// (substrate-agnostic naming by default, no ceremony for hypothetical
-// substrates, mutable API surface, explicit case-by-case concessions).
+// implementation today. Four rules govern what does and doesn't belong
+// at this layer: substrate-agnostic naming by default, no ceremony for
+// hypothetical substrates, mutable API surface, explicit case-by-case
+// concessions.
 //
 // In short: method names and parameter types on MemoryOps describe
 // abstract operations (load a thread's metadata, list spine records,
@@ -41,7 +40,7 @@
 // In particular: every delta-emit operation carries a RetentionClass so
 // the interface is forward-compatible with the transient-data lifecycle
 // work. The current adapter ignores the field; future adapters and the
-// §3.0 chain integration will use it without a signature change.
+// per-delta pipeline will use it without a signature change.
 //
 // # What is on the port and what is not
 //
@@ -51,7 +50,7 @@
 //
 // Deliberately not on the port:
 //
-//   - The §3.0 hook chain itself (application-layer control flow that
+//   - The per-delta pipeline itself (application-layer control flow that
 //     composes primitives from the port).
 //   - Normalize / DominantSource (pure functions that do not depend on
 //     substrate state — they live in package memops alongside the domain
@@ -156,8 +155,8 @@ type MemoryOps interface {
 	// LoadThreadExcerpts returns every retained turn-excerpt of the thread
 	// as discrete per-turn units, in turn-number order. Unlike LoadThread,
 	// which assembles the excerpts into a single joined body, this
-	// preserves the per-turn boundary the fine-tier embedding index (§3.4 /
-	// intra-thread recall) chunks on — splitting the joined body would be
+	// preserves the per-turn boundary the fine-tier embedding index
+	// (intra-thread recall) chunks on — splitting the joined body would be
 	// lossy because an excerpt's own text can contain the blank-line
 	// separator the join uses. A thread with no excerpts yet returns
 	// (nil, nil).
@@ -166,9 +165,9 @@ type MemoryOps interface {
 	// LoadDebtWindowExcerpts returns ONLY the bounded "embedding-debt window"
 	// of a thread: at most maxN retained turn-excerpts that have scrolled out
 	// of the most-recent assembly window but sit immediately below it — the
-	// recent tail that is durable on disk yet may not yet be in the §3.4
-	// fine-tier embedding index. It is the recall-completeness floor (SPEC
-	// §3.4): the recall path lexically scans this bounded set so durable
+	// recent tail that is durable on disk yet may not yet be in the
+	// fine-tier embedding index. It is the recall-completeness floor: the
+	// recall path lexically scans this bounded set so durable
 	// content in the async-flush lag window stays findable, with no unbounded
 	// per-query scan. Unlike LoadThreadExcerpts (which loads the full retained
 	// set), this reads at most maxN excerpts, so the per-query cost does not
@@ -200,8 +199,8 @@ type MemoryOps interface {
 	NextThreadID(ctx context.Context) (string, error)
 
 	// RecordRecallFire increments the RecallFires counter for threadID —
-	// a recall match that the user accepted into the working set (spec
-	// §2.2). Updates the spine record and the thread's metadata block
+	// a recall match that the user accepted into the working set.
+	// Updates the spine record and the thread's metadata block
 	// together so the two stay in sync. Returns ErrThreadNotFound if no
 	// spine record exists for threadID.
 	RecordRecallFire(ctx context.Context, threadID string) error
@@ -245,7 +244,7 @@ type MemoryOps interface {
 
 	// ---------- Symbol index operations ----------
 
-	// ProposeRecall runs the §3.4 layer-1 symbolic Jaccard pre-filter
+	// ProposeRecall runs the layer-1 symbolic Jaccard recall pre-filter
 	// over the spine and per-thread metadata symbol sets. Folds in
 	// recall.Propose (which is itself a thin wrapper around
 	// recall.ProposeFromIndex once spine + thread metadata are loaded).
@@ -320,11 +319,10 @@ type MemoryOps interface {
 
 	// EmitDelta records one context-modification event on the
 	// substrate side: increments any per-source counters the adapter
-	// maintains and writes the §2.8 event-log line. The §3.0 chain
-	// itself stays in internal/turn (application-layer control
-	// flow); this method is the substrate side of that chain's
-	// step 5 ("logging") plus the future transient-data symbol
-	// staging hook.
+	// maintains and writes the event-log line. The per-delta pipeline
+	// itself stays in internal/turn (application-layer control flow);
+	// this method is the substrate side of that pipeline's logging step
+	// plus the future transient-data symbol staging hook.
 	//
 	// The Retention field on Delta is forward-compatibility for the
 	// transient-data lifecycle work. The current file adapter ignores
@@ -334,12 +332,12 @@ type MemoryOps interface {
 	EmitDelta(ctx context.Context, delta Delta) error
 
 	// Log writes a general-purpose event-log line. Folds in
-	// eventlog.Log. `category` and `action` are the §2.8 vocabulary;
+	// eventlog.Log. `category` and `action` form the event name;
 	// `details` is free-form (newlines and tabs are sanitized by the
 	// adapter).
 	Log(ctx context.Context, category, action, details string) error
 
-	// ---------- §3.9 tracked-file content ----------
+	// ---------- Tracked-file content ----------
 
 	// RecordFileEvents applies one turn's read/write events, in order, to
 	// threadID's tracked-file store. turn is the owner excerpt number and
@@ -396,7 +394,7 @@ type MemoryOps interface {
 	// swallowed, so there is nothing to return and it can never fail a turn.
 	MaybeGC(ctx context.Context)
 
-	// MaybeDayBarrier is the new-day poll (#94 R3b §2.1): it seals every
+	// MaybeDayBarrier is the new-day poll: it seals every
 	// COMPLETED day — strictly before the current clock day — that the
 	// substrate's permanent history has not yet sealed, running one day
 	// barrier per completed day (archival-if-pressure, day-grain
@@ -525,7 +523,7 @@ type MemoryOps interface {
 	Verify(ctx context.Context) (VerifyReport, error)
 
 	// ResolveActiveProject resolves the active project from the
-	// directory alone (spec §4.5.7): the project rooted there, else a
+	// directory alone: the project rooted there, else a
 	// new project rooted there and named for the directory's base name,
 	// else prj_default when no directory is given. It reads nothing
 	// inside the directory. On StepCreated the adapter logs

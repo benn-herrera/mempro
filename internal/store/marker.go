@@ -12,7 +12,7 @@ import (
 // authorizes recovery's reset --hard: a signal-less-dirty
 // tree is a legitimate hand-edit and is never reset.
 //
-// Two carriers (#94 R3-addendum):
+// Two carriers:
 //   - op=turn: a NON-EMPTY turn-journal.jsonl (first record carries the
 //     turn id — see JournalOwner). The journal append's existing fsync
 //     makes the signal durable for free; there is no per-turn marker
@@ -27,8 +27,8 @@ const (
 	OpArchival   OpKind = "archival"   // deep-cold archival between turns
 	OpSleep      OpKind = "sleep"      // sleep-cycle consolidation (RebuildTrees, gc)
 	OpRecovery   OpKind = "recovery"   // recovery itself is running (re-entrancy guard)
-	OpBarrier    OpKind = "barrier"    // the day barrier B0-B6 (#94 R3b); Day carries the target day
-	OpRebaseline OpKind = "rebaseline" // mid-day daily nuke+recreate (§6.2 knob); never touches primary
+	OpBarrier    OpKind = "barrier"    // the day barrier B0-B6; Day carries the target day
+	OpRebaseline OpKind = "rebaseline" // mid-day daily nuke+recreate (re-baseline knob); never touches primary
 )
 
 // validOpKinds is the closed set of marker op values. A marker with any

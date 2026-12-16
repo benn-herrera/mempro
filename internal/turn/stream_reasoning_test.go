@@ -53,7 +53,7 @@ func TestStreamThroughFilter_ReasoningNeverReachesBody(t *testing.T) {
 // The preamble pump is the other chunk loop, and on a thinking model it
 // is where most reasoning arrives (it runs before the first content byte
 // resolves the scan). Reasoning must not enter the accumulated head — the
-// §5.1.2 tag scan runs over head, so a reasoning leak would corrupt
+// topic-tag scan runs over head, so a reasoning leak would corrupt
 // topic-tag detection.
 func TestReadPreamble_ReasoningKeepsHeadClean(t *testing.T) {
 	sr := &chunkReader{chunks: []model.Chunk{

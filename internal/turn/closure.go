@@ -11,16 +11,16 @@ import (
 	"mempro/internal/memops"
 )
 
-// DecayTurns / decayTime are the spec §2.6.1 default thresholds for
-// engagement decay. A thread idle past EITHER threshold (OR semantics)
-// is decay-eligible. Directive-file plumbing arrives later;
-// until then they are plain constants.
+// DecayTurns / decayTime are the default thresholds for engagement
+// decay. A thread idle past EITHER threshold (OR semantics) is
+// decay-eligible. Directive-file plumbing arrives later; until then
+// they are plain constants.
 //
 // DecayTurns is EXPORTED as a public contract value (like EmbeddingDebtCap):
 // the acceptance sim's runtime-mirror Layer-B references it to replicate
-// the §3.5 turn-idle closure eviction in its cross-check (ARCHITECTURE.md's
-// harness↔system coupling rule — a contract value the harness depends on is
-// referenced, never hand-mirrored into a second const that can silently drift).
+// the turn-idle closure eviction in its cross-check — a contract value the
+// harness depends on is referenced, never hand-mirrored into a second const
+// that can silently drift.
 const (
 	// DecayTurns is the count of non-engagement turns before a thread
 	// closes.
@@ -160,7 +160,7 @@ func decayCandidates(ctx context.Context, state *State) ([]closureCandidate, err
 
 // draftClosure loads a thread and asks the curator for its closing
 // summary, logging the two distinct failure modes (substrate load vs.
-// curator) under their own §2.8 actions. ok=false means the caller must
+// curator) under their own log actions. ok=false means the caller must
 // skip this thread.
 func draftClosure(ctx context.Context, state *State, threadID string) (string, bool) {
 	thr, err := state.Ops.LoadThread(ctx, threadID)
@@ -180,7 +180,7 @@ func draftClosure(ctx context.Context, state *State, threadID string) (string, b
 	return summary, true
 }
 
-// surfaceClosureCandidates runs the §3.5 decay-triggered closure scan
+// surfaceClosureCandidates runs the decay-triggered closure scan
 // for this turn. It is a no-op without state.Curator: closing a thread
 // stores the curator's summary, so with no curator nothing decays out.
 //
@@ -192,8 +192,7 @@ func draftClosure(ctx context.Context, state *State, threadID string) (string, b
 // The scan runs after closeTurnAndUpdateEngagement has committed this
 // turn's engagement, so a thread engaged this turn cannot mis-decay
 // (see decayEligible). Every write rides the turn transaction already
-// open around turn close — the scan invents no commit of its own
-// (§4.5.8).
+// open around turn close — the scan invents no commit of its own.
 func surfaceClosureCandidates(ctx context.Context, state *State) error {
 	if state.Curator == nil {
 		return nil
@@ -234,7 +233,7 @@ func surfaceClosureCandidates(ctx context.Context, state *State) error {
 	return nil
 }
 
-// closeThreadResolved is the §3.5 closure write: it rewrites the spine +
+// closeThreadResolved is the closure write: it rewrites the spine +
 // file with state=resolved, the curator's summary, the projected anchors,
 // a fresh state_changed, and the body unchanged; evicts the thread from
 // both Layer B (ActiveThreads) and Layer C (DormantThreads); and logs
@@ -296,7 +295,7 @@ func closeThreadResolved(ctx context.Context, state *State, threadID string, sum
 	}); err != nil {
 		return fmt.Errorf("closure: write topic %s: %w", threadID, err)
 	}
-	// §3.11: a closure write is a structural change. Count it; the
+	// A closure write is a structural change. Count it; the
 	// turn-close cadence check commits once per turn regardless of how many
 	// threads a closure-storm resolved.
 	state.structuralRetires++

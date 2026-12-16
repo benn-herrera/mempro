@@ -24,7 +24,7 @@
 //	       precondition so the paired comparison stays valid.
 //	H4S    V0 request + k=4 replayed user/assistant pairs, assistant
 //	       bodies tag-STRIPPED (production Parse→Body+TrimRight strip)
-//	H4T    identical pairs, assistant bodies BEGIN with a valid §5.1.2 tag
+//	H4T    identical pairs, assistant bodies BEGIN with a valid topic tag
 //	H12S   k=12, stripped
 //	H12T   k=12, tagged
 //	H12ST  OPTIONAL remedy cell, auto-activated only once a completed
@@ -98,7 +98,7 @@ const historyBaselineVariant = "V0"
 type historyVariant struct {
 	name      string
 	k         int  // replayed user/assistant pairs
-	tagged    bool // assistant bodies begin with a valid §5.1.2 tag
+	tagged    bool // assistant bodies begin with a valid topic tag
 	terseTail bool // append the V2 terse tail reminder to the system prompt
 }
 

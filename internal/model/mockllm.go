@@ -26,7 +26,7 @@ type MockClient struct {
 	//
 	// Single-slot mode (NewScriptedMock, perConsult false): the mock
 	// holds one current Response. Every Consult re-serves `current`,
-	// including a §5.5 mid-turn re-prompt — a legitimate second consult
+	// including a mid-turn re-prompt — a legitimate second consult
 	// within one turn — which is correct: the re-prompt re-issues the
 	// same request, and once the missing thread is fetched the
 	// re-evaluated topic tag drains cleanly. The harness (or a
@@ -38,7 +38,7 @@ type MockClient struct {
 	// true): the mock walks `queue` one entry per Consult — queue[0],
 	// queue[1], … This is for runtime unit tests that drive a single
 	// turn and must observe two *distinct* consults, e.g. testing the
-	// §5.5 re-prompt cap. A Consult past the queue end returns
+	// mid-turn re-prompt cap. A Consult past the queue end returns
 	// ErrMockExhausted. This is NOT the scenario-harness path.
 	scripted   bool     // true once the mock is in scripted mode
 	current    Response // single-slot mode: the response every Consult serves
@@ -83,8 +83,7 @@ type MockCall struct {
 // NewGeneratedMock.
 type GeneratedMockOpts struct {
 	// ThreadPool is the rotation pool for the topic tag's thread list.
-	// Entries should be either "thr_<n>" or the literal "*new-topic*"
-	// (per spec §5.1).
+	// Entries should be either "thr_<n>" or the literal "*new-topic*".
 	ThreadPool []string
 
 	// AnchorPool is the rotation pool for the topic tag's anchor list.
@@ -99,10 +98,10 @@ type GeneratedMockOpts struct {
 	BodyWords int
 
 	// OmitTagEveryN — when > 0, every Nth synthesized response (response
-	// counter divisible by N) omits the §5.1 topic-tag line entirely,
-	// modeling the intermittent tag omission real models exhibit (D6
-	// missing-tag recovery, burn-down 2026-07b A1). The tag is still
-	// drawn from the RNG before being dropped, so the pseudo-random
+	// counter divisible by N) omits the topic-tag line entirely, modeling
+	// the intermittent tag omission real models exhibit (exercising the
+	// missing-tag fallback). The tag is still drawn from the RNG before
+	// being dropped, so the pseudo-random
 	// stream — and therefore every other response, and the omitted
 	// response's BODY — is byte-identical to the same seed/opts run with
 	// the knob off; only the tag line and its newline are absent from the
@@ -134,7 +133,7 @@ const (
 
 // NewScriptedMock returns a single-slot scripted MockClient. The mock
 // holds one current Response that every Consult re-serves — including a
-// §5.5 mid-turn re-prompt. The current response is changed per turn via
+// mid-turn re-prompt. The current response is changed per turn via
 // SetResponse.
 //
 // `responses` seeds the initial slot: if non-empty, responses[0] is
@@ -155,7 +154,7 @@ func NewScriptedMock(responses []Response) *MockClient {
 // NewScriptedMockPerConsult returns a scripted MockClient that advances
 // through the queue one entry per Consult: queue[0], queue[1], … This
 // is for runtime unit tests that drive a single turn and must observe
-// two distinct consults — e.g. exercising the §5.5 mid-turn re-prompt
+// two distinct consults — e.g. exercising the mid-turn re-prompt
 // cap, where the re-prompt must see a different response than the
 // aborted first stream. The scenario harness uses NewScriptedMock
 // (step-indexed) instead. A Consult past the end yields ErrMockExhausted.
@@ -259,7 +258,7 @@ func (m *MockClient) SetMockChunks(n int) {
 
 // SetResponse installs the current response a single-slot scripted mock
 // serves. The harness calls this before each turn; every Consult during
-// the turn — including a §5.5 mid-turn re-prompt — then returns resp.
+// the turn — including a mid-turn re-prompt — then returns resp.
 // Has no effect on a generated-mode or per-consult-queue mock.
 func (m *MockClient) SetResponse(resp Response) {
 	m.mu.Lock()
@@ -284,7 +283,7 @@ func (m *MockClient) Calls() []MockCall {
 // ahead of the original (which carries the topic tag on its first line).
 // It models the real-model shape the mock otherwise never produces: a
 // `<think>…</think>` reasoning block, conversational filler, or a code
-// fence emitted BEFORE the §5.1.2 topic tag, so the tag is no longer on
+// fence emitted BEFORE the topic tag, so the tag is no longer on
 // the literal first line. Use it to drive the bounded-preamble-scan paths
 // (mid-turn fetch, stream-filter suppression). preamble should end with a
 // newline so the tag still occupies its own line; callers that pass a
@@ -326,7 +325,7 @@ func (m *MockClient) synthesize() Response {
 	}
 }
 
-// makeTopicTag emits one §5.1-format tag.
+// makeTopicTag emits one topic tag.
 //
 // One thread is chosen from ThreadPool; AnchorsPerTag anchors are
 // selected without replacement from AnchorPool. Both pools may be

@@ -18,7 +18,7 @@ import (
 	"mempro/internal/store"
 )
 
-// Crash-stability turn-pipeline tests (#94, Wave R3): journal-before-
+// Crash-stability turn-pipeline tests: journal-before-
 // model-call ordering, pre-canonical abort semantics, CommitTurn-failure
 // marker semantics + the first end-to-end crash→Reconcile→continue
 // cycle, the per-turn commit trailer, and the archival re-sequencing.
@@ -26,8 +26,8 @@ import (
 // opsRecorder wraps the real adapter, appending one token per observed
 // call to a shared sequence log so tests can assert cross-boundary
 // ordering (journal vs model consult vs canonical write vs commit). It
-// can also inject failures at the two seams the R3 contract defines
-// distinct behavior for: a JournalTurn append and CommitTurn.
+// can also inject failures at the two seams the crash-stability contract
+// defines distinct behavior for: a JournalTurn append and CommitTurn.
 type opsRecorder struct {
 	memops.MemoryOps
 	calls *[]string
@@ -321,10 +321,10 @@ func TestPipeline_TrailerAndInfo(t *testing.T) {
 }
 
 // TestPipeline_BarrierRunsBeforeTurnScope asserts the sequencing
-// (barrier-only archival; primary is barrier-exclusive): the day barrier — and the §3.8 drain
-// it homes — fires strictly BEFORE the turn's recovery scope opens (the
-// prompt journal append), and releases its op=barrier scope by the time
-// Run returns.
+// (barrier-only archival; primary is barrier-exclusive): the day barrier —
+// and the archival drain it homes — fires strictly BEFORE the turn's
+// recovery scope opens (the prompt journal append), and releases its
+// op=barrier scope by the time Run returns.
 func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	paths, meta := newTestHome(t)

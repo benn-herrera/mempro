@@ -11,10 +11,10 @@ import (
 	"mempro/internal/turn"
 )
 
-// Candidate-A long-running-thread + intra-thread probe tuning (§9.1/§8.2,
-// #109). The main thread is the never-retired, deep-trajectory thread whose
-// excerpt count grows into the thousands across the rung, driving FIFO
-// scroll-out and debt-cap flushes — the intra-thread target. Its
+// Long-running main thread + intra-thread probe tuning. The main thread is
+// the never-retired, deep-trajectory thread whose excerpt count grows into
+// the thousands across the rung, driving FIFO scroll-out and debt-cap
+// flushes — the intra-thread target. Its
 // engagements and probes are injected as EXTRA, rng-FREE steps (the
 // wanderProbe discipline), so the canonical action stream and the
 // determinism contract are untouched.
@@ -25,7 +25,7 @@ const (
 	// turn-excerpt (one shadow chunk). At ~430 turns/sim-day a cadence of 2
 	// yields ~215 main-thread excerpts/day → past ThreadTurnWindow (512) in
 	// ~2.5 sim-days and into the thousands across the 15d→120d ladder, the
-	// continuous-scroll-out + debt-flush regime #109 targets. Seed value,
+	// continuous-scroll-out + debt-flush regime under test. Seed value,
 	// tunable on the rung walk.
 	mainThreadEngageEvery = 2
 
@@ -48,14 +48,14 @@ const (
 
 	// convoTransientPct / toolTransientPct are the PRNG keep/toss model's
 	// transient RATES: the sim's deterministic stand-in for
-	// the production §3.10.8 `lifetime:` marker. Per retained-excerpt-to-be, a
+	// the production `lifetime:` marker. Per retained-excerpt-to-be, a
 	// fixed-seed PRNG (g.trimRng, derived from cfg.Seed) marks the excerpt
 	// transient with this probability; a transient excerpt is TRIMMED — it is
 	// NOT retained into the fine tier (no shadow chunk), modelling keep/toss
 	// shrinking the leaf set (the constant-factor slope win that composes with
 	// the hierarchy's O(log n) order win). convoTransientPct (60) is the
 	// conversation-turn rate; toolTransientPct (75) the tool-run rate (tool
-	// output churns faster, so a larger fraction is transient). These are the §9
+	// output churns faster, so a larger fraction is transient). These are
 	// calibration starting values, tunable on the rung walk. The whole-thread
 	// SYMBOL retained set (emittedSyms) is unaffected — keep/toss trims fine-tier
 	// LEAVES, not history_symbols; the symbols a turn contributed stay in the
@@ -83,10 +83,10 @@ type chunkRecord struct {
 	slotIdx    int      // the corpus slot whose tags this turn emitted
 	tags       []string // the per-turn emitted symbol set (this chunk's content)
 
-	// transient is the PRNG keep/toss verdict for this excerpt (#111 / design
-	// §7.3): true → keep/toss WOULD trim it from the fine tier. The chunk stays
-	// in the shadow list regardless, because PRODUCTION OVER-RETAINS (the
-	// §3.10.8 marker is unbuilt; negative constraint) — so the runtime's fine
+	// transient is the PRNG keep/toss verdict for this excerpt: true →
+	// keep/toss WOULD trim it from the fine tier. The chunk stays in the
+	// shadow list regardless, because PRODUCTION OVER-RETAINS (the
+	// `lifetime:` marker is unbuilt) — so the runtime's fine
 	// tier, the intra-thread coherence oracle, and the W1 descent-vs-flat gate
 	// all see the FULL retained set, byte-aligned with the runtime's turn
 	// numbering. The flag drives ONLY the reported leaf-set metric
@@ -106,25 +106,25 @@ type intraProbe struct {
 	predictHit bool   // oracle prediction: a recallable chunk clears threshold
 	// turnDepth is currentTurn − targetTurn: how many turns back the
 	// oracle-predicted recall target scrolled out — the TURN-DEPTH axis of the
-	// #109 H2 quality curve (recall_intra_*_recall_bydepth). It is the more
+	// H2 quality curve (recall_intra_*_recall_bydepth). It is the more
 	// causal multi-year-thread no-decay axis (vs. the topic-drift `hops` axis).
 	// Set (>=1) only when the oracle predicted a target chunk (predictHit); 0
 	// means "no predicted target turn available" → the depth tally is SKIPPED
 	// for that probe (report-only characterization, never fabricate a bucket).
 	turnDepth int
 
-	// inDebtWindow marks the FLUSH-LAG DEAD ZONE probe (B1 completeness floor,
-	// #123): the oracle-predicted target chunk (predictHit) scrolled out of the
+	// inDebtWindow marks the FLUSH-LAG DEAD ZONE probe (B1 completeness
+	// floor): the oracle-predicted target chunk (predictHit) scrolled out of the
 	// assembly window AND sits within the most-recent turn.EmbeddingDebtCap below
 	// the window floor — i.e. ThreadTurnWindow <= turnDepth < ThreadTurnWindow +
-	// turn.EmbeddingDebtCap. In this band the §3.4 EMBEDDING fine tier has no
+	// turn.EmbeddingDebtCap. In this band the EMBEDDING fine tier has no
 	// vector for the target yet (the debt-cap flush has not embedded it), so a
 	// runtime intra hit can ONLY come from the bounded lexical completeness floor
 	// (debtWindowTurns). This is the exact case the floor exists to cover and the
-	// one place where surfacing the thread PROVES the floor fired (design FM2).
+	// one place where surfacing the thread PROVES the floor fired.
 	// The completeness assertion (completenessFloorAsserts) requires an observed
-	// hit for every such probe, and FAILS if zero were observed (non-vacuity,
-	// design invariant 3). Set only when predictHit (an unpredicted probe has no
+	// hit for every such probe, and FAILS if zero were observed (non-vacuity).
+	// Set only when predictHit (an unpredicted probe has no
 	// target turn to classify); false otherwise.
 	inDebtWindow bool
 }
@@ -146,8 +146,8 @@ func depthOrZero(cur, target int) int {
 // (depth < ThreadTurnWindow + (1+pending)*turn.EmbeddingDebtCap). Both bounds
 // reference the runtime's exported constants directly (no mirror): ThreadTurnWindow
 // and turn.EmbeddingDebtCap are public contract for exactly this consumer.
-// In that band the §3.4 embedding fine tier has no vector yet, so a runtime intra
-// hit can come ONLY from the #123 bounded lexical completeness floor — the B1
+// In that band the embedding fine tier has no vector yet, so a runtime intra
+// hit can come ONLY from the bounded lexical completeness floor — the B1
 // assertion target. depth must be the predicted-target depth (>=1); 0 (no
 // predicted target) is never in the dead zone.
 //
@@ -216,7 +216,7 @@ func intraDepthBucketLabel(b int) string {
 
 // mainThreadChunkCount returns the Candidate-A main thread's DURABLE (kept)
 // shadow chunk count — the post-keep/toss fine-tier leaf count, the length
-// axis the I3 perf-decay gate watches (§7.3: the trim shrinks n_main by the
+// axis the I3 perf-decay gate watches (the trim shrinks n_main by the
 // constant transient factor). Transient-marked chunks are excluded (they are
 // the leaves keep/toss would trim). 0 when the main thread was never created.
 func (g *generator) mainThreadChunkCount() int {
@@ -283,8 +283,8 @@ func (g *generator) isMainThread(idx int) bool {
 }
 
 // ensureMainThread lazily creates the Candidate-A long-running main thread
-// (§9.1, #109) on its first injected engagement, bound to corpus slot 0 as
-// its birth topic, and returns its creation-order index. Subsequent calls
+// on its first injected engagement, bound to corpus slot 0 as its birth
+// topic, and returns its creation-order index. Subsequent calls
 // return the existing index. The main thread is never retired and accretes
 // an unbounded multi-topic trajectory — its birth-slot binding is just the
 // trajectory head. Pure (no rng): creation order is len(g.threads) at first
@@ -327,7 +327,7 @@ func (g *generator) advanceMainThreadTrajectory(idx int) {
 // main thread is engaged through g.engage (it is a genuine topical thread,
 // not a measurement carrier), so it stays resident and its excerpt count
 // grows monotonically into the thousands, driving FIFO scroll-out + debt
-// flushes — the #109 regime.
+// flushes.
 func (g *generator) buildMainThreadStep() bufStep {
 	idx := g.ensureMainThread()
 	isNew := g.firstEngagement(idx)
@@ -365,7 +365,7 @@ func (g *generator) buildMainThreadStep() bufStep {
 // The probe ENGAGES the main thread (unlike the wander probe, which uses a
 // carrier): intra-thread recall is recall of the engaged long thread's OWN
 // early content, so the main thread must be Request.Engaged for the runtime's
-// §4.1-step-3 fine pass to scan its scrolled-out chunks. The query is an
+// fine pass to scan its scrolled-out chunks. The query is an
 // EARLIER trajectory slot's tags; the runtime fires spine.intra-match-fire
 // for the main thread iff a scrolled-out, flushed chunk of that slot clears
 // the fine-tier threshold.
@@ -375,11 +375,11 @@ func (g *generator) buildMainThreadStep() bufStep {
 // (b) clears simRecallThreshold against the query under simJaccard, scored
 //
 //	PER CHUNK (the same set/union semantics the runtime applies per chunk
-//	vector — §8.2 coherence).
+//	vector).
 //
-// There is NO debt-window blind spot: per SPEC §3.4 the runtime now keeps
-// durable scrolled-out content findable continuously through the async-flush
-// lag (the bounded lexical completeness floor, #123), so the oracle asserts
+// There is NO debt-window blind spot: the runtime keeps durable
+// scrolled-out content findable continuously through the async-flush
+// lag (the bounded lexical completeness floor), so the oracle asserts
 // recall across the FULL scrolled-out range. A real miss of any scrolled-out
 // chunk is now a divergence (a bug), not a tolerated lag.
 //
@@ -418,8 +418,8 @@ func (g *generator) buildIntraProbeStep() (bufStep, bool) {
 	// per-chunk. Salt is unioned into each chunk's set defensively (the runtime
 	// folds the thread salt into history_symbols, so the per-chunk denominator
 	// carries it); Q carries no salt (the query is the earlier slot's topical
-	// tags only). Per SPEC §3.4 every scrolled-out chunk is recall-eligible —
-	// no debt-window dead zone (#123 completeness floor).
+	// tags only). Every scrolled-out chunk is recall-eligible — the lexical
+	// completeness floor leaves no debt-window dead zone.
 	predictHit, anyScrolledOut := false, false
 	targetTurn := 0 // turn number of the oracle-predicted recall target (0 = none)
 	for _, ch := range g.shadowChunks[idx] {
@@ -489,7 +489,7 @@ func (g *generator) buildIntraProbeStep() (bufStep, bool) {
 			// target → the depth tally skips this probe (never fabricate a bucket).
 			turnDepth: depthOrZero(cur, targetTurn),
 			// B1 dead-zone classification: the predicted target chunk is in the
-			// flush-lag band (scrolled out, not yet flushed → only the #123 lexical
+			// flush-lag band (scrolled out, not yet flushed → only the lexical
 			// floor can surface it). Only meaningful when the oracle predicted a
 			// target (predictHit); inDebtWindowDepth(0, _) is false for an unpredicted
 			// probe, so the && predictHit guard is belt-and-suspenders.

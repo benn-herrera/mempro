@@ -47,7 +47,7 @@ var (
 // When a toggle is on it runs the usable-endpoint guard against the testsupport
 // `reaper` endpoint (FAIL-not-skip on an unreachable endpoint; override the
 // URL with MEMPRO_REAPER_URL). For embedding it
-// builds a recaller factory installing the real §3.4 embedder (the harness
+// builds a recaller factory installing the real recall embedder (the harness
 // Prepares its index and keeps it current via the per-thread-creation
 // AddThread seam); mock inference is unchanged, so the recall oracle stays
 // valid and symbolic recall runs alongside (both layers fire) for the
@@ -107,7 +107,7 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 // real chat model diverges from the canned plan immediately, so the workload
 // is only coherent for a behavior-validation sniff, not a multi-day recall
 // run; one sim day is plenty to observe tag discipline, extraction, streaming,
-// and the §5.5 re-prompt. A longer request is refused (TestSimLive fails with
+// and the mid-turn re-prompt. A longer request is refused (TestSimLive fails with
 // guidance) rather than silently producing meaningless "recall" over an
 // incoherent workload.
 const liveInferenceMaxDuration = 24 * time.Hour
@@ -118,7 +118,7 @@ const liveInferenceMaxDuration = 24 * time.Hour
 // measures:
 //
 //   - tag-emission discipline: the runtime logs `topic.tag-missing` whenever
-//     the FINAL response of a turn carried no parseable §5.1 topic tag. The
+//     the FINAL response of a turn carried no parseable topic tag. The
 //     parseable rate = (turns - tag-missing) / turns is the headline. A high
 //     miss rate is a real model regression on the tag contract the whole
 //     substrate rests on — the signal the mock can never produce.
@@ -136,7 +136,7 @@ const liveInferenceMaxDuration = 24 * time.Hour
 //     with no turn.Run error (RunScenario t.Fatalf's otherwise) confirms the
 //     harness drained a real streaming endpoint cleanly.
 //   - mid-turn re-prompts: `topic.re-prompt` is split by cause= —
-//     missing-thread (§5.5 dormant-resumption fetches) and missing-tag (D6
+//     missing-thread (dormant-resumption fetches) and missing-tag (D6
 //     protocol reminders) — and each series is reported separately; both
 //     confirm the runtime handled the extra stream without desync.
 func reportInferenceBehavior(t *testing.T, h *scenarios.Harness, d time.Duration, corpus []CorpusSlot) {
@@ -165,7 +165,7 @@ func reportInferenceBehavior(t *testing.T, h *scenarios.Harness, d time.Duration
 		parsedRate = float64(tagParsed) / float64(turns)
 	}
 	// Split the shared topic.re-prompt act by cause=: the two series measure
-	// different failure modes (§5.5 dormant-resumption fetch vs D6 tag
+	// different failure modes (dormant-resumption fetch vs D6 tag
 	// omission) and folding them together misreports both.
 	fetchReprompts := logEventCount(t, h, "topic.re-prompt cause=missing-thread")
 	tagReprompts := logEventCount(t, h, "topic.re-prompt cause=missing-tag")

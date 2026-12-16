@@ -8,8 +8,8 @@ import (
 	"mempro/internal/model"
 )
 
-// §5.5 mid-turn reprompt cross-project hole.
-// fetchThreadForReprompt must apply the SAME §3.2 cross-project policy the
+// Mid-turn reprompt cross-project hole.
+// fetchThreadForReprompt must apply the SAME cross-project policy the
 // turn-close engagement resolver (resolveEngagedThread) applies: a mid-turn
 // fetch of a thread belonging to another project is declined, never promoted
 // into Layer B. The two seams share crossProjectDecline so the policy lives in

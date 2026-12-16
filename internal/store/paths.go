@@ -7,7 +7,6 @@ import (
 )
 
 // MemproPaths holds the canonical layout of $MEMPRO_HOME.
-// See v0.1-SPEC.md §2.1.
 //
 // The struct is value-based; every field is an absolute path. Paths are
 // computed but not created — `mempro init` is the scaffolder.
@@ -24,10 +23,10 @@ type MemproPaths struct {
 	ArchiveIndex  string // Home/archive/index.jsonl          (canonical: archive lookup, sorted by thr_id)
 	TmpDir        string // Home/tmp/                         (agent drafting scratch; not git-committed)
 	Readme        string // Home/README.md                    (layout doc for human inspection)
-	HomeVersion   string // Home/version.toml                 (canonical: on-disk format revision, `format = N`; §9.1)
+	HomeVersion   string // Home/version.toml                 (canonical: on-disk format revision, `format = N`)
 	Gitignore     string // Home/.gitignore                   (excludes tmp/ and operational state)
 	WorkingSet    string // Home/working-set.json             (operational; Layer B/C membership; rewritten per turn; gitignored)
-	RecallCache   string // Home/.recall-cache/               (operational; derived embedding-vector cache; gitignored; never canonical, §5/I5)
+	RecallCache   string // Home/.recall-cache/               (operational; derived embedding-vector cache; gitignored; never canonical)
 	// Crash-stability substrate. All operational,
 	// gitignored, and survive a recovery reset --hard.
 	OpMarker         string // Home/op-in-progress.json          (operational; op-typed in-flight marker; presence authorizes recovery reset)

@@ -7,8 +7,8 @@ import (
 )
 
 // ProjectAnchors re-derives a thread's headline anchor set as a
-// deterministic projection of its history_symbols by current salience
-// (spec §2.2 / §2.7.4). It ranks ALL retained symbols, takes the top-max as
+// deterministic projection of its history_symbols by current salience.
+// It ranks ALL retained symbols, takes the top-max as
 // the projected anchor set, latches lifecycle state on the mutated symbol
 // slice, and reports whether the projected SET changed.
 //
@@ -115,7 +115,8 @@ func ProjectAnchors(syms []memops.HistorySymbol, max, turn int) (anchors []strin
 }
 
 // isActive reports whether a lifecycle value is the active state. The zero
-// value "" is active (back-compatible — SOLUTION §8).
+// value "" is active, so records written before the field existed read
+// as active.
 func isActive(l memops.SymbolLifecycle) bool {
 	return l == memops.LifecycleActive || l == ""
 }
@@ -130,8 +131,8 @@ func isActive(l memops.SymbolLifecycle) bool {
 // EverCentral is deliberately NOT a ranking tier: it is the eviction-
 // retention discriminator, applied as a separate protection partition in
 // evictLowestWeight. If EverCentral ranked symbols up here, a once-central
-// premise could never be outranked, and supersession (the inversion case —
-// SOLUTION §2 C2) would be impossible. The intrinsic discrimination signal
+// premise could never be outranked, and supersession (a later premise
+// inverting an earlier one) would be impossible. The intrinsic discrimination signal
 // (B11) is the only durable class boost in the projection contest.
 func symbolRankLess(a, b *memops.HistorySymbol) bool {
 	ac, bc := rankClass(a), rankClass(b)

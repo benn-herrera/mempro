@@ -266,7 +266,7 @@ func recallBandState(t *testing.T) (store.MemproPaths, *State) {
 	return paths, state
 }
 
-// recallFires reads thrID's §2.2 recall_fires counter off the spine.
+// recallFires reads thrID's recall_fires counter off the spine.
 func recallFires(t *testing.T, paths store.MemproPaths, thrID string) int {
 	t.Helper()
 	recs, err := store.ReadSpine(paths.Spine)
@@ -284,9 +284,9 @@ func recallFires(t *testing.T, paths store.MemproPaths, thrID string) int {
 
 // TestRecall_AutoBandCandidateIsFetched — with no resolver installed, a
 // candidate at or above its tier's auto-fetch bar is fetched into Layer B
-// through the accept path: promoted, marked recallSurfaced (the §2.7.3
+// through the accept path: promoted, marked recallSurfaced (the
 // derived_from source), counted in recall_fires, logged recall.accept, and
-// fetched through the §3.0 chain (exactly one thread.fetched delta). The
+// fetched through the hook chain (exactly one thread.fetched delta). The
 // below-bar thr_2 gets none of it.
 func TestRecall_AutoBandCandidateIsFetched(t *testing.T) {
 	paths, state := recallBandState(t)

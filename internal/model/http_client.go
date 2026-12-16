@@ -254,7 +254,7 @@ type wireStreamOptions struct {
 	// carrying only `usage`. Without it a streamed response carries NO
 	// usage payload at all: every token count comes back zero, which is
 	// indistinguishable from a real zero and silently disables anything
-	// gated on it (see internal/turn's #127 token-ceiling guard).
+	// gated on it (see internal/turn's token-ceiling guard).
 	IncludeUsage bool `json:"include_usage"`
 }
 

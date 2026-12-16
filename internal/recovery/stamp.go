@@ -183,8 +183,8 @@ func archiveIndexRel(paths store.MemproPaths) (string, error) {
 // reached. A deletion commit orphaned by a reset is unreachable from
 // HEAD and correctly reports not-found (its entry stays refused).
 //
-// Exported (#94 R3b): the adapter's F1 roll-forward completion uses it
-// as the deletion-commit discriminator — NEVER worktree-clean-vs-HEAD,
+// Exported: the adapter's archival roll-forward completion uses it as
+// the deletion-commit discriminator — NEVER worktree-clean-vs-HEAD,
 // which an overnight hand-edit would fool into minting a duplicate.
 func LocateDeletionCommit(ctx context.Context, paths store.MemproPaths, parentHash, originalPath string) (string, bool, error) {
 	if err := ctx.Err(); err != nil {

@@ -6,30 +6,29 @@ import (
 	"mempro/internal/memops"
 )
 
-// EmbeddingDebtCap is memops.EmbeddingDebtCap, the §6.5 debt window.
+// EmbeddingDebtCap is memops.EmbeddingDebtCap, the embedding-debt window.
 const EmbeddingDebtCap = memops.EmbeddingDebtCap
 
 // flushEnqueuer is the narrow optional interface a Recaller may satisfy to
-// receive §3.4 index-flush signals (I7). The embedding
-// measure.Service implements EnqueueFlush; the symbolic-only default does
-// not — so with no embedder installed the debt/dormancy hooks below are
-// inert and behavior is byte-identical to today (the type assertion
-// simply fails). turn signals only "this thread's retained body changed,
-// flush it" with the dispatch turncount for the I2 watermark; it never
-// embeds, touches vectors, or knows coarse/fine.
+// receive recall index-flush signals. The embedding measure.Service
+// implements EnqueueFlush; the symbolic-only default does not — so with no
+// embedder installed the debt/dormancy hooks below dispatch nothing (the
+// type assertion simply fails). turn signals only "this thread's retained
+// body changed, flush it" with the dispatch turncount for the dispatch
+// watermark; it never embeds, touches vectors, or knows coarse/fine.
 type flushEnqueuer interface {
 	EnqueueFlush(threadID string, dispatchTurncount int)
 }
 
-// debtWindowBound is the bound for the §3.4 recall-completeness lexical pass
-// (#123): the embedding-debt CAP when an embedder-capable recaller is
+// debtWindowBound is the bound for the recall-completeness lexical pass:
+// the embedding-debt CAP when an embedder-capable recaller is
 // installed and a thread is engaged, else 0. It is the MAX scrolled-out tail
 // that may be awaiting an async fine-tier flush — the window the recall path
 // lexically scans so durable, not-yet-embedded content stays findable
 // continuously, closing the flush-lag dead zone.
 //
 // Gated on flushEnqueuer (the embedder-capable recaller) for the same reason
-// the debt hooks are (I7): with no embedder there is no fine tier, so no lag
+// the debt dispatch is: with no embedder there is no fine tier, so no lag
 // dead zone exists and the symbolic-only path keeps its byte-identical prior
 // behaviour (0 → the Service skips the debt pass entirely). The CAP, not the
 // live per-thread debt depth, because a debt-cap flush resets the live counter
@@ -49,24 +48,24 @@ func debtWindowBound(state *State, engagedOwner string) int {
 	return EmbeddingDebtCap
 }
 
-// recordExcerptScrollOut is the §6.2 debt-cap hook. The owner-excerpt
+// recordExcerptScrollOut is the debt-cap hook. The owner-excerpt
 // write path calls it once per turn-excerpt that scrolls out of a thread's
 // assembly window (a newer excerpt pushed it past the most-recent
 // ThreadTurnWindow boundary — it stays retained on disk but leaves the
 // assembled context). It accrues per-thread embedding debt; when debt
 // reaches EmbeddingDebtCap it fires a fine-tier flush of that thread
-// (passing state.TurnNumber as the I2 dispatch watermark) and resets the
+// (passing state.TurnNumber as the dispatch watermark) and resets the
 // counter.
 //
 // The debt accrual and the flush-cost COUNTERS (flushCalls/flushChunks) run
-// unconditionally — they are the §6.5 policy's observed cost for this
+// unconditionally — they are the flush policy's observed cost for this
 // workload, which is the same whether or not an embedder is installed. Only
 // the actual index DISPATCH (EnqueueFlush) is gated on flushEnqueuer: with no
 // embedder there is no fine tier to fill, so the dispatch is skipped while the
 // cost the policy WOULD pay is still measured (the harness reads it as the
 // recall_index_flush_* gauge). Recall behavior is unchanged on the
 // symbolic-only path — debtWindowBound stays embedder-gated, so the debt map's
-// population here never reaches the recall path (I7).
+// population here never reaches the recall path.
 func recordExcerptScrollOut(state *State, threadID string) {
 	if state.embeddingDebt == nil {
 		state.embeddingDebt = make(map[string]int)
@@ -82,15 +81,15 @@ func recordExcerptScrollOut(state *State, threadID string) {
 	}
 }
 
-// flushOnDormancy is the §6.2 dormancy hook. touchActiveLRU calls it when
+// flushOnDormancy is the dormancy hook. touchActiveLRU calls it when
 // a thread is demoted out of Layer B (decays out of the working set), so
 // the thread's remaining debt is flushed into the fine tier before it
 // becomes a pure recall target. It fires a flush (passing state.TurnNumber
-// as the I2 dispatch watermark) and clears the thread's debt counter so the
+// as the dispatch watermark) and clears the thread's debt counter so the
 // next active episode starts clean.
 //
 // As in recordExcerptScrollOut, the flush-cost counters accrue regardless of
-// embedder (the §6.5 policy fired); only the EnqueueFlush dispatch is gated.
+// embedder (the flush policy fired); only the EnqueueFlush dispatch is gated.
 // A dormancy flush ALWAYS fires (and counts one call), matching the dispatch
 // contract: a flush re-embeds the thread's coarse body — one embed call — even
 // when no excerpt debt remains, so the call cost is real with or without a
@@ -105,10 +104,10 @@ func flushOnDormancy(state *State, threadID string) {
 	delete(state.embeddingDebt, threadID)
 }
 
-// FlushCalls returns this session's observed §6.5 fine-tier flush count: how
+// FlushCalls returns this session's observed fine-tier flush count: how
 // many times the debt-cap or dormancy trigger fired a flush. FlushChunks
 // returns the total turn-excerpts those flushes carried into the fine tier.
-// Both are the §6.2 policy's OBSERVED cost — they accrue even on the
+// Both are the flush policy's OBSERVED cost — they accrue even on the
 // symbolic-only path (where the embed dispatch no-ops), so the harness can
 // report the real flush cost N pays instead of modeling it from the internal
 // debt cap. Session-scoped; a restart rebuilds a fresh State, so the harness
@@ -116,7 +115,7 @@ func flushOnDormancy(state *State, threadID string) {
 func (s *State) FlushCalls() int  { return s.flushCalls }
 func (s *State) FlushChunks() int { return s.flushChunks }
 
-// crossProjectDecline is the single owner of the §3.2 cross-project policy
+// crossProjectDecline is the single owner of the cross-project policy
 // and its decline-log convention. It reports whether a thread belonging to
 // `project` must be declined because it is not the active project, logging the
 // decline (LogCategoryThread + the "thr=/project=/active=" detail convention)
@@ -125,7 +124,7 @@ func (s *State) FlushChunks() int { return s.flushChunks }
 //
 // Shared by the two seams that resolve a tagged thr_<n> against the active
 // project: the turn-close engagement resolver (resolveEngagedThread) and the
-// §5.5 mid-turn fetch (fetchThreadForReprompt). `act` names the calling seam's
+// mid-turn fetch (fetchThreadForReprompt). `act` names the calling seam's
 // log act ("engaged-cross-project" / "fetch-cross-project") so each stays
 // forensically distinct while the decision + detail format live in ONE place.
 // The empty project sentinel is never cross-project (a project-less legacy
@@ -138,10 +137,10 @@ func crossProjectDecline(ctx context.Context, state *State, threadID, project, a
 		"thr="+threadID+" project="+project+" active="+state.ActiveProject.ID)
 }
 
-// fetchThroughChain is the single §3.0.5 working-set fetch chokepoint: the one
-// path that pulls a stored thread into Layer B through the full §3.0 hook chain
-// (G-F3 / "no gaps"). It loads thrID, declines a cross-project thread (§3.2),
-// fires a thread.fetched context delta through onContextDelta, then promotes
+// fetchThroughChain is the single working-set fetch chokepoint: the one path
+// that pulls a stored thread into Layer B through the full hook chain, so no
+// fetched content bypasses it. It loads thrID, declines a cross-project
+// thread, fires a thread.fetched context delta through onContextDelta, then promotes
 // the thread into Layer B (de-duped, capped by Budget.BTopK; overflow demotes
 // the tail to the head of state.DormantThreads).
 //
@@ -154,11 +153,11 @@ func crossProjectDecline(ctx context.Context, state *State, threadID, project, a
 //
 // Both callers route through here so the cross-project guard and the delta-
 // before-promote ordering can never diverge between them (a divergence would
-// reopen the §3.0.5 bypass class): the §5.5 mid-turn reprompt
-// (fetchThreadForReprompt) and the §3.4 recall-accept promotion
+// let fetched content bypass the hook chain): the mid-turn reprompt
+// (fetchThreadForReprompt) and the recall-accept promotion
 // (acceptRecallCandidate). It deliberately does not add thrID to
 // coalesce.threads: engagement is owed by a later response's tag, not by the
-// fetch action itself. promoteToLayerB owns the §2.7.3 recallSurfaced marking,
+// fetch action itself. promoteToLayerB owns the recallSurfaced marking,
 // so the attribution timing (same-turn for a pre-merge reprompt, next-turn for
 // a turn-close accept) falls out of residency for free.
 func fetchThroughChain(ctx context.Context, state *State, thrID string) bool {
@@ -168,7 +167,7 @@ func fetchThroughChain(ctx context.Context, state *State, thrID string) bool {
 			"thr="+thrID+" err="+memops.SanitizeDetail(err.Error()))
 		return false
 	}
-	// §3.2 cross-project decline (parity with the turn-close engagement
+	// Cross-project decline (parity with the turn-close engagement
 	// resolver, resolveEngagedThread): a working-set fetch never promotes a
 	// thread that belongs to another project. Cross-project engagement is
 	// reserved for Phase 5; v0.1 declines. Checked BEFORE the thread.fetched
@@ -192,7 +191,7 @@ func fetchThroughChain(ctx context.Context, state *State, thrID string) bool {
 	return true
 }
 
-// fetchThreadForReprompt is the §5.5 mid-turn fetch entry: it routes thrID
+// fetchThreadForReprompt is the mid-turn fetch entry: it routes thrID
 // through the shared fetchThroughChain chokepoint. Kept as a named seam so the
 // reprompt call site (turn.go) reads at its own altitude; it adds nothing over
 // the chokepoint.
@@ -203,13 +202,12 @@ func fetchThreadForReprompt(ctx context.Context, state *State, thrID string) boo
 // promoteToLayerB promotes thrID into state.ActiveThreads at the front
 // (de-duped, capped by Budget.BTopK), demoting the displaced tail to the
 // head of state.DormantThreads. The dormant slice is bounded by Layer C's
-// byte budget at render time (workset.Compose), not by a count cap (the
-// v0.1 count cap was dropped in #127). Used by the §5.5 mid-turn fetch
-// and by the §3.4 recall-accept path (Part B).
+// byte budget at render time (workset.Compose), not by a count cap. Used
+// by the mid-turn fetch and by the recall-accept path.
 //
-// This is the shared recall-promotion chokepoint, so it owns the §2.7.3
-// recallSurfaced marking for BOTH callers: fetchThreadForReprompt (§5.5
-// mid-turn fetch) and acceptRecallCandidate (§3.4 recall-accept). Marking
+// This is the shared recall-promotion chokepoint, so it owns the
+// recallSurfaced marking for BOTH callers: fetchThreadForReprompt (mid-turn
+// fetch) and acceptRecallCandidate (recall-accept). Marking
 // here makes each path record the origin at its natural turn-lifecycle
 // point — accept runs at turn-close (after the merge), so its attribution
 // lands one turn later; a mid-turn fetch runs before the merge, so its
@@ -224,11 +222,11 @@ func promoteToLayerB(state *State, thrID string) {
 	touchActiveLRU(state, thrID)
 }
 
-// touchActiveLRU is the §3.1 Layer B/C LRU primitive: lift thrID to the
+// touchActiveLRU is the Layer B/C LRU primitive: lift thrID to the
 // front of state.ActiveThreads, demoting any Budget.BTopK overflow to
 // the head of state.DormantThreads. The dormant slice is bounded by
 // Layer C's byte budget at render time (workset.Compose), not a count
-// cap (#127 dropped the v0.1 cap). The single-id operation shared by
+// cap. The single-id operation shared by
 // both the per-engagement loop in updateLayerLRU and the
 // single-promotion callers (promoteToLayerB).
 func touchActiveLRU(state *State, thrID string) {
@@ -242,10 +240,11 @@ func touchActiveLRU(state *State, thrID string) {
 	// Insert at the front of ActiveThreads.
 	state.ActiveThreads = append([]string{thrID}, state.ActiveThreads...)
 	// Overflow: tail of ActiveThreads demotes to head of DormantThreads.
-	// Demotion is the §6.2 dormancy trigger — a thread decaying out of the
-	// working set flushes its remaining embedding debt into the §3.4 fine
+	// Demotion is the dormancy trigger — a thread decaying out of the
+	// working set flushes its remaining embedding debt into the recall fine
 	// tier so its full retained body is recall-indexed before it becomes a
-	// pure recall target. Inert when no embedder is installed (I7).
+	// pure recall target. The dispatch is a no-op when no embedder is
+	// installed.
 	for len(state.ActiveThreads) > bTopK {
 		demoted := state.ActiveThreads[len(state.ActiveThreads)-1]
 		state.ActiveThreads = state.ActiveThreads[:len(state.ActiveThreads)-1]
@@ -254,7 +253,7 @@ func touchActiveLRU(state *State, thrID string) {
 	}
 	// DormantThreads is not count-capped: Layer C's byte budget
 	// truncates the rendered dormant set at workset.Compose time, which is
-	// the real bound and avoids the m3 silent-drop of the count cap.
+	// the real bound and avoids the silent drop a count cap causes.
 }
 
 // evictThread removes id from both the active and dormant sets. A thread
@@ -270,7 +269,7 @@ func evictThread(state *State, id string) {
 	}
 }
 
-// updateLayerLRU applies the §3.1 Layer B/C eviction policy after a
+// updateLayerLRU applies the Layer B/C eviction policy after a
 // turn's engagements are committed.
 //
 // For each engaged thread (in coalesce-order — map iteration is
@@ -285,9 +284,9 @@ func evictThread(state *State, id string) {
 //     DormantThreads, remove it from there before inserting at front.
 //
 // Threads not engaged this turn are left in place; decay is by
-// overflow at the next engagement (per §3.1's "no per-thread decay
-// counter; eviction is bounded by budget pressure"). DormantThreads
-// is capped by count to keep the slice bounded across a long session.
+// overflow at the next engagement (no per-thread decay counter;
+// eviction is bounded by budget pressure). DormantThreads is bounded
+// by Layer C's byte budget at render time, not by count.
 func updateLayerLRU(state *State, engaged []string) {
 	for _, id := range engaged {
 		touchActiveLRU(state, id)

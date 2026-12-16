@@ -5,12 +5,11 @@ import (
 	"time"
 )
 
-// Day-barrier port types + the §3.8 archival-pressure policy
-// (#94 R3b). The policy moved here from internal/turn when the drain
-// was re-sequenced to barrier-only (B1): the barrier is adapter-homed,
-// and the selection is pure domain logic over spine records, so it
-// belongs beside the domain model — callable by any adapter, testable
-// without a substrate.
+// Day-barrier port types + the archival-pressure policy. The drain runs
+// only in the barrier (B1), and the barrier is adapter-homed; the
+// selection is pure domain logic over spine records, so it belongs
+// beside the domain model — callable by any adapter, testable without a
+// substrate.
 
 // DayBarrierResult reports what a MaybeDayBarrier poll did. A no-op
 // poll (no completed day pending) returns the zero value.
@@ -30,7 +29,7 @@ type DayBarrierResult struct {
 	// sealed barriers (the day_commit_bytes gauge).
 	DayCommitBytes int64
 	// DailyLooseObjects is the daily DB's loose-object count sampled
-	// just before the barrier nuked the day's accrual — the §6.2
+	// just before the barrier nuked the day's accrual — the
 	// re-baseline-knob observable (daily_loose_object_count gauge).
 	DailyLooseObjects int
 	// DailyIndexEntries is the daily DB's index entry count (tracked
@@ -47,7 +46,7 @@ const (
 	ArchiveLowWater  = 150
 )
 
-// SelectArchivalCandidates applies the §3.8 pressure policy to a full
+// SelectArchivalCandidates applies the archival pressure policy to a full
 // spine snapshot: nil when the spine is at or under ArchiveHighWater;
 // otherwise the coldest retired threads (state ∈ {resolved, decided,
 // abandoned} only — never active/wip/paused/blocked), oldest
@@ -91,9 +90,8 @@ func SelectArchivalCandidates(recs []SpineRecord) []string {
 }
 
 // IsRetiredState reports whether a thread state is archival-eligible.
-// Only resolved / decided / abandoned threads — the §3.5 retire-class
-// states — may be archived; active/wip/paused/blocked are live and stay
-// on the spine.
+// Only the retire-class states — resolved, decided, abandoned — may be
+// archived; active/wip/paused/blocked are live and stay on the spine.
 func IsRetiredState(s ThreadState) bool {
 	switch s {
 	case ThreadResolved, ThreadDecided, ThreadAbandoned:

@@ -76,10 +76,10 @@ func seedDeadZoneThread(t *testing.T, paths store.MemproPaths, threadID string, 
 // holds CONTINUOUSLY — durable on-disk content must be findable at every
 // instant, including while an asynchronous fine-tier flush is in flight.
 //
-// The adversarial timeline it drives is the one the July recall review
-// claimed re-opens the dead zone the #123 lexical floor closed:
+// The adversarial timeline it drives is one that could re-open the dead zone
+// the lexical completeness floor closes:
 //
-//  1. A thread accrues exactly the §6.5 debt cap of scrolled-out excerpts;
+//  1. A thread accrues exactly the debt cap of scrolled-out excerpts;
 //     the runtime fires a cap-flush (EnqueueFlush) and RESETS the per-thread
 //     debt counter (turn.recordExcerptScrollOut).
 //  2. The flush job is held in-flight (embedder gated): it has loaded the
@@ -94,10 +94,10 @@ func seedDeadZoneThread(t *testing.T, paths store.MemproPaths, threadID string, 
 // query targeting one of them probes exactly the transient window the
 // invariant forbids. The test asserts the probe turn is findable through
 // the public Recall surface; HOW it is found (embedding tier, lexical
-// floor, or any future mechanism) is deliberately unasserted — §3.4
+// floor, or any future mechanism) is deliberately unasserted — recall
 // completeness is mechanism-agnostic.
 func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
-	// The runtime's §6.5 debt cap (turn.EmbeddingDebtCap). Mirrored as a
+	// The runtime's debt cap (turn.EmbeddingDebtCap). Mirrored as a
 	// literal because package turn imports measure — the real constant is
 	// unreachable from this internal test without an import cycle. The
 	// companion TestRecall_DebtWindowCompleteness pins the same value.

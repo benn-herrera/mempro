@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// topicTagRe is the §5.1 parser regex, lifted verbatim. Tests reuse it
+// topicTagRe is the topic-tag parser regex, lifted verbatim. Tests reuse it
 // to ensure generated tags are parseable by the same regex the runtime
 // will eventually use.
 var topicTagRe = regexp.MustCompile(`^\s*\*topic:\s*([^\[]+?)\s*\[([^\]]*)\]\s*\*\s*$`)
@@ -37,7 +37,7 @@ func TestMockScriptedServesCurrentResponse(t *testing.T) {
 }
 
 // TestMockScriptedReServesWithinStep: every consult after one
-// SetResponse — the §5.5 mid-turn re-prompt case — serves that one
+// SetResponse — the mid-turn re-prompt case — serves that one
 // installed response.
 func TestMockScriptedReServesWithinStep(t *testing.T) {
 	m := NewScriptedMock(nil)
@@ -129,7 +129,7 @@ func TestMockGeneratedBodiesUnique(t *testing.T) {
 }
 
 // TestMockGeneratedTopicTagFormat: the first line of every generated
-// response matches the §5.1 regex; the thread list contains entries
+// response matches the topic-tag regex; the thread list contains entries
 // drawn from the configured pool; the anchor list cardinality equals
 // AnchorsPerTag and contains entries from the anchor pool.
 func TestMockGeneratedTopicTagFormat(t *testing.T) {

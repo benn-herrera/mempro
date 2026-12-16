@@ -88,7 +88,8 @@ func TestProposeFromIndex_HistorySymbolsContribute(t *testing.T) {
 	}
 }
 
-// TestProposeFromIndex_DerivedFromIsProvenanceAgnostic — §2.7.3 guarantee.
+// TestProposeFromIndex_DerivedFromIsProvenanceAgnostic guards provenance
+// neutrality in recall.
 // derived_from is honest origin provenance, NOT a recall input: two threads
 // with identical normalized symbol sets score identically whether or not
 // their history symbols carry DerivedFrom. buildThreadSet reads Normalized

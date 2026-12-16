@@ -1,4 +1,4 @@
-// Package metrics is the v0.1 scaffold for spec §9.4's metrics emission.
+// Package metrics is the v0.1 scaffold for metrics emission.
 //
 // One Run holds the metrics collected during a single test or production
 // session. The schema written to disk is stable across versions so
@@ -104,7 +104,7 @@ func (r *Run) GaugeValue(name string) float64 {
 	return r.gauges[name]
 }
 
-// runJSON is the on-disk schema. Field order follows §9.4 prose.
+// runJSON is the on-disk schema.
 //
 // LabelsField is always emitted (possibly as {}). Counters/Histograms/
 // Gauges are emitted as {} when empty so consumers can rely on the

@@ -23,7 +23,7 @@ import (
 type InvariantCheck func(h *Harness) error
 
 // DefaultInvariants is the suite that runs after every step (and after
-// the last step, when FinalInvariants is empty). Covers the spec §9.4
+// the last step, when FinalInvariants is empty). Covers the measurement
 // baseline.
 //
 // VerifyClosedThreadConsistency is deliberately excluded: it inspects
@@ -76,8 +76,8 @@ var heavyDefaultInvariants = []InvariantCheck{
 	VerifyProjectReferences,
 	VerifyThreadMetaMatchesSpine,
 	VerifyThreadAccounting,
-	// VerifyArchiveResolvable walks the §3.8 archive index doing git object
-	// lookups (NOT cheap), so it rides the same heavy cadence the other
+	// VerifyArchiveResolvable walks the cold-storage archive index doing git
+	// object lookups (NOT cheap), so it rides the same heavy cadence the other
 	// full-spine checks use — per-step on handwritten scenarios,
 	// day-cadenced + end-of-run on the sim.
 	VerifyArchiveResolvable,
@@ -212,7 +212,7 @@ func VerifyThreadMetaMatchesSpine(h *Harness) error {
 // sync turn-by-turn (the same write path updates both); this invariant
 // fires the cross-check explicitly.
 //
-// Per §3.0.4: turn_count increments by 1 per turn per affected thread
+// turn_count increments by 1 per turn per affected thread
 // regardless of how many deltas in the turn touched it. The harness's
 // per-step metrics (engaged_existing_threads, threads_created) provide
 // the operation log; this invariant compares them against the spine
@@ -245,7 +245,7 @@ func VerifyEngagementConsistency(h *Harness) error {
 // VerifyClosedThreadConsistency: every thread whose spine state is a
 // retired state (resolved / decided / abandoned) must NOT appear in
 // State.ActiveThreads or State.DormantThreads and must carry a non-empty
-// Summary. This is the §3.5 closure-flow invariant — a closed thread
+// Summary. This is the closure-flow invariant — a closed thread
 // that leaked back into the active or dormant working set, or was
 // retired without a curator summary, is a closure-flow bug. The apply
 // path evicts a retired thread from both layers; WIP threads
@@ -292,7 +292,7 @@ func VerifyClosedThreadConsistency(h *Harness) error {
 //   - created  — `thread.created` log lines, folded incrementally into
 //     h.createdThreadIDs by the harness's per-step log tailer.
 //   - archived — `archive.archived` log lines, folded into
-//     h.archivedThreadIDs the same way (the §3.8 recoverable git-based
+//     h.archivedThreadIDs the same way (the recoverable git-based
 //     archival path — off the live spine but preserved + recoverable).
 //   - onSpine  — thread IDs currently on the spine.
 //
@@ -412,7 +412,7 @@ func threadCreatedDuringRun(created string) bool {
 	return !t.Before(SimClockStart)
 }
 
-// VerifyArchiveResolvable asserts every §3.8 archive-index entry is
+// VerifyArchiveResolvable asserts every archive-index entry is
 // structurally recoverable — the runtime evidence that the recoverable
 // git-based archival path (fileadapter_archive.go) never strands a thread off
 // the spine without a way back.
@@ -475,7 +475,7 @@ func VerifyArchiveResolvable(h *Harness) error {
 	return nil
 }
 
-// VerifyNoBudgetOverflow asserts the §3.1 render-time truncation contract held:
+// VerifyNoBudgetOverflow asserts the render-time truncation contract held:
 // after composition, each rendered working-set layer is within its Budget byte
 // allocation. It re-composes via the harness's live session (h.Ops /
 // h.State) — the same ComposeWorkingSet the turn drives — and compares each
@@ -606,9 +606,9 @@ func expansionEndMarker(x memops.FileExpansion) string {
 }
 
 // checkFileExpansions fails a composition's expansion report that breaks
-// SPEC §3.9.2 or does not match what layerB renders: a (project, path) or a
-// content id rendered as a literal twice, an expansion of a path at or
-// above the report's LiteralMax, a diff at or above
+// the live-composition dedup rules or does not match what layerB renders: a
+// (project, path) or a content id rendered as a literal twice, an expansion
+// of a path at or above the report's LiteralMax, a diff at or above
 // dedup.DiffLiteralThreshold of its path's current size, more than
 // dedup.LiveDiffWindow diffs of one (project, path), a literal not at its
 // path's latest index entry across threads (on equal At, the earlier

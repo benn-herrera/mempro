@@ -366,12 +366,11 @@ func buildMessages(t *testing.T, fix probeFixture, variant string) []model.Messa
 
 // ---------- classification ----------
 
-// localStrictShapeRE is a LOCAL copy of the SPEC §5.1.2 tag-shape regex,
-// used only for malformed-shape classification (a shape match whose tag
-// fails prompt.Parse means the thread list was invalid). Deliberately not
-// shared with the parser package: another agent owns parser.go in-flight;
-// the primary metrics use only its stable public surface (Parse,
-// PreambleScan).
+// localStrictShapeRE is a LOCAL copy of the topic-tag shape regex, used
+// only for malformed-shape classification (a shape match whose tag fails
+// prompt.Parse means the thread list was invalid). Deliberately not
+// shared with the parser: the probe's primary metrics use only the
+// parser's stable public surface (Parse, PreambleScan).
 var localStrictShapeRE = regexp.MustCompile(`(?m)^\s*\*topic:\s*([^\[]+?)\s*\[([^\]]*)\]\s*\*\s*$`)
 
 var shapeRules = []struct {

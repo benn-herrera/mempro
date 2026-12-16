@@ -924,15 +924,15 @@ func TestCell12_VerifyGateRefusesThenRetryConverges(t *testing.T) {
 	wantWatermarkAtHead(t, paths)
 }
 
-// ---------- F2: Init leaves legacy homes daily-less (#94 R3b) ----------
+// ---------- Init leaves legacy homes daily-less ----------
 //
 // The real open sequence is Init → Reconcile. Init births the daily ONLY
 // on true greenfield (fresh primary); on an existing home lacking a
-// daily it must leave it ABSENT, so Reconcile's §2.5 rows and cell-12's
-// verify-gated adopt discriminate as designed. An Init-minted baseline
-// would commit un-adopted legacy content into a clean-looking daily —
-// skipping the cell-12 structural gate entirely (the review's gap) and
-// turning the benign-morning stamp-only path into a spurious rebuild.
+// daily it must leave it ABSENT, so Reconcile's morning-init rows and
+// cell-12's verify-gated adopt discriminate as designed. An Init-minted
+// baseline would commit un-adopted legacy content into a clean-looking
+// daily — skipping the cell-12 structural gate entirely and turning the
+// benign-morning stamp-only path into a spurious rebuild.
 
 const brokenSpineLine = `{"id":"thr_bogus","project":"prj_default","anchors":["a"],"summary":"bad","state":"wip","created":"2026-07-17T00:00:00Z","last_engaged":"2026-07-17T00:00:00Z","state_changed":"2026-07-17T00:00:00Z","turn_count":1,"recall_fires":0}` + "\n"
 

@@ -2,43 +2,38 @@ package scoring
 
 import "sort"
 
-// Within-thread summary-tree BUILDER — the pure clustering math (design
-// within-thread-summary-hierarchy.md §3, #111 Inc D). This file holds the
-// substrate-free, LLM-free, deterministic clustering + tree assembly that
-// turns a thread's flat leaf set (its fine-tier ChunkVectors) into the
-// balanced summary tree DescendChunks walks. It knows nothing of threads,
-// the FIFO, the cache, consolidation, or how summary vectors are
+// Within-thread summary-tree BUILDER — the pure clustering math. This file
+// holds the substrate-free, LLM-free, deterministic clustering + tree
+// assembly that turns a thread's flat leaf set (its fine-tier ChunkVectors)
+// into the balanced summary tree DescendChunks walks. It knows nothing of
+// threads, the FIFO, the cache, consolidation, or how summary vectors are
 // produced — the summary-key strategy is injected by the caller as a
-// Summarizer (the §2.2 / fork-F-A seam; see ExemplarSummarizer for the v0.1
-// exemplar-spread impl). Pure: no I/O.
+// Summarizer (see ExemplarSummarizer for the v0.1 exemplar-spread impl).
+// Pure: no I/O.
 
 // Summarizer produces an internal node's descent-key EXEMPLAR SET from its
-// children's vectors — the §2.2 / fork-F-A summary-vector strategy seam.
+// children's vectors — the summary-vector strategy seam.
 //
-// The key is a SET, not a single vector (#111 Finding A): a single centroid
-// of a heterogeneous cluster sits in the dead middle of its spread, and a
-// query near the cluster's EDGE cosine-misses it — descent prunes the
-// branch and loses a relevant leaf even at a wide beam (the W1 4/251 gap on
-// real nomic vectors). N exemplars span the spread; descent routes by the
-// MAX cosine over the set, so an edge query keeps the branch alive.
+// The key is a SET, not a single vector: a single centroid of a
+// heterogeneous cluster sits in the dead middle of its spread, and a query
+// near the cluster's EDGE cosine-misses it — descent prunes the branch and
+// loses a relevant leaf even at a wide beam (observed on real nomic
+// vectors). N exemplars span the spread; descent routes by the MAX cosine
+// over the set, so an edge query keeps the branch alive.
 //
-// Design F-A specifies an LLM-summary-then-embed key for production
-// (summarize the children's text → embed the summary, producing N summary
-// exemplars). v0.1 uses a deterministic SPREAD over the children vectors
-// instead (ExemplarSummarizer, in measure), a coordinator call that
-// diverges from F-A's stated primary:
+// The production-grade key would be LLM-summary-then-embed (summarize the
+// children's text → embed the summary, producing N summary exemplars).
+// v0.1 uses a deterministic SPREAD over the children vectors instead
+// (ExemplarSummarizer):
 //
 //   - The sim is the validation vehicle and has no real LLM, so an
 //     LLM-summary descent key would be a meaningless mock embedding that
 //     breaks W1 (recall-preservation) in the sim — the very gate this
 //     feature must pass.
-//   - The spread is deterministic (W4), sim-validatable, and W1-sound: it
-//     covers the cluster with real child vectors, so a query matching any
+//   - The spread is deterministic, sim-validatable, and W1-sound: it covers
+//     the cluster with real child vectors, so a query matching any
 //     in-cluster leaf has a near exemplar by construction.
-//   - F-A records the non-LLM key as the "boring fallback"; here it is
-//     promoted to the v0.1-primary for the validatable path, exactly as
-//     the H2 live-embedding quality curve defers real-embedding quality.
-//     LLM-summary is the deferred production enrichment at THIS SAME seam
+//   - LLM-summary is the deferred production enrichment at THIS SAME seam
 //     — swap a different Summarizer (one that returns N summary embeddings),
 //     the tree shape and descent are unchanged.
 //
@@ -54,9 +49,9 @@ type Summarizer func(children []*SummaryNode) [][]float64
 // nodes, then repeat over the level-1 node vectors → level-2, up to a
 // single root. Depth ≈ log_B(n); fan-in ≤ B.
 //
-// Deterministic given the leaf set (W4): clusters are grown greedily from
+// Deterministic given the leaf set: clusters are grown greedily from
 // a turn-number-ordered seed list, and the nearest-neighbour pick breaks
-// cosine ties by turn-number locality (the §3 recency tie-break — adjacent
+// cosine ties by turn-number locality (the recency tie-break — adjacent
 // turns are often the same sub-discussion). The same leaves therefore
 // always yield the same topology, which is what makes the tree
 // rebuildable-from-leaves (W5) and the tests reproducible.
@@ -124,7 +119,7 @@ func newInternalNode(g []*SummaryNode, summarize Summarizer) *SummaryNode {
 // subtree's smallest leaf turn-number — a stable, content-independent key).
 // Starting from the lowest unassigned seed, a group grows by repeatedly
 // pulling in the nearest remaining node by cosine to the SEED node, ties
-// broken toward the nearest turn-number (the §3 recency tie-break), until
+// broken toward the nearest turn-number (the recency tie-break), until
 // the group reaches b members or no node remains. Then the next-lowest
 // unassigned seed starts the next group.
 //
@@ -215,18 +210,18 @@ func subtreeMinTurn(n *SummaryNode) int {
 	return min
 }
 
-// ExemplarSummarizer is the default summary-key strategy (#111 Finding A):
-// it returns up to NodeExemplars vectors that COVER THE CLUSTER'S SPREAD, so
-// descent's max-cosine route keeps the branch alive for a query near ANY
-// region of the cluster — not just its center. It is exported as the named
+// ExemplarSummarizer is the default summary-key strategy: it returns up to
+// NodeExemplars vectors that COVER THE CLUSTER'S SPREAD, so descent's
+// max-cosine route keeps the branch alive for a query near ANY region of
+// the cluster — not just its center. It is exported as the named
 // v0.1 seam implementation so measure can wire it explicitly.
 //
 // The candidate POOL is the UNION of every child's full exemplar set
-// (children[i].Vectors), NOT each child's primary .Vector (#111 Finding A
-// residual W1 fix). A child's .Vector is its own medoid, so spreading over
-// child primaries computes the spread over level-1 MEDOIDS — an extreme leaf
-// under a central-medoid child gets averaged away at every level above it,
-// and the one-level spread-coverage property does NOT compose up the tree.
+// (children[i].Vectors), NOT each child's primary .Vector. A child's
+// .Vector is its own medoid, so spreading over child primaries computes the
+// spread over level-1 MEDOIDS — an extreme leaf under a central-medoid child
+// gets averaged away at every level above it, and the one-level
+// spread-coverage property does NOT compose up the tree.
 // Pooling the full exemplar sets keeps every extreme leaf that became a
 // lower-level exemplar a candidate to propagate to the root, so its branch
 // stays alive at the beam. Every pooled candidate is itself a real leaf
@@ -329,9 +324,9 @@ func (p pooledVec) less(q pooledVec) bool {
 }
 
 // poolExemplars flattens the children's full exemplar sets into one candidate
-// pool (#111 Finding A residual fix). Each child contributes every vector in
-// its Vectors (falling back to {Vector} for a node built single-key), each
-// tagged with the stable sort key. Nil/empty vectors are skipped.
+// pool. Each child contributes every vector in its Vectors (falling back to
+// {Vector} for a node built single-key), each tagged with the stable sort
+// key. Nil/empty vectors are skipped.
 func poolExemplars(children []*SummaryNode) []pooledVec {
 	pool := make([]pooledVec, 0, len(children)*NodeExemplars)
 	for ci, c := range children {
@@ -347,8 +342,8 @@ func poolExemplars(children []*SummaryNode) []pooledVec {
 }
 
 // centroidOfVecs returns the element-wise mean of the pooled vectors — used
-// only to seed the medoid pick (the centroid itself is never a descent key;
-// #111 Finding A). Ragged dims are summed up to the shortest.
+// only to seed the medoid pick (the centroid itself is never a descent
+// key). Ragged dims are summed up to the shortest.
 func centroidOfVecs(pool []pooledVec) []float64 {
 	d := len(pool[0].vec)
 	out := make([]float64, d)

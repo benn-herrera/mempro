@@ -1,6 +1,6 @@
-// Package exact is the §3.4 EXACT-recall tier (#117) — the deterministic,
-// exhaustive counterpart to the approximate O(log n) within-thread summary
-// tree and the parallel embedding/symbolic signals (measure).
+// Package exact is the EXACT-recall tier — the deterministic, exhaustive
+// counterpart to the approximate O(log n) within-thread summary tree and the
+// parallel embedding/symbolic signals (measure).
 //
 // Two genuinely different primitives live behind this tier because
 // embeddings answer ABOUT-NESS, never CONTAINS-NESS:
@@ -37,7 +37,7 @@
 //   - Scope policy (active-only vs. include archived/superseded threads) is a
 //     routing decision; the primitive takes a CALLER-SUPPLIED thread set
 //     precisely so the policy stays out of here.
-//   - Composition with the §3.4 layers + the top-3 offer surface.
+//   - Composition with the other recall layers + the top-3 offer surface.
 package exact
 
 import (
@@ -108,7 +108,7 @@ type Options struct {
 // must not sink the whole scan.
 //
 // The retained text scanned per thread is its turn-excerpts (the durable
-// decision-class content kept past the FIFO assembly window, §2.3) plus its
+// decision-class content kept past the FIFO assembly window) plus its
 // metadata text (the thread.md title/summary line). A pattern matching
 // nothing returns (nil, nil) — empty, not an error.
 //
@@ -155,12 +155,12 @@ func GrepThreads(ctx context.Context, src excerptSource, threadIDs []string, pat
 	return out, nil
 }
 
-// MatchExcerptsBySymbols is the bounded lexical completeness floor for the
-// §3.4 recall-completeness invariant: given an ALREADY-LOADED, bounded set of
-// excerpts (the engaged thread's embedding-debt window — durable content
-// scrolled out of the assembly window but not yet in the fine embedding tier)
-// and the turn's query symbols, it returns the turn numbers whose excerpt text
-// lexically contains any query symbol. The union of these turns with the
+// MatchExcerptsBySymbols is the bounded lexical completeness floor for
+// recall: given an ALREADY-LOADED, bounded set of excerpts (the engaged
+// thread's embedding-debt window — durable content scrolled out of the
+// assembly window but not yet in the fine embedding tier) and the turn's
+// query symbols, it returns the turn numbers whose excerpt text lexically
+// contains any query symbol. The union of these turns with the
 // fine-tier (embedding) intra-thread hit closes the async-flush lag dead zone:
 // durable content stays findable continuously, by the lexical path, while its
 // embedding flush is pending.

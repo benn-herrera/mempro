@@ -25,10 +25,9 @@ import (
 //     what to keep).
 //   - the history tail and task-result deltas are NON-user-authored (the
 //     user cannot split them) → bounded by truncation/recency, not
-//     rejected. "Task-result" is the class, not just tool.result: a §4.4
-//     `#` shell capture is machine output the user merely asked for, and
-//     §2.8 marks user.shell-capture "subject to §6.5 byte cap" for exactly
-//     that reason.
+//     rejected. "Task-result" is the class, not just tool.result: a `#`
+//     shell capture is machine output the user merely asked for, so
+//     user.shell-capture is subject to the same byte cap.
 
 // ErrInputExceedsBudget is returned by RunWithInfo when a single
 // user-authored userInput exceeds the live-turn reserve. Its message is
@@ -69,8 +68,8 @@ const (
 // liveTurnShares carves Budget.LiveTurnReserve into the three component
 // shares. A zero reserve (uninitialized budget) returns zero shares; the
 // caller treats a zero userInput share as "no bound configured" and
-// neither rejects nor truncates (fail-open, matching the pre-#127
-// behavior of an unset budget).
+// neither rejects nor truncates (fail-open: an unset budget bounds
+// nothing).
 func liveTurnShares(b memops.Budget) (userInput, historyTail, taskResult int) {
 	r := b.LiveTurnReserve
 	if r <= 0 {
@@ -82,7 +81,7 @@ func liveTurnShares(b memops.Budget) (userInput, historyTail, taskResult int) {
 	return userInput, historyTail, taskResult
 }
 
-// checkUserInput enforces the §3.4/Q3 reject policy on user-authored
+// checkUserInput enforces the reject policy on user-authored
 // input: if userInput's byte length exceeds its live-turn share, it
 // returns inputExceedsBudgetError. A zero share (unset budget) fails
 // open. This is the only live-turn component that rejects; the rest are
@@ -100,11 +99,11 @@ func checkUserInput(userInput string, b memops.Budget) error {
 
 // isBudgetedTaskDelta reports whether a delta source carries MACHINE
 // OUTPUT bound for the model's working window, and is therefore subject
-// to the §6.5 byte cap.
+// to the task-result byte cap.
 //
 // It is an explicit two-source list rather than a retention-class test,
 // and that distinction is load-bearing. provisionalRetention also classes
-// the §3.9 fs.read/fs.write/fs.commit deltas as task, but their Content is
+// the fs.read/fs.write/fs.commit deltas as task, but their Content is
 // the FILE BODY that applyFileEdit writes to the per-thread tracked-file
 // store — truncating one would not bound a budget, it would corrupt a
 // file. Only sources whose content exists solely to be shown to the model
@@ -119,7 +118,7 @@ func isBudgetedTaskDelta(source string) bool {
 }
 
 // boundTaskResultDeltas truncates-with-marker the content of current-turn
-// task-class result deltas — tool.result and §4.4 user.shell-capture — so
+// task-class result deltas — tool.result and user.shell-capture — so
 // a single verbose tool result or a `# cat bigfile` cannot
 // balloon the request via the chain. It is bounded truncation, not
 // rejection: the content is non-user-authored (the user cannot split a

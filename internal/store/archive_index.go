@@ -8,9 +8,8 @@ import (
 	"mempro/internal/memops"
 )
 
-// Archive index store ops. The archive index is
-// canonical (spec §2.1), one memops.ArchiveEntry per line, sorted by
-// thr_id for line-grain diffs. It is never a derived file and is never
+// Archive index store ops. The archive index is canonical, one
+// memops.ArchiveEntry per line, sorted by thr_id for line-grain diffs. It is never a derived file and is never
 // rewritten on recovery except to stamp RecoveredAt.
 //
 // The deletion commit named by each entry is the canonical store; this

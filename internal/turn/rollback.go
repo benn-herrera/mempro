@@ -10,12 +10,12 @@ import (
 // sessionState is a snapshot of State's SESSION-VOLATILE fields — the
 // ones that deliberately survive a turn boundary, as opposed to the
 // turn-scoped fields (coalesce, fileEdits, turnOwner, the re-prompt
-// flags, the §3.11 structural counters) that RunWithInfo resets at the
+// flags, the structural-change counters) that RunWithInfo resets at the
 // top of every turn.
 //
 // It exists for ONE purpose: a turn that aborts BEFORE its first
 // canonical write must leave the session exactly as it found it. That is
-// the substrate half of the §4.3.3 Esc retraction rule — a retracted
+// the substrate half of the Esc retraction rule — a retracted
 // prompt is one the user is declaring a mistake, so it must not shape the
 // next turn's symbols, working set, or recall. Without it the abort still
 // left marks: the `user.prompt` delta fires at step 1 of the chain, well
@@ -24,7 +24,7 @@ import (
 // addExtractedSymbol) — a promotion that then evaporates with the
 // turn-scoped coalesce buffer, silently consuming a staged symbol a later
 // real prompt could have cited. The turn counter and the window-close
-// staging GC move too, and a §5.5 mid-turn fetch promotes a thread into
+// staging GC move too, and a mid-turn fetch promotes a thread into
 // Layer B.
 //
 // The field list is deliberately EXHAUSTIVE over session-volatile state
@@ -76,7 +76,7 @@ func snapshotSession(state *State) sessionState {
 
 // restore puts the session back to the snapshot. Pure in-memory work: it
 // touches no file, no journal and no git handle, so it cannot perturb the
-// #94 crash-stability ordering it runs alongside.
+// crash-stability ordering it runs alongside.
 func (s sessionState) restore(state *State) {
 	state.TurnNumber = s.turnNumber
 	state.flushCalls = s.flushCalls

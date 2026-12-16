@@ -87,7 +87,7 @@ func TestNormalizeTag(t *testing.T) {
 }
 
 func TestNormalizeUnknownCategoryPassthrough(t *testing.T) {
-	// A category outside the spec §2.7.1 set must not panic; passthrough is
+	// A category outside the SymbolCategory set must not panic; passthrough is
 	// the least-destructive behavior on a programming error.
 	got := Normalize("Some Value", SymbolCategory("phrasal"))
 	if got != "Some Value" {
@@ -95,7 +95,7 @@ func TestNormalizeUnknownCategoryPassthrough(t *testing.T) {
 	}
 }
 
-// TestDominantSource pins the §2.7.3 precedence:
+// TestDominantSource pins the source precedence:
 // curator > user > model > deterministic. Empty source ranks below all,
 // so any concrete source upgrades an unset value.
 func TestDominantSource(t *testing.T) {

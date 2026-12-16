@@ -4,7 +4,7 @@ import (
 	"io"
 )
 
-// StreamFilter wraps an io.Writer and suppresses the §5.1.2 topic-tag line
+// StreamFilter wraps an io.Writer and suppresses the topic-tag line
 // wherever it appears within the bounded leading region of the stream —
 // not just on the first line. Real models emit a `<think>…</think>`
 // reasoning block, conversational filler, or a code fence before the tag,
@@ -121,7 +121,7 @@ func (f *StreamFilter) Close() error {
 }
 
 // isTopicTagLine returns true when line matches either tag shape — the
-// §5.1.2 topic-tag regex or the bare new-topic alias (newTopicAliasRE) —
+// topic-tag regex (topicTagRE) or the bare new-topic alias (newTopicAliasRE) —
 // so a newline-less trailing alias line is suppressed at Close exactly
 // like a canonical tag. The regexes are anchored multi-line in the parser;
 // here we pre-strip any trailing CR and apply the same patterns with

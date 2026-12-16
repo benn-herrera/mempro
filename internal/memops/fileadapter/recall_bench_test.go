@@ -1,6 +1,6 @@
 // Benchmarks decomposing the recall hot path (ProposeRecall) into its
-// three per-call costs, to inform task #93: whether an adapter-level
-// read-through parsed-frontmatter cache is worth building.
+// three per-call costs, to show whether an adapter-level read-through
+// parsed-frontmatter cache is worth its cost.
 //
 // ProposeRecall does, per call:
 //  1. store.ReadSpine            — read+parse spine.jsonl (one file).

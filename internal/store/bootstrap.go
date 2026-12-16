@@ -9,8 +9,8 @@ import (
 	"mempro/internal/memops"
 )
 
-// ResolveActiveProject resolves the active project from hints.Dir alone
-// (spec §4.5.7): the project whose current_root_path is the directory
+// ResolveActiveProject resolves the active project from hints.Dir alone:
+// the project whose current_root_path is the directory
 // (StepPathMatch), else a new project rooted there and named for the
 // directory's base name (StepCreated, persisted here), else prj_default
 // when no directory is given (StepDefault). Nothing inside the directory

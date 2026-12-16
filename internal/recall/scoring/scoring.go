@@ -1,10 +1,10 @@
 // Package scoring implements the within-project symbolic Jaccard
-// pre-filter for opportunistic thread recall (spec §3.4 layer 1).
+// pre-filter for opportunistic thread recall (recall layer 1).
 //
 // Given a set of query symbols and the current spine + thread index,
 // ProposeFromIndex returns candidate threads ranked by Jaccard
 // similarity of their symbol set against the query. This is the cheap
-// layer; the embedding-similarity and model-judgment layers (§3.4
+// layer; the embedding-similarity and model-judgment layers (recall
 // layers 2 and 3) are not invoked from here.
 //
 // The package is substrate-free: it depends only on the memops domain
@@ -19,7 +19,7 @@ import (
 	"mempro/internal/memops"
 )
 
-// Defaults from spec §2.6.1. The 0.4 threshold mirrors
+// Directive-parameter defaults. The 0.4 threshold mirrors
 // `recall.symbolic-threshold`; 10 is the v0.1 standard cap on returned
 // candidates (the embedding/model layers will narrow further when wired
 // in Phase 4+).
@@ -29,7 +29,7 @@ const (
 	// DefaultWeight is the superseded-symbol contribution when
 	// Options.SupersededWeight is left zero. 1.0 means superseded
 	// matches count identically to active matches — the legacy
-	// plain-count numerator (spec §3.4, recall.superseded-weight).
+	// plain-count numerator (recall.superseded-weight).
 	DefaultWeight = 1.0
 )
 
@@ -46,8 +46,8 @@ type Candidate struct {
 // spec defaults documented per-field.
 type Options struct {
 	// Threshold is the minimum Jaccard score for a candidate to be
-	// returned. 0 → DefaultThreshold (spec §2.6.1
-	// recall.symbolic-threshold default of 0.4).
+	// returned. 0 → DefaultThreshold (the recall.symbolic-threshold
+	// default of 0.4).
 	Threshold float64
 
 	// Project restricts candidates to threads whose SpineRecord.Project
@@ -69,16 +69,16 @@ type Options struct {
 	// Jaccard numerator when that symbol is superseded in the thread
 	// (abandoned premise, still in history_symbols). 0 → DefaultWeight
 	// (1.0), which is byte-identical to the legacy plain-count scorer.
-	// The §9 sim's superseded_precision/abandoned_premise_recall sweep
-	// selects any value below 1.0 (spec §3.4, recall.superseded-weight).
+	// The sim's superseded_precision/abandoned_premise_recall sweep
+	// selects any value below 1.0 (recall.superseded-weight).
 	SupersededWeight float64
 }
 
-// ProposeFromIndex is the §3.4 layer-1 symbolic Jaccard matcher. The
+// ProposeFromIndex is the recall layer-1 symbolic Jaccard matcher. The
 // caller supplies pre-loaded spine + thread frontmatter; the function
 // is pure and substrate-free.
 //
-// Algorithm (spec §3.4 layer 1):
+// Algorithm:
 //
 //  1. Q = unique non-empty entries of query.
 //  2. For each spine record (filtered by Project + not in Exclude):
@@ -134,10 +134,10 @@ func ProposeFromIndex(spine []memops.SpineRecord, threads []memops.ThreadMeta, q
 			// No overlap → no match, regardless of threshold setting.
 			continue
 		}
-		// Weighted numerator (spec §3.4): each matched symbol contributes
+		// Weighted numerator: each matched symbol contributes
 		// 1.0 if active in this thread, supersededWeight if superseded.
 		// The superseded label is canonical — frontmatter Lifecycle, not
-		// the derived symbols.jsonl (R3). At weight 1.0 this equals the
+		// the derived symbols.jsonl. At weight 1.0 this equals the
 		// legacy plain count, so the score is byte-identical.
 		weighted := 0.0
 		for _, m := range matched {

@@ -10,13 +10,12 @@ import (
 	"mempro/internal/store"
 )
 
-// Morning-init (#94 R3b §2.5): the daily-DB birth primitive — exactly
-// the barrier's B5+B6 in isolation, reused as a recovery/first-open
-// step so no code path ever observes a daily-less substrate. It is
-// shared by core recovery (the daily-missing rows, op=rebaseline) and
-// the adapter's barrier (B5), which is why it lives here: recovery
-// cannot import the adapter (F4), but the adapter already imports
-// recovery.
+// Morning-init: the daily-DB birth primitive — exactly the barrier's
+// B5+B6 in isolation, reused as a recovery/first-open step so no code
+// path ever observes a daily-less substrate. It is shared by core
+// recovery (the daily-missing rows, op=rebaseline) and the adapter's
+// barrier (B5), which is why it lives here: recovery cannot import the
+// adapter, but the adapter already imports recovery.
 
 // Crashpoints for the R4 matrix — registered at import time for the
 // coverage gate.
@@ -27,7 +26,7 @@ var (
 
 // MorningInit (re)creates .git-daily from the current worktree: nuke any
 // half-created remnant (idempotent — rm of an absent path is a no-op,
-// and the daily DB is disposable by construction, §9), init the daily
+// and the daily DB is disposable by construction), init the daily
 // storage, baseline-commit the whole worktree (Mempro-Turn-less,
 // AllowEmptyCommits so even a bare home mints a valid HEAD), and stamp
 // the derived watermark = baseline hash.
@@ -36,10 +35,11 @@ var (
 // this daily commit", so MorningInit stamps directly only when derived
 // is genuinely fresh (index.Check clean); otherwise it runs
 // RebuildDerived — which rebuilds and stamps the same baseline hash.
-// This is the §2.5 "full rebuild runs iff derived is stale vs the
-// reborn baseline" rule, and the R2→R3b watermark migration path: a
-// stale R2 (primary-hash) watermark never matches and simply reads as
-// stale here, forcing the one-shot rebuild — no migration code.
+// This is the "full rebuild runs iff derived is stale vs the reborn
+// baseline" rule, and the watermark migration path: a stale
+// primary-hash watermark from the single-repo layout never matches and
+// simply reads as stale here, forcing the one-shot rebuild — no
+// migration code.
 //
 // Cost is O(active working-set bytes), independent of career-history
 // length — it hashes the worktree, never primary history.

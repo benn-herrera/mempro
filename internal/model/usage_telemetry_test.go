@@ -133,7 +133,7 @@ func TestUsageTelemetryAbsent(t *testing.T) {
 // reader latches the last non-empty usage block, and a telemetry-only block
 // is a block worth latching.
 //
-// The #127 token-ceiling guard is unaffected either way: it branches on
+// The token-ceiling guard is unaffected either way: it branches on
 // Usage.PromptTokens directly, never on IsZero, so a telemetry-only block
 // still reads as `prompt_tokens=0` → `context-ceiling-unenforceable`, which
 // is exactly right — telemetry is not a token count.

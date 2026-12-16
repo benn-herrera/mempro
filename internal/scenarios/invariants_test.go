@@ -373,9 +373,10 @@ func TestVerifyThreadAccounting_RecoveredLeavesArchivedSet(t *testing.T) {
 
 // TestVerifyNoBudgetOverflow_PassOnComposedSession drives a real turn (which
 // composes the working set) and confirms every rendered layer sits within its
-// byte allocation — the §3.1 truncation contract holding on a mock rung. The
-// substrate-only invariantHarness has no live session, so this uses a full
-// scenario harness whose h.State/h.Ops VerifyNoBudgetOverflow can compose.
+// byte allocation — the render-time truncation contract holding on a mock
+// rung. The substrate-only invariantHarness has no live session, so this uses
+// a full scenario harness whose h.State/h.Ops VerifyNoBudgetOverflow can
+// compose.
 func TestVerifyNoBudgetOverflow_PassOnComposedSession(t *testing.T) {
 	sc := Scenario{
 		Name: "budget-overflow-composed",

@@ -1,7 +1,7 @@
 package store
 
 // Repo-relative (slash-separated) path helpers for the per-turn scoped
-// staging (#94 R3-addendum item 3): the file adapter records exactly the
+// staging: the file adapter records exactly the
 // tracked files each turn-scope write touches, and CommitTurn stages
 // that set instead of walking the whole tree. Each layout name below is
 // a named constant shared with the absolute-path builders (paths.go /

@@ -12,11 +12,12 @@ import (
 	"mempro/internal/store"
 )
 
-// Within-session interleaving telemetry (SPEC §9.1 "too coherent" concern).
-// These accumulators are pure post-emission bookkeeping folded from each
-// session's emitted bufSteps (slotIdx / engagedIdx): they draw no rng and do
-// not influence control flow, so they leave the canonical step stream a pure
-// function of (Seed, Duration, Corpus). The test folds the per-session and
+// Within-session interleaving telemetry: measures whether the workload is too
+// coherent (one topic per session) to be realistic. These accumulators are
+// pure post-emission bookkeeping folded from each session's emitted bufSteps
+// (slotIdx / engagedIdx): they draw no rng and do not influence control flow,
+// so they leave the canonical step stream a pure function of (Seed, Duration,
+// Corpus). The test folds the per-session and
 // per-dwell samples into the metrics blob post-run.
 
 // beginInterleaveSession resets the per-session interleaving accumulators.
@@ -87,26 +88,26 @@ func mean(xs []float64) float64 {
 }
 
 // computeIntraThreadGauges is the PURE shadow-derived half of
-// recordIntraThreadMetrics (#120): it returns the §4.3 perf-decay + intra-thread
-// hop/depth gauge map from the generator's CURRENT shadow state plus the supplied
+// recordIntraThreadMetrics: it returns the perf-decay + intra-thread hop/depth
+// gauge map from the generator's CURRENT shadow state plus the supplied
 // (liveThreads, p50/p95/p99), WITHOUT touching h.Metrics. Because the generator
 // accumulates its shadow counters step-by-step, calling this mid-run yields the
 // run-to-date values; calling it at end-of-run yields the final values — and the
 // last daily snapshot therefore equals the end-of-run summary for the same seed
-// (the #120 correctness invariant). recordCosineOpsMeasured (which reads the live
-// recaller, not the shadow) and the W1 classification counters are NOT included
-// here — they are set/accumulated by their own call sites.
+// (the daily-record correctness invariant). recordCosineOpsMeasured (which
+// reads the live recaller, not the shadow) and the W1 classification counters
+// are NOT included here — they are set/accumulated by their own call sites.
 func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 float64) map[string]float64 {
 	g := map[string]float64{}
 
-	// §4.3 perf-decay series.
+	// Perf-decay series.
 	g[metricRecallIndexCoarseSize] = float64(liveThreads)
 	g[metricRecallIndexFineChunks] = float64(gen.totalFineChunks())
 	g[metricRecallIndexFineChunksMain] = float64(gen.mainThreadChunkCount())
 	g[metricRecallQueryLatencyP50] = p50
 	g[metricRecallQueryLatencyP95] = p95
 	g[metricRecallQueryLatencyP99] = p99
-	// The §6.5 flush cost (recall_index_flush_calls/_chunks) is OBSERVED from
+	// The fine-tier flush cost (recall_index_flush_calls/_chunks) is OBSERVED from
 	// the runtime, not modeled here — the harness folds the actual
 	// turn.State flush counters into run-total Metrics counters. It is therefore
 	// NOT part of this pure shadow-derived map; recordIntraThreadMetrics and the
@@ -121,7 +122,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 		}
 		key := fmt.Sprintf("_h%d", hop)
 		// Symbolic predicted-recoverability curve (H2): the fraction of probes
-		// at this hop the oracle predicts recoverable. This is the #109 fidelity
+		// at this hop the oracle predicts recoverable. This is the fidelity
 		// curve "symbolic now" — a coherence signal, NOT validated user recall.
 		g[metricRecallIntraHopRecall+key] = float64(gen.intraHopPredictHit[hop]) / float64(total)
 		g[metricRecallIntraHopRecall+key+"_obs"] = float64(total)
@@ -129,7 +130,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 		// embedding-live run (the mock run leaves the observed/coherence tallies
 		// at 0, so this reads 0.0 there and is reported as "n/a — symbolic-only").
 		g[metricRecallIntraHopRecall+key+"_coherence"] = float64(gen.intraHopCoherent[hop]) / float64(total)
-		// Embedding-OBSERVED per-hop recall (#109/#111 Finding B head-to-head),
+		// Embedding-OBSERVED per-hop recall (symbolic-vs-embedding head-to-head),
 		// scored against the SAME forgiven ground truth as the symbolic curve
 		// above and on the SAME denominator (intraHopTotal), so the two columns
 		// are directly comparable. intraHopObservedHit is the runtime's
@@ -142,7 +143,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 		divergence += gen.intraHopDiverge[hop]
 	}
 
-	// Per-turn-depth intra-thread recall (#109 H2 quality curve, turn-depth
+	// Per-turn-depth intra-thread recall (H2 quality curve, turn-depth
 	// axis) — the SIBLING of the per-hop curve, on a log-scale turn-depth bucket
 	// (powers of B=16). Same derivation as the hop pair: symbolic predicted curve
 	// (recall_intra_recall_bydepth, every run) + an _obs companion, plus the
@@ -160,7 +161,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 	}
 	g[metricRecallIntraCoherenceDivergence] = float64(divergence)
 
-	// B1 completeness-floor (flush-lag dead-zone) tally (§3.4 / #123): the
+	// B1 completeness-floor (flush-lag dead-zone) tally: the
 	// denominator (dead-zone probes observed) and the runtime's hits. The
 	// completeness gate (completenessFloorAsserts) reads these directly:
 	// non-vacuity requires _total > 0, and the floor holds iff _hit == _total.
@@ -173,7 +174,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 	return g
 }
 
-// dailyFilename is the per-sim-day stats series the #120 day-close handler
+// dailyFilename is the per-sim-day stats series the day-close handler
 // appends to, inside the scenario's rundata directory (h.RunHome). One JSON
 // object per line, one line per sim-day, in day order.
 const dailyFilename = "daily.jsonl"
@@ -195,7 +196,7 @@ type dailyRecord struct {
 // dailyStats is the cumulative run-to-date snapshot. The headline scalars are
 // named; the full sim-derived intra-thread gauge set (the H2 depth buckets
 // recall_intra_recall_bydepth_d<k>, the per-hop recall curve, divergence,
-// flush, cosine-ops, etc.) rides in IntraGauges so the series carries the §9.2
+// flush, cosine-ops, etc.) rides in IntraGauges so the series carries the
 // curve per day without a field per bucket.
 type dailyStats struct {
 	Turns          int64   `json:"turns"`
@@ -216,7 +217,7 @@ type dailyStats struct {
 
 	// IntraGauges carries the full shadow-derived intra-thread gauge set
 	// (computeIntraThreadGauges) — H2 depth buckets, per-hop recall, divergence,
-	// blindspot, fine-chunk counts. This is the run-to-date #109 curve.
+	// blindspot, fine-chunk counts. This is the run-to-date curve.
 	IntraGauges map[string]float64 `json:"intra_gauges"`
 }
 
@@ -253,8 +254,8 @@ type dailyDelta struct {
 //     when simNow ≥ Duration, a few jittered steps past the tick, so the
 //     trailing partial day would otherwise be uncaptured). finalize emits day N
 //     with the EXACT end-of-run summary values, which is what makes the LAST
-//     daily record equal the end-of-run summary (the #120 correctness
-//     invariant) and "day-N of a long run == an Nd run" valid.
+//     daily record equal the end-of-run summary (the CORRECTNESS
+//     INVARIANT) and "day-N of a long run == an Nd run" valid.
 type dailySnapshotWriter struct {
 	gen         *generator
 	day         int
@@ -295,8 +296,9 @@ func (w *dailySnapshotWriter) onDayClose(h *scenarios.Harness, _ int, simDate ti
 // end-of-run summary is computed, using the EXACT summary inputs — the final
 // histogram, the final spine population (liveThreads), and the summary's
 // p50/p95/p99 — so the record's run_to_date equals the end-of-run summary by
-// construction (#120 correctness invariant). simDate is the run's final pinned
-// instant. It must be called exactly once, after the last onDayClose.
+// construction (the CORRECTNESS INVARIANT on dailyRecord). simDate is the
+// run's final pinned instant. It must be called exactly once, after the last
+// onDayClose.
 func (w *dailySnapshotWriter) finalize(h *scenarios.Harness, simDate time.Time, liveThreads int, p50, p95, p99 float64) {
 	durations := h.Metrics.HistogramSnapshot(scenarios.MetricTurnDurationMs)
 	w.appendRecord(h, simDate, durations, liveThreads, p50, p95, p99)
@@ -330,7 +332,7 @@ func (w *dailySnapshotWriter) appendRecord(h *scenarios.Harness, simDate time.Ti
 
 	// Run-to-date sim-derived gauges from the SAME pure function the end-of-run
 	// summary uses — fed the run-to-date liveThreads + percentiles. At finalize
-	// these are the exact end-of-run values (the #120 correctness invariant).
+	// these are the exact end-of-run values (the CORRECTNESS INVARIANT).
 	intra := computeIntraThreadGauges(w.gen, liveThreads, p50, p95, p99)
 
 	turns := h.Metrics.CounterValue(scenarios.MetricTurns)
@@ -352,20 +354,20 @@ func (w *dailySnapshotWriter) appendRecord(h *scenarios.Harness, simDate time.Ti
 			// recordCosineOpsMeasured uses for the end-of-run gauge), NOT off
 			// metricRecallQueryCosineOps — that gauge is only Set at end-of-run,
 			// so reading it here would leave every INTERIOR day stuck at 0 even on
-			// an embedding-live run (#120 interior-record bug). The recaller's
+			// an embedding-live run. The recaller's
 			// CosineOps()/RecallQueries() accumulate throughout the run, so this is
 			// a true run-to-date value; 0 on the mock path, where the perf bend is
 			// honestly unmeasurable. At finalize this equals the summary's gauge by
-			// construction (one source) — the #120 last-record==summary invariant.
+			// construction (one source) — the last-record==summary invariant.
 			RecallQueryCosineOps: liveCosineOpsPerQuery(h),
-			// recall_index_flush_calls is the OBSERVED §6.5 flush cost (#126), read
+			// recall_index_flush_calls is the OBSERVED fine-tier flush cost, read
 			// run-to-date via h.FlushCostRunToDate (drained-counter + live session) —
 			// NOT a shadow-modeled value (computeIntraThreadGauges no longer computes
 			// it) and NOT off the end-of-run gauge (which is only Set at finalize, so
 			// reading it here would leave interior days stuck at 0). Because the read
 			// adds the LIVE session it tracks correctly on every interior day, not
 			// just after a restart drain. At finalize this equals the summary's gauge
-			// by construction (one FlushCostRunToDate source) — the #120
+			// by construction (one FlushCostRunToDate source) — the
 			// last-record==summary invariant, exactly as cosine_ops.
 			RecallIndexFlushCalls:    flushCallsRunToDate(h),
 			RecallIntraDescentDiverg: h.Metrics.CounterValue(scenarios.MetricRecallIntraDescentDivergence),
@@ -440,13 +442,13 @@ func liveCosineOpsPerQuery(h *scenarios.Harness) float64 {
 	return 0
 }
 
-// flushCallsRunToDate reads the OBSERVED §6.5 flush-CALL count run-to-date
-// (#126) for the daily record's named field, via h.FlushCostRunToDate (drained
+// flushCallsRunToDate reads the OBSERVED fine-tier flush-CALL count run-to-date
+// for the daily record's named field, via h.FlushCostRunToDate (drained
 // counter + live session). Single source of truth shared with the end-of-run
 // gauge (recordFlushCostObserved), so the LAST daily record's
-// recall_index_flush_calls equals the summary gauge by construction (the #120
-// invariant). Returns 0 before any flush fired (e.g. a rung too short to scroll
-// the main thread past the assembly window).
+// recall_index_flush_calls equals the summary gauge by construction. Returns
+// 0 before any flush fired (e.g. a rung too short to scroll the main thread
+// past the assembly window).
 func flushCallsRunToDate(h *scenarios.Harness) float64 {
 	calls, _ := h.FlushCostRunToDate()
 	return float64(calls)
@@ -462,14 +464,13 @@ func recordCosineOpsMeasured(h *scenarios.Harness) {
 	h.Metrics.Set(metricRecallQueryCosineOps, liveCosineOpsPerQuery(h))
 }
 
-// recordFlushCostObserved surfaces the OBSERVED §6.5 fine-tier flush cost
-// (#126) as the end-of-run gauges. h.FlushCostRunToDate sums the run-total
-// counter (sessions drained at each RestartSession) with the live session's
-// not-yet-drained count, giving the whole-run flush cost the §6.2 debt-cap +
-// dormancy policy actually paid — the real number, not the old
-// scrolled-out/turn.EmbeddingDebtCap estimate. Reading from the SAME
-// FlushCostRunToDate the daily snapshot reads makes the last daily record equal
-// the summary by construction (the #120 invariant), exactly as cosine_ops does.
+// recordFlushCostObserved surfaces the OBSERVED fine-tier flush cost as the
+// end-of-run gauges. h.FlushCostRunToDate sums the run-total counter (sessions
+// drained at each RestartSession) with the live session's not-yet-drained
+// count, giving the whole-run flush cost the debt-cap + dormancy policy
+// actually paid. Reading from the SAME FlushCostRunToDate the daily snapshot
+// reads makes the last daily record equal the summary by construction,
+// exactly as cosine_ops does.
 func recordFlushCostObserved(h *scenarios.Harness) {
 	calls, chunks := h.FlushCostRunToDate()
 	h.Metrics.Set(metricRecallIndexFlushCalls, float64(calls))

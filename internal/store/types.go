@@ -2,8 +2,8 @@ package store
 
 import "mempro/internal/memops"
 
-// SymbolRecord is one line of symbols.jsonl (spec §2.4). Derived inverse
-// index: symbol → threads where it appears.
+// SymbolRecord is one line of symbols.jsonl. Derived inverse index:
+// symbol → threads where it appears.
 type SymbolRecord struct {
 	Symbol         string              `json:"symbol"`
 	Threads        []string            `json:"threads"`

@@ -6,7 +6,7 @@ package sim
 // `just test` and gates CI. It uses model.MockEmbedder (deterministic
 // feature-hashing, no network), so it validates the WIRING and the METRIC
 // MATH, NOT recall QUALITY: a feature-hashing vectorizer is not semantic,
-// so it cannot demonstrate the drift-robustness #96 is about. The REAL
+// so it cannot demonstrate embedding recall's drift-robustness. The REAL
 // gap-closure measurement is run by the user via
 // `just LIVE_EMBEDDING=true DURATION=… sim` against the live
 // Qwen3-Embedding-8B embedder on reaper — this test cannot and does not
@@ -50,7 +50,7 @@ func mockEmbedderRecaller(ops memops.MemoryOps) measure.Recaller {
 // assert recall quality (MockEmbedder is not semantic) — only that the
 // machinery runs end-to-end and stays network-free.
 func TestSimEmbeddingHeadToHead_Machinery(t *testing.T) {
-	// SUITE BUDGET (#94 R4): this rung drives a fixed 24h sim profile whose
+	// SUITE BUDGET: this rung drives a fixed 24h sim profile whose
 	// hard gates arm only under live flags; under the mock default it just
 	// re-proves plumbing TestSim already covers. Opt it out of the default
 	// suite so `just test` stays inside the sim-package timeout budget; run
@@ -134,7 +134,7 @@ func TestSimEmbeddingHeadToHead_Machinery(t *testing.T) {
 		t.Error("no wander probe hops observed over the rung — cannot confirm per-hop embedding buckets emit")
 	}
 
-	// 4) Per-hop intra-thread embedding buckets (#109/#111 Finding B
+	// 4) Per-hop intra-thread embedding buckets (symbolic-vs-embedding
 	//    head-to-head): for every hop the symbolic intra probe observed
 	//    (recall_intra_hop_recall obs > 0), the embedding-observed bucket must
 	//    be present and a valid ratio, on the SAME denominator as the symbolic
@@ -163,7 +163,7 @@ func TestSimEmbeddingHeadToHead_Machinery(t *testing.T) {
 		}
 	}
 
-	// 5) Per-turn-depth intra-thread embedding buckets (#109 H2 quality curve,
+	// 5) Per-turn-depth intra-thread embedding buckets (H2 quality curve,
 	//    turn-depth axis): the SIBLING of (4) on the turn-depth axis. For every
 	//    depth bucket the symbolic predicted curve observed
 	//    (recall_intra_recall_bydepth obs > 0), the embedding-observed bucket
@@ -202,9 +202,9 @@ func TestSimEmbeddingHeadToHead_Machinery(t *testing.T) {
 // TestSimNoEmbedder_HeadToHeadAbsent is the negative control: the mock
 // acceptance path (nil Recaller → symbolic-only default) must emit NONE of
 // the embedding head-to-head series, so the symbolic-only summary and the
-// acceptance gates are provably unaffected by the #98 wiring.
+// acceptance gates are provably unaffected by the embedder wiring.
 func TestSimNoEmbedder_HeadToHeadAbsent(t *testing.T) {
-	// SUITE BUDGET (#94 R4): the negative-control companion to
+	// SUITE BUDGET: the negative-control companion to
 	// TestSimEmbeddingHeadToHead_Machinery — same fixed 24h profile, moved
 	// out of the default suite for the same reason. Run via
 	// `just sim-shadow-slow-test`.

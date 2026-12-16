@@ -17,7 +17,7 @@ import (
 // readCounter writes the run's metrics blob to a temp file and returns the
 // named counter (0 if absent). The metrics package exposes no in-memory
 // getter; round-tripping through the on-disk schema is the supported read
-// path and matches what the §9.4 baseline comparison actually consumes.
+// path and matches what the baseline comparison actually consumes.
 func readCounter(t *testing.T, run *metrics.Run, name string) int64 {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "m.json")
@@ -343,7 +343,7 @@ func TestScenario_RecallFidelity_Smoke(t *testing.T) {
 	RunScenario(t, sc)
 }
 
-// TestRuntimeEmitsMatchFireMarker is the #2 log-marker CONTRACT TEST. The
+// TestRuntimeEmitsMatchFireMarker is the log-marker CONTRACT TEST. The
 // harness measures symbolic recall by substring-scraping internal/turn's
 // plain-text turn-close log for the markerMatchFire string (fireSetForMarker).
 // That coupling is a silent-failure seam: a runtime edit to the log string

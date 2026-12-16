@@ -182,7 +182,7 @@ func TestRunEmptyResponsePersistentConversational(t *testing.T) {
 // TestRunEmptyThenFetchThenTagRepromptAllCausesCapped — the full worst
 // case of the three-cause bound (≤ 3 re-prompts, ≤ 4 streams): response 1
 // is empty (→ empty-response re-prompt), response 2 tags a thread outside
-// Layer B (→ §5.5 missing-thread re-prompt), response 3 is tag-less with
+// Layer B (→ missing-thread re-prompt), response 3 is tag-less with
 // buffered edits (→ missing-tag re-prompt), response 4 drains and binds.
 // Four streams total, all three causes spent once, no owner-default.
 func TestRunEmptyThenFetchThenTagRepromptAllCausesCapped(t *testing.T) {

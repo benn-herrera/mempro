@@ -1,6 +1,6 @@
-// Package dedup holds the working-set content dedup primitives of spec
-// §3.9: content identifiers, write-time diffs, excerpt identifier lines,
-// the composition plan and the retention keep set.
+// Package dedup holds the working-set content dedup primitives: content
+// identifiers, write-time diffs, excerpt identifier lines, the
+// composition plan and the retention keep set.
 //
 // The package is pure: no I/O, no dependency on other internal packages,
 // and no knowledge of file names, the index format or expansion delimiters; the only text it renders is an excerpt identifier line.
@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// Default dedup.* parameters from spec §2.6.1, fixed at their defaults.
-// Names mirror the directive keys.
+// Default dedup.* directive parameters, fixed at their defaults. Names
+// mirror the directive keys.
 const (
 	// DiffLiteralThreshold is the dedup.diff-literal-threshold default:
 	// a diff at or above this fraction of the content size it is
@@ -53,7 +53,7 @@ func Diff(oldContent, newContent string) (diff string, kept bool) {
 // fuzzy context matching), correctness is fully exercised by the
 // round-trip tests, and a hand-rolled implementation keeps the package
 // free of a diff dependency. The unified-diff text emitted here is the
-// format the LLM sees (spec §3.9.3).
+// format the LLM sees.
 
 // splitLines splits s into lines, preserving the information needed to
 // reconstruct s byte-exactly. Each returned element retains its

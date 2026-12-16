@@ -7,7 +7,7 @@ import (
 
 // perStepInvariants resolves the invariant list to run after a step,
 // applying the derived-day-tick heavy-cadence policy when the scenario
-// opted into it (§3.5/M1).
+// opted into it.
 //
 //   - A step with an explicit Step.Invariants list bypasses the policy
 //     entirely: that exact list runs (the step is expressing a precise
@@ -17,12 +17,12 @@ import (
 //     scenarios are short and want the per-step assurance).
 //   - Otherwise the cheap subset fires every step; the heavy subset
 //     fires on a step that closed at least one sim-day — i.e. the DERIVED
-//     day index (SimDayIndex of the slaved pinnedClock, §3.4) ticked past
-//     h.lastClosedDay. This is the SAME tick the day-close fires on (M1:
-//     heavy-invariant firing and day-close were one nextHeavyAt `if`;
-//     they fold onto one derived trigger). runStep does the actual
-//     advance of lastClosedDay + the per-day onSimDayClose fires, AFTER
-//     these heavy invariants have run on settled state.
+//     day index (SimDayIndex of the slaved pinnedClock) ticked past
+//     h.lastClosedDay. This is the SAME tick the day-close fires on:
+//     heavy-invariant firing and day-close share one derived trigger.
+//     runStep does the actual advance of lastClosedDay + the per-day
+//     onSimDayClose fires, AFTER these heavy invariants have run on settled
+//     state.
 func perStepInvariants(h *Harness, step Step) []InvariantCheck {
 	if len(step.Invariants) > 0 {
 		return step.Invariants

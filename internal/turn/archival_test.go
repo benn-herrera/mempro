@@ -16,8 +16,8 @@ import (
 	"mempro/internal/store"
 )
 
-// #94 R3b: the §3.8 archival drain is BARRIER-ONLY — it fires inside the
-// day barrier's B1, which the turn pipeline triggers via the pre-turn
+// The archival drain is BARRIER-ONLY — it fires inside the day
+// barrier's archival step, which the turn pipeline triggers via the pre-turn
 // MaybeDayBarrier poll (top of RunWithInfo). These tests drive that path
 // end-to-end: seed pressure, advance the pinned clock past a day
 // boundary, run ONE turn, and assert the drain + working-set eviction.

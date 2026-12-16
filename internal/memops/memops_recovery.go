@@ -32,22 +32,22 @@ const (
 	TurnContentResponse TurnContentKind = "response"
 )
 
-// PendingKind classifies a PendingCompletion request (#94 R3b, F4).
+// PendingKind classifies a PendingCompletion request.
 type PendingKind string
 
 const (
 	// PendingBarrier — an op=barrier marker was found: the day barrier
-	// for Day was interrupted and must be completed (the §2.3 idempotent
+	// for Day was interrupted and must be completed (the idempotent
 	// barrier-recovery routine).
 	PendingBarrier PendingKind = "barrier"
 	// PendingArchival — an op=archival marker was found: a standalone
 	// archival batch was interrupted and must be roll-forward completed
-	// (F1 — never reset, never re-archived as drift).
+	// (never reset, never re-archived as drift).
 	PendingArchival PendingKind = "archival"
 )
 
-// PendingCompletion is core recovery's typed "finish this" request
-// (#94 R3b §2.6): the recovery orchestrator DETECTS an in-flight
+// PendingCompletion is core recovery's typed "finish this" request: the
+// recovery orchestrator DETECTS an in-flight
 // barrier/archival scope (on marker presence alone) and returns it
 // here with the marker left in place; the ADAPTER — which owns the
 // archival batch, both repo handles, and the day-commit — completes it
@@ -74,7 +74,7 @@ type RecoveryReport struct {
 	// Reconcile returns to the application.
 	Pending *PendingCompletion
 
-	// ScopedRestored names the paths the §2.7 quarantine-and-proceed
+	// ScopedRestored names the paths the quarantine-and-proceed
 	// posture made whole after quarantining their offending bytes
 	// (persistent B2/B6 verify failure at the barrier): canonical paths
 	// are scoped-restored from primary HEAD (always spine-good); derived

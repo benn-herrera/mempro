@@ -56,9 +56,8 @@ func TestParseNewTopicLiteral(t *testing.T) {
 	}
 }
 
-// TestParseUnclosedInnerNewTopic pins the §5.1.2 unclosed-inner-literal
-// tolerance (the 2026-07-16 1d live run's dominant miss shape, 364/380):
-// within an otherwise-valid `*topic: ... *` wrapper, the thread-list token
+// TestParseUnclosedInnerNewTopic pins the unclosed-inner-literal
+// tolerance (the dominant live-run miss shape): within an otherwise-valid `*topic: ... *` wrapper, the thread-list token
 // `*new-topic` (leading asterisk, closing asterisk dropped) is the
 // new-topic sentinel, normalized to the canonical closed form.
 func TestParseUnclosedInnerNewTopic(t *testing.T) {
@@ -233,8 +232,7 @@ func TestParseEmptyThreadList(t *testing.T) {
 // tag whose anchor list normalizes to empty is now a VALID tag, not
 // ErrNoTopicTag. The tag's job is thread binding (the valid thr_42 list
 // satisfies it); anchors are an advisory per-turn contribution, and 0
-// anchors is legal (a vague-start emission, spec §5.1 / §2.7.x). This
-// reverses the prior tag-validity contract deliberately.
+// anchors is legal (a vague-start emission).
 func TestParseEmptyAnchorListIsValid(t *testing.T) {
 	in := "*topic: thr_42 []*\nbody"
 	got, err := Parse(in)
@@ -303,7 +301,7 @@ func TestParseWhitespaceInAnchorList(t *testing.T) {
 
 func TestParseTrailingCommaInThreads(t *testing.T) {
 	// A trailing comma in the thread list yields an empty entry which fails
-	// the §5.1.2 alternation. The whole tag is rejected.
+	// the thread-list alternation. The whole tag is rejected.
 	in := "*topic: thr_1, [a, b, c, d]*\nbody"
 	_, err := Parse(in)
 	if !errors.Is(err, ErrNoTopicTag) {
@@ -312,7 +310,7 @@ func TestParseTrailingCommaInThreads(t *testing.T) {
 }
 
 func TestParseTagNotOnOwnLine(t *testing.T) {
-	// The §5.1.2 regex anchors with ^...$ in multi-line mode; anything other
+	// The topic-tag regex anchors with ^...$ in multi-line mode; anything other
 	// than whitespace on the same line invalidates the match.
 	in := "prefix *topic: thr_1 [a, b, c, d]* suffix\n"
 	_, err := Parse(in)
@@ -390,11 +388,9 @@ func TestPreambleScanLineCapExhausted(t *testing.T) {
 	}
 }
 
-// --- Bare new-topic alias (§5.1.2 deterministic-tier absorption of the
-// probe-observed unwrapped wire shape — 2026-07-15 elicitation probe
-// round 3, signature (b)). The alias
-// is strict: line-anchored, bracket pair required, same anchor-list
-// grammar. ---
+// --- Bare new-topic alias (deterministic-tier absorption of the
+// probe-observed unwrapped wire shape). The alias is strict:
+// line-anchored, bracket pair required, same anchor-list grammar. ---
 
 func TestParseBareNewTopicAlias(t *testing.T) {
 	in := "*new-topic* [Trefoil, body-topology]\nbody"
@@ -405,7 +401,7 @@ func TestParseBareNewTopicAlias(t *testing.T) {
 	if want := []string{NewTopicLiteral}; !reflect.DeepEqual(got.Tag.Threads, want) {
 		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
 	}
-	// The alias shares the canonical anchor-list grammar, including §2.7.2
+	// The alias shares the canonical anchor-list grammar, including symbol
 	// normalization.
 	if want := []string{"trefoil", "body-topology"}; !reflect.DeepEqual(got.Tag.Anchors, want) {
 		t.Errorf("Anchors: got %v, want %v", got.Tag.Anchors, want)
@@ -490,8 +486,9 @@ func TestParseAliasAndCanonicalShareFirstValidMatchRule(t *testing.T) {
 }
 
 func TestPreambleScanBareNewTopicAlias(t *testing.T) {
-	// The streaming-side authority (stream-filter suppression, §5.5 timing,
-	// D6 missing-tag trigger) must accept the alias exactly like Parse.
+	// The streaming-side authority (stream-filter suppression, mid-turn
+	// fetch timing, missing-tag re-prompt trigger) must accept the alias
+	// exactly like Parse.
 	buf := []byte("*new-topic* [a, b]\nbody")
 	start, end, found, done := PreambleScan(buf)
 	if !found || !done {

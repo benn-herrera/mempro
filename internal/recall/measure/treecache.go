@@ -10,26 +10,25 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// The #111 Inc C persisted summary-tree sidecar. It lives beside the .vec in
+// The persisted summary-tree sidecar. It lives beside the .vec in
 // .recall-cache/threads/ and is the SAME kind of derived, gitignored,
-// staleness-keyed, per-thread artifact (design within-thread-summary-
-// hierarchy.md §6): the within-thread summary tree, persisted so it survives
-// across sessions like the Inc-3 vector cache and need not be re-clustered /
-// re-summarized at every startup.
+// staleness-keyed, per-thread artifact: the within-thread summary tree,
+// persisted so it survives across sessions like the vector cache and need
+// not be re-clustered / re-summarized at every startup.
 //
-// Layout (under the gitignored, never-canonical .recall-cache/ — I5/W5):
+// Layout (under the gitignored, never-canonical .recall-cache/):
 //
 //	.recall-cache/
 //	  threads/thr_<id>.vec    coarse + chunks + chunk_hashes + watermark
 //	  threads/thr_<id>.tree   this file — topology + node vectors + leaf
 //	                          turn-numbers + per-node childrenHash + root hash
 //
-// Format is JSON v0.1, the same D-B reasoning as .vec: derived, not human-
+// Format is JSON v0.1, for the same reasons as .vec: derived, not human-
 // edited, correctness-first. Leaf VECTORS are NOT stored here — they live in
 // the .vec, the single source of truth (DRY); a leaf node records only its
 // turn number and chunk_hash, and its vector is rehydrated from the loaded
 // fine tier by turn number on LoadTrees. Deleting .recall-cache/ (incl every
-// .tree) costs only CPU at the next consolidation, never data (W5).
+// .tree) costs only CPU at the next consolidation, never data.
 
 // treeFileExt is the per-thread summary-tree sidecar extension.
 const treeFileExt = ".tree"
@@ -38,10 +37,10 @@ func (c *vecCache) treePath(threadID string) string {
 	return filepath.Join(c.threadsDir(), threadID+treeFileExt)
 }
 
-// treeFile is one thread's persisted summary tree (#111 Inc C §6). RootHash
-// is the composed childrenHash the tree was built against — the staleness key
-// the read path compares against the current leaves (treeUsable). Root is the
-// recursive topology.
+// treeFile is one thread's persisted summary tree. RootHash is the composed
+// childrenHash the tree was built against — the staleness key the read path
+// compares against the current leaves (treeUsable). Root is the recursive
+// topology.
 type treeFile struct {
 	ThreadID string    `json:"thread_id"`
 	RootHash string    `json:"root_hash"`
@@ -50,7 +49,7 @@ type treeFile struct {
 
 // treeNode is one persisted summary node. An internal node carries its
 // EXEMPLAR SET in Vectors (the max-cosine descent key, derived — not in the
-// .vec; #111 Finding A) and its Children; a leaf carries TurnNumber +
+// .vec) and its Children; a leaf carries TurnNumber +
 // ChunkHash and no Children/Vectors (its single-element exemplar set is its
 // own chunk vector, rehydrated from the .vec-loaded fine tier by turn
 // number, DRY). ChildrenHash is the node's composed childrenHash: a
@@ -68,7 +67,7 @@ type treeNode struct {
 	Children     []*treeNode `json:"children,omitempty"`
 }
 
-// WriteTree persists threadID's summary tree to its .tree sidecar (§6 write-
+// WriteTree persists threadID's summary tree to its .tree sidecar (write-
 // through). A nil tree removes any stale sidecar (the thread dropped below the
 // build threshold, or lost its tree). leafHashByTurn supplies each leaf's
 // chunk_hash so node childrenHashes compose from the existing .vec key (DRY).
@@ -102,9 +101,9 @@ func (c *vecCache) WriteTree(ctx context.Context, threadID string, tree *scoring
 
 // serializeNode recursively converts a scoring tree into the persisted form,
 // composing each node's childrenHash from the existing leaf chunk hashes
-// (DRY, §6). Leaf nodes drop their vectors (rehydrated from the .vec on
-// load); internal nodes keep their exemplar SET (the derived max-cosine
-// descent key, not in the .vec; #111 Finding A).
+// (DRY). Leaf nodes drop their vectors (rehydrated from the .vec on load);
+// internal nodes keep their exemplar SET (the derived max-cosine descent key,
+// not in the .vec).
 func serializeNode(n *scoring.SummaryNode, leafHashByTurn map[int]string) *treeNode {
 	if len(n.Children) == 0 {
 		h := leafHashByTurn[n.Leaf.TurnNumber]

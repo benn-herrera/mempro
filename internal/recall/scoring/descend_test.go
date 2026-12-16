@@ -100,7 +100,7 @@ func unitNoisy(dim, axis int, perturb float64) []float64 {
 // TestDescendChunks_W1_RecallPreservation is the headline test: for a
 // tree built from N leaves, DescendChunks must return the SAME top-Kf
 // leaf set that flat ProposeChunks over the same N leaves returns —
-// within the beam (design W1 / §7.1, divergence == 0). The test asserts
+// within the beam (W1, divergence == 0). The test asserts
 // EXACT set equality (the beam tolerance asserted here is ZERO
 // divergence: with semantically-clustered leaves and beam k=4, every
 // flat top-Kf leaf is reachable). A query that exposed a beam miss would
@@ -201,7 +201,7 @@ func TestCosineCounter_DescentBendsBelowFlat(t *testing.T) {
 //   - Subtree DECOY: a tight cluster on axis 0, whose centroid summary
 //     strongly matches the query (axis 0). Its leaves are near-misses.
 //   - Subtree TARGET: a HETEROGENEOUS cluster whose centroid summary
-//     points nowhere near the query (a heterogeneous average — the §1
+//     points nowhere near the query (a heterogeneous average — the
 //     "summary averages a heterogeneous cluster" case) — yet it CONTAINS
 //     the single best leaf, an exact axis-0 match.
 //
@@ -260,7 +260,7 @@ func TestDescendChunks_W3_Beam(t *testing.T) {
 	})
 
 	t.Run("beam k=2 recovers the best leaf", func(t *testing.T) {
-		// Limit is the net's MINIMUM floor (#111 Finding A), not a hard cap:
+		// Limit is the net's MINIMUM floor, not a hard cap:
 		// the terminal returns leaf 99 PLUS any clearly-related decoy leaves,
 		// so we assert leaf 99 is RECOVERED and ranks first, not that exactly
 		// one leaf returns.
@@ -310,7 +310,7 @@ func TestDescendChunks_FrontierBound(t *testing.T) {
 	}
 }
 
-// TestDescendChunks_Net_DenseCluster is THE #111 Finding A headline test: it
+// TestDescendChunks_Net_DenseCluster is THE relevance-net headline test: it
 // reproduces the live W1 failure structurally and shows the relevance net
 // fixes it. The live diagnosis: a dense intra-thread cluster of leaves all
 // scoring 0.80–0.83 (all clearly-related) split across branches; the fixed
@@ -444,12 +444,12 @@ func intersectCount(a, b map[int]struct{}) int {
 }
 
 // TestDescendChunks_Net_SparseUnchanged asserts the relevance net collapses
-// to the old fixed top-K in a SPARSE region (#111 Finding A negative
-// constraint): when few branches/leaves clear ClearlyRelated, the min-k floor
-// governs and the result equals the pre-net top-K. The fixture has ONE
-// query-related cluster and BeamWidth+3 near-orthogonal ones (cosine ~0), so
-// only the one cluster's branch is clearly-related — the net adds nothing
-// beyond the beam floor, and descent == flat exactly as before.
+// to the old fixed top-K in a SPARSE region (the net must not change
+// sparse-region results): when few branches/leaves clear ClearlyRelated,
+// the min-k floor governs and the result equals the pre-net top-K. The
+// fixture has ONE query-related cluster and BeamWidth+3 near-orthogonal ones
+// (cosine ~0), so only the one cluster's branch is clearly-related — the net
+// adds nothing beyond the beam floor, and descent == flat exactly as before.
 func TestDescendChunks_Net_SparseUnchanged(t *testing.T) {
 	const dim = 32
 	query := func() []float64 { v := make([]float64, dim); v[0] = 1; return v }()

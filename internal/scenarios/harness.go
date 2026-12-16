@@ -1,4 +1,4 @@
-// Package scenarios is the spec §9.4 scenario-test fabric: the
+// Package scenarios is the scenario-test fabric: the
 // instrument by which the architectural thesis is empirically verified.
 //
 // Each Scenario is a named end-to-end story driven through the real
@@ -70,15 +70,14 @@ type cacheSweeper interface {
 }
 
 // treeRebuilder is the narrow optional interface a Recaller may satisfy to
-// (re)build its per-thread within-thread summary trees (#111 / design
-// within-thread-summary-hierarchy.md §9.3). measure.Service implements it
-// (RebuildTrees). Like cacheSweeper it is operational state the adapter's
-// Consolidate cannot reach, so the harness drives it from runSleepCycle —
-// OFFLINE, in the sleep pass, never on the turn loop (W6). It runs AFTER the
-// cache sweep so the trees summarize a settled leaf set (§5.3 ordering). The
-// returned count is the recall_intra_tree_rebuild_calls trip-wire metric
-// (§7.2 / fork F-B). A recaller that does not implement it (the nil-embedder
-// default) is not driven.
+// (re)build its per-thread within-thread summary trees. measure.Service
+// implements it (RebuildTrees). Like cacheSweeper it is operational state
+// the adapter's Consolidate cannot reach, so the harness drives it from
+// runSleepCycle — OFFLINE, in the sleep pass, never on the turn loop. It
+// runs AFTER the cache sweep so the trees summarize a settled leaf set. The
+// returned count is the recall_intra_tree_rebuild_calls trip-wire metric. A
+// recaller that does not implement it (the nil-embedder default) is not
+// driven.
 type treeRebuilder interface {
 	RebuildTrees(ctx context.Context) (int, error)
 }
@@ -91,16 +90,16 @@ type treeRebuilder interface {
 // ("strict-miss" / "tie" / "tree-mismatch"; empty when 0). measure.Service
 // implements it. The harness calls it on intra-probe steps (Step.W1Engaged
 // set) on an embedding-live run and accumulates BOTH recall_intra_descent_
-// divergence (a REPORTED approximation-drift measure, #119 — a nonzero means
-// the approximate tree substituted a within-Kf leaf, not necessarily lost
-// recall; exact recall is the #117 tier) AND the
+// divergence (a REPORTED approximation-drift measure — a nonzero means the
+// approximate tree substituted a within-Kf leaf, not necessarily lost
+// recall; exact recall is the ExhaustiveIntraScan tier) AND the
 // classification tally (recall_intra_w1_*), at the SAME call site and moment,
 // so the two are structurally consistent. Accumulating the class here — not
 // reading it from a Service atomic post-run — is what makes the tally survive
 // the per-session Service instance churn a RestartSession step causes: each
 // RestartSession installs a fresh Service whose W1 atomics start at 0, so a
 // probe that classified a strict-miss on an earlier instance would be lost to
-// a post-run read of the final instance's atomic (the #111 bug). A recaller
+// a post-run read of the final instance's atomic. A recaller
 // without it (symbolic-only default) is not probed.
 type intraDivergenceProbe interface {
 	IntraThreadDivergence(ctx context.Context, queryText, engaged string) (int, string)
@@ -141,24 +140,23 @@ var SimClockStart = time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)
 const SimDayLength = 24 * time.Hour
 
 // SimWorkdayStart is the offset into a midnight bucket at which the work
-// day begins (08:00), per §3.3. dayStart(N) = SimClockStart +
-// N·SimDayLength + SimWorkdayStart + jitter. RNG-free — added after the
-// single jitter draw (§5/m4), so it does not perturb the determinism
-// draw order.
+// day begins (08:00). dayStart(N) = SimClockStart + N·SimDayLength +
+// SimWorkdayStart + jitter. RNG-free — added after the single jitter draw,
+// so it does not perturb the determinism draw order.
 const SimWorkdayStart = 8 * time.Hour
 
 // SimDayIndex is the one derivation of "which simulated day": the floored
 // number of whole SimDayLength buckets between SimClockStart and clock.
 // Both the generator and the harness call THIS — same formula AND same
 // value (the harness's pinnedClock is a slaved copy of the generator's
-// emitted Step.At, §3.4) — so the day-close tick is unambiguous, not a
+// emitted Step.At) — so the day-close tick is unambiguous, not a
 // reconstruction that can drift against a rival grid.
 func SimDayIndex(clock time.Time) int {
 	return int(clock.Sub(SimClockStart) / SimDayLength)
 }
 
 // simDayCloseDate is the grid-exact, jitter-free instant at which sim-day
-// N closes: SimClockStart + N·SimDayLength (§3.5/M2). The day-close STAMP
+// N closes: SimClockStart + N·SimDayLength. The day-close STAMP
 // must be this canonical instant, NOT the jittered Step.At that triggered
 // the crossing — under the midnight anchor a jittered trigger would
 // truncate to different calendar dates either side of midnight and break
@@ -192,14 +190,14 @@ type Step struct {
 	// identify which step failed in a multi-step scenario.
 	Annotation string
 
-	// PreEvents are §3.0 deltas emitted BEFORE the user.prompt delta
+	// PreEvents are deltas emitted BEFORE the user.prompt delta
 	// for this step, sharing the same TurnNumber. Use for scenarios
 	// that exercise tool.result, user.shell-capture, or other
 	// non-user.prompt sources of context modification within a turn.
 	// The harness wires these into turn.RunWithDeltas.
 	PreEvents []turn.Delta
 
-	// ExpectedRecallMatches is the §3.4 recall-fidelity ground truth
+	// ExpectedRecallMatches is the recall-fidelity ground truth
 	// for this step: the set of thread IDs the harness expects to
 	// observe `spine.match-fire` records for during turn close. Set
 	// semantics — duplicate IDs and ordering are not significant.
@@ -212,7 +210,7 @@ type Step struct {
 	//                     step is measured: emits 1/1/1 on agreement.
 	//   - non-nil set   → exact-set expectation. The harness records
 	//                     per-step precision / recall / F1 into the
-	//                     §9.4 metrics blob. Whether a mismatch fails
+	//                     metrics blob. Whether a mismatch fails
 	//                     the test depends on RecallMode.
 	ExpectedRecallMatches []string
 
@@ -314,7 +312,7 @@ const (
 	// recall_fidelity_adversarial_* series and never fails the test.
 	// For adversarial probes (vocabulary drift, stop-word leak,
 	// false friends) whose underperformance is the measurement, not a
-	// defect — the §9.4 baseline comparison is where regressions in
+	// defect — the baseline comparison is where regressions in
 	// these numbers surface.
 	RecallMeasureOnly
 )
@@ -346,16 +344,16 @@ type StepFeedback struct {
 	// matchFireSet semantics). RecallMatchFires == len(RecallMatchFireIDs).
 	// A StepSource needs the IDs (not just the count) to score
 	// per-candidate coherence: the within-thread wander hop-graded probe
-	// (#96) asks "did the runtime surface THIS specific abandoned-topic
+	// asks "did the runtime surface THIS specific abandoned-topic
 	// thread?", which the count alone cannot answer when a collision could
 	// fire a different thread. nil on the zero-feedback drainSteps path.
 	RecallMatchFireIDs []string
 
 	// EmbedMatchFireIDs is the set of thread IDs that fired
 	// `spine.embed-match-fire` on the just-run turn (de-duplicated, sorted —
-	// embedMatchFireSet semantics). Non-nil only on an embedding-in-loop run
-	// (#98); nil on the symbolic-only default and the zero-feedback drainSteps
-	// path. A StepSource that measures per-candidate recall (the #96
+	// embedMatchFireSet semantics). Non-nil only on an embedding-in-loop
+	// run; nil on the symbolic-only default and the zero-feedback drainSteps
+	// path. A StepSource that measures per-candidate recall (the
 	// abandoned-topic wander probe) reads it to record whether the EMBEDDING
 	// layer surfaced the specific probed thread, parallel to RecallMatchFireIDs
 	// for the symbolic layer — the per-hop head-to-head gap-closure view.
@@ -363,17 +361,17 @@ type StepFeedback struct {
 
 	// IntraMatchFireIDs is the set of thread IDs that fired
 	// `spine.intra-match-fire` on the just-run turn (de-duplicated, sorted —
-	// intraMatchFireSet semantics). It is the §7 intra-thread (fine-tier)
+	// intraMatchFireSet semantics). It is the intra-thread (fine-tier)
 	// analogue of EmbedMatchFireIDs: non-empty only when an embedder is
 	// installed AND the engaged thread's scrolled-out early content matched
-	// the query (the #109 case); nil on the symbolic-only default and the
-	// zero-feedback drainSteps path. A StepSource that measures intra-thread
-	// recall (the #109 intra-thread probe) reads it to record whether the
+	// the query; nil on the symbolic-only default and the zero-feedback
+	// drainSteps path. A StepSource that measures intra-thread recall (the
+	// intra-thread probe) reads it to record whether the
 	// runtime surfaced the engaged long thread for a probe of its early
 	// scrolled-out slot, scored per hop against the shadow-chunk oracle.
 	IntraMatchFireIDs []string
 
-	// RecallFetchedIDs is the thread IDs the just-run turn's §3.4 recall
+	// RecallFetchedIDs is the thread IDs the just-run turn's recall
 	// fetched into Layer B — one per `recall.accept` line, in log order,
 	// which is the order the runtime promoted them. A StepSource that
 	// mirrors Layer-B residency applies them after the turn's engagement.
@@ -394,7 +392,7 @@ type StepFeedback struct {
 	// can never produce a `spine.match-fire` again. It is the same
 	// archival-recoverability predicate recordRecallFidelity applies to a
 	// declared expected set, exposed to a StepSource that measures recall
-	// against a target WITHOUT declaring it as an expected match (the #96
+	// against a target WITHOUT declaring it as an expected match (the
 	// abandoned-topic probe, which must stay out of the
 	// recall_fidelity_adversarial_* series). A StepSource MUST forgive an
 	// observation whose target is not recoverable, or it counts archival as
@@ -405,7 +403,7 @@ type StepFeedback struct {
 	// RuntimeLayerB is a snapshot of the runtime's authoritative Layer-B
 	// membership (turn.State.ActiveThreads) AFTER the just-run turn —
 	// the thread IDs the working set renders as full bodies, most-recently-
-	// engaged first, capped at Budget.BTopK. It is the §2.6.1 layer.b set
+	// engaged first, capped at Budget.BTopK. It is the layer.b set
 	// the runtime actually holds, exposed so a StepSource that keeps its own
 	// shadow model of Layer-B residency can cross-check the shadow against
 	// the real thing. Before this field the
@@ -450,7 +448,7 @@ type StepSource interface {
 // pre-built scenario and an on-demand generator share RunScenario's one
 // drive loop. It ignores the feedback — a fixed list never branches.
 //
-// It is also the §3.4 shim that stamps the authoritative Step.At for
+// It is also the shim that stamps the authoritative Step.At for
 // handwritten scenarios: a handwritten step sets only the relative
 // TimeDelta, so sliceSource integrates a running base (SimClockStart + Σ
 // TimeDelta) and stamps At, so the harness drive loop sees At on every
@@ -551,7 +549,7 @@ type Scenario struct {
 	// first close, 2 for the second, …) and simDate is the GRID-EXACT close
 	// instant simDayCloseDate(N) = SimClockStart + N·SimDayLength — NOT the
 	// jittered Step.At that triggered the crossing, so consecutive simDates
-	// are exactly 24h apart (sim_date contiguity, §3.5/M2). It fires in
+	// are exactly 24h apart (sim_date contiguity). It fires in
 	// lockstep with that day's heavy-invariant firing (one fire per crossed
 	// day; the catch-up loop fires each intervening day with its own grid
 	// date), AFTER the step's turn has committed and the heavy invariants
@@ -559,7 +557,7 @@ type Scenario struct {
 	// is settled.
 	//
 	// The generic harness owns the trigger; the sim supplies the handler
-	// (a daily run-to-date stats snapshot, #120). It never fires when
+	// (a daily run-to-date stats snapshot). It never fires when
 	// HeavyInvariantCadence is 0 (legacy per-step harness users — every
 	// handwritten scenario — are unaffected) or when the field is nil.
 	OnSimDayClose func(h *Harness, day int, simDate time.Time)
@@ -632,7 +630,7 @@ type Scenario struct {
 
 // validate fails loud on contradictory or no-op-inducing Scenario field
 // combinations whose violation is otherwise a SILENT no-op or silent
-// wrong-mode — the class of bug #9 targets: a field set in good faith that
+// wrong-mode — the class of bug it targets: a field set in good faith that
 // the run quietly ignores, so the author believes a behavior is armed when
 // it can never fire. Each check below corresponds to a hidden contract
 // documented only in a field doc-comment on Step/Scenario; validate makes
@@ -740,7 +738,7 @@ type Harness struct {
 
 	// pinnedClock is the deterministic time the turn.State clock
 	// returns. It defaults to a fixed instant; a Step.TimeDelta advances
-	// it before that step's turn so §3.5 wall-clock decay can be
+	// it before that step's turn so wall-clock decay can be
 	// exercised. runStep is single-goroutine, so no synchronization is
 	// needed.
 	pinnedClock time.Time
@@ -766,7 +764,7 @@ type Harness struct {
 	// started with. Zero = fire heavy invariants every step (legacy
 	// behavior). When > 0 the harness folds BOTH the heavy-invariant
 	// firing AND the day-close onto the DERIVED day tick (SimDayIndex of
-	// the slaved pinnedClock), not a rival nextHeavyAt grid (§3.5/M1).
+	// the slaved pinnedClock), not a rival nextHeavyAt grid.
 	heavyCadence time.Duration
 
 	// lastClosedDay is the SimDayIndex of the last sim-day the harness has
@@ -775,15 +773,15 @@ type Harness struct {
 	// SimDayIndex(pinnedClock) and closes every day in (lastClosedDay,
 	// cur] — one heavy-invariant firing + one onSimDayClose per crossed
 	// day, each stamped with its own grid-exact date simDayCloseDate(k).
-	// In normal operation §3.3's 8am mid-bucket anchor means at most one
+	// In normal operation the 8am mid-bucket anchor means at most one
 	// crossing per step; the catch-up loop is correct by construction for
 	// the legitimate multi-day jump (a future vacation path) too. Starts
 	// at 0 — day 0 is the run's first day and never "closes" before any
 	// turn runs. Meaningless when heavyCadence == 0.
 	lastClosedDay int
 
-	// onSimDayClose is Scenario.OnSimDayClose — the per-sim-day-close handler
-	// (#120). Fired once per crossed derived-day tick, in lockstep with the
+	// onSimDayClose is Scenario.OnSimDayClose — the per-sim-day-close
+	// handler. Fired once per crossed derived-day tick, in lockstep with the
 	// day's heavy-invariant firing. simDay is the running 1-based count of
 	// closes fired so far; it is the `day` argument passed to the handler.
 	// nil/zero-cadence => never fires.
@@ -800,8 +798,8 @@ type Harness struct {
 	// nil for the symbolic-only default. runStep drives it per thread created.
 	indexer threadIndexer
 
-	// liveClient is Scenario.LiveClient — the inference-in-loop chat client
-	// (#98). When non-nil it is installed on State.Client instead of the
+	// liveClient is Scenario.LiveClient — the inference-in-loop chat
+	// client. When non-nil it is installed on State.Client instead of the
 	// scripted mock; runStep then skips the per-step SetResponse and
 	// restartSession rebuilds the session against it (not the mock). liveModel
 	// rides along onto State.Model. nil on every mock scenario.
@@ -846,7 +844,7 @@ func (h *Harness) installRecaller(t testing.TB, state *turn.State) {
 }
 
 // NewMockResponseWithTag is the common-case constructor for a Step's
-// MockResponse: a §5.1 topic tag built from threads + anchors followed
+// MockResponse: a topic tag built from threads + anchors followed
 // by the body text. Threads is typically a single entry — either
 // "*new-topic*" for thread creation or "thr_<n>" for engagement. Anchors
 // is the 4–8-element list the model would emit alongside the tag.
@@ -862,7 +860,7 @@ func NewMockResponseWithTag(threads []string, anchors []string, body string) mod
 
 // PinnedClock returns the harness's current pinned simulated time — the instant
 // turn.State's clock returns, advanced by each Step.TimeDelta. Post-run it is the
-// run's final simulated instant. Read-only; used by the #120 daily-snapshot
+// run's final simulated instant. Read-only; used by the daily-snapshot
 // finalize to stamp the last record's sim_date. Safe to call post-run (runStep is
 // single-goroutine within RunScenario, which has returned by then).
 func (h *Harness) PinnedClock() time.Time {

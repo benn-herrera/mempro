@@ -20,12 +20,12 @@ import (
 	"mempro/internal/store"
 )
 
-// Crashpoints for the R4 W-ARCH matrix: the op=archival marker scope
-// boundaries (#94 R3) plus the F1 batch sub-window boundaries (#94 R3b
-// §7 — the load-bearing new ones: each must have a scenario that kills
-// there, drives the adapter's completion, and asserts a fully-archived,
-// stamped, single-deletion-commit terminal with no reset and no
-// re-archive-as-drift). Registered at import time for the coverage gate.
+// Crashpoints for the archival crash matrix: the op=archival marker scope
+// boundaries plus the batch sub-window boundaries (each must have a
+// scenario that kills there, drives the adapter's completion, and asserts
+// a fully-archived, stamped, single-deletion-commit terminal with no
+// reset and no re-archive-as-drift). Registered at import time for the
+// coverage gate.
 var (
 	cpArchivalPreMarker  = crashpoint.Register("archival.preMarker")
 	cpArchivalPostMarker = crashpoint.Register("archival.postMarker")
@@ -39,7 +39,7 @@ var (
 	cpBatchPostStamp          = crashpoint.Register("archiveBatch.postStamp")
 )
 
-// §3.8 recoverable git-based archival. This file holds the batch
+// Recoverable git-based archival. This file holds the batch
 // ArchiveThreads and RecoverThread — the first callers of internal/autogit
 // from the adapter.
 //
@@ -73,12 +73,12 @@ func threadRelDir(threadID string) string {
 	return path.Join("threads", threadID)
 }
 
-// Checkpoint creates a §3.11 substrate recovery point: it stages the whole
+// Checkpoint creates a substrate recovery point: it stages the whole
 // worktree (Add(".")) and commits it with a message folding in `reason`. The
 // caller drives the cadence (mid-session structural change, session close);
 // this method is the mechanism, not the policy.
 //
-// Target: DAILY, for EVERY Checkpoint (F2). Primary is barrier-exclusive:
+// Target: DAILY, for EVERY Checkpoint. Primary is barrier-exclusive:
 // the day barrier's B2 is the only worktree→primary capture, so
 // this method needs no Repo argument and no caller split. The full
 // Add(".") sweep is also what absorbs hand-edits (recovery cell 3) into
@@ -124,10 +124,10 @@ func (a *FileAdapter) Checkpoint(ctx context.Context, reason string) error {
 	return nil
 }
 
-// Consolidate runs one offline sleep-cycle pass (MemoryOps.Consolidate,
-// task #108). Today the pass is substrate gc — autogit.GC packs the
-// session's accumulated loose git objects and prunes garbage, bounding the
-// home tree's on-disk footprint across long-lived sessions. It is
+// Consolidate runs one offline sleep-cycle pass (MemoryOps.Consolidate).
+// Today the pass is substrate gc — autogit.GC packs the session's
+// accumulated loose git objects and prunes garbage, bounding the home
+// tree's on-disk footprint across long-lived sessions. It is
 // extensible to spine compaction / archival advance later.
 //
 // gc failure is NON-FATAL: consolidation is a pure optimization, so a gc
@@ -140,7 +140,7 @@ func (a *FileAdapter) Consolidate(ctx context.Context, reason string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Scope-boundary contract check + op=sleep scope (#94 R3): the gc's
+	// Scope-boundary contract check + op=sleep scope: the gc's
 	// .git surgery (repack/prune) runs under an op=sleep marker so a crash
 	// mid-gc reconciles as cell 10 (clear marker; git self-heals; caches
 	// self-heal). A conflicting in-flight scope (batch marker OR non-empty
@@ -187,15 +187,14 @@ func (a *FileAdapter) Consolidate(ctx context.Context, reason string) error {
 
 // ArchiveThreads archives a batch of retired threads —
 // the PUBLIC standalone contract: no-in-flight-scope check, op=archival
-// marker, the batch body, marker clear. Under R3b the routine drain is
+// marker, the batch body, marker clear. The routine drain is
 // barrier-homed (B1 calls archiveBatch directly inside the op=barrier
-// scope — F4), but this public entry point remains for explicit callers
-// and keeps the standalone crash path specified (recovery detects the
-// op=archival marker and the adapter roll-forward completes, §2.4
-// cell 8).
+// scope), but this public entry point remains for explicit callers and
+// keeps the standalone crash path specified (recovery detects the
+// op=archival marker and the adapter roll-forward completes, cell 8).
 //
-// The marker is written BEFORE the batch body (F4) and carries the
-// current day (its commits' Mempro-Day, F3); it is cleared only after
+// The marker is written BEFORE the batch body and carries the current
+// day (its commits' Mempro-Day); it is cleared only after
 // the batch fully lands. An error anywhere leaves the marker set — the
 // batch fails loudly into the recovery path (detection → completion)
 // rather than half-releasing.
@@ -204,7 +203,7 @@ func (a *FileAdapter) ArchiveThreads(ctx context.Context, threadIDs []string) (m
 		return memops.ArchiveResult{}, err
 	}
 
-	// Scope-boundary contract check (#94 R3): archival runs strictly
+	// Scope-boundary contract check: archival runs strictly
 	// BETWEEN turns in its own op=archival scope — an in-flight scope of
 	// ANY kind here (batch marker or non-empty turn journal) is a protocol
 	// violation (a turn's window still open, a prior archival's scope
@@ -255,7 +254,7 @@ func (a *FileAdapter) absorbIntoDaily(ctx context.Context, reason string) error 
 	return nil
 }
 
-// archiveBatch is the archival mutation body (#94 R3b, F4): NO marker
+// archiveBatch is the archival mutation body: NO marker
 // I/O and NO scope refusal — it always runs inside an already-open
 // scope (the public ArchiveThreads wrapper's op=archival marker, or the
 // barrier's op=barrier marker for B1 and both roll-forward completion
@@ -607,7 +606,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: load recovered frontmatter: %w", thrID, err)
 	}
 	now := clock.Timeline().Format(time.RFC3339)
-	// Stamp BOTH engagement-recency fields the §3.5 decay scan reads so a
+	// Stamp BOTH engagement-recency fields the decay scan reads so a
 	// just-recovered thread cannot immediately decay and close again, and
 	// so the rebuilt spine record does not silently diverge from the restored
 	// frontmatter (a spine↔frontmatter sync violation checkThreads would not

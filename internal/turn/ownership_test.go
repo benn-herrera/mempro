@@ -86,7 +86,7 @@ func TestMixedTagExistingOwnsNewMetaOnly(t *testing.T) {
 		{Content: "*topic: thr_1, *new-topic* [alpha, beta, gamma, delta]*\nMixed reply."},
 	})
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
-	state.ActiveThreads = []string{"thr_1"} // suppress §5.5 mid-turn fetch
+	state.ActiveThreads = []string{"thr_1"} // suppress mid-turn fetch
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "owner-and-new", io.Discard); err != nil {

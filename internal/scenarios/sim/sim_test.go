@@ -195,7 +195,7 @@ var simBaselineCheck = flag.String("sim.baseline-check", "",
 	"compare the run's metrics blob against the blob at this path")
 
 // parseSimDuration maps the -sim.duration flag value to a span. `1d` is
-// the smoke rung and `1w` is the mock default (the §9.1 acceptance ladder
+// the smoke rung and `1w` is the mock default (the acceptance ladder
 // proper is the day-based 1d/7d smoke + 15d→30d→60d→120d). A bare `<N>d`
 // form (e.g. 30d, 120d) parses as N calendar days, since time.ParseDuration
 // has no day unit. Any other value falls through to time.ParseDuration so
@@ -289,8 +289,8 @@ func TestParseSimDuration(t *testing.T) {
 //     stand-in), scripted mock client (canned-response stand-in), EVERY hard
 //     gate active (recall_unexplained_absence==0, wander coherence, criteria
 //     b/e, closures, R6, determinism). No config load, no endpoint touch, no
-//     skip — this path is byte-for-byte the pre-#98 mock rung.
-//   - -sim.live-embedding on: install the real §3.4 embedder as the recaller
+//     skip.
+//   - -sim.live-embedding on: install the real recall embedder as the recaller
 //     (live config load from test/rundata + endpoint guard, FAIL-not-skip on
 //     missing/unreachable). Mock inference stays, so the recall oracle stays
 //     valid → the symbolic-vs-embedding head-to-head.
@@ -349,7 +349,7 @@ func TestSim(t *testing.T) {
 	}
 
 	// Light sanity band — a smoke rung, not a tuning gate. Derivation
-	// (re-anchored 24h day, SPEC §9.4): a work day is 2 sessions of 6 h
+	// (re-anchored 24h day): a work day is 2 sessions of 6 h
 	// turn-active time = 12 h of per-turn spans. With the 6:1 rapid:work
 	// weighting the mean span is ~(6*RapidGap + 1*WorkGap)/7 = (6*42s +
 	// 252s)/7 = 72 s (the deliberate ~72 s/turn center), so 12 h / 72 s
@@ -387,7 +387,7 @@ func TestSim(t *testing.T) {
 // invocation collide, and stragglers (working-set writer, autogit ops,
 // log appenders) from the prior run race with the new RemoveAll —
 // surfacing as "directory not empty", "log shrank", or spurious
-// invariant failures (MAD review #56 burn-down).
+// invariant failures.
 //
 // clock.Profiling() is the real wall-clock; it is unaffected by the
 // Timeline override the harness installs during a run.
@@ -435,13 +435,13 @@ func reportSleepCycles(t *testing.T, m metricsBlob, d time.Duration) {
 	}
 }
 
-// historyCapForReport mirrors turn.historyCapPerThread (the §2.6.1 hard
-// total cap, default 40) for the rung-summary reporting + R6 tripwire. It
+// historyCapForReport mirrors turn.historyCapPerThread (the hard per-thread
+// history cap, default 40) for the rung-summary reporting + R6 tripwire. It
 // is duplicated here rather than imported because turn.historyCapPerThread
 // is unexported; if that default changes, update this in lockstep.
 const historyCapForReport = 40
 
-// recordLifecycleMetrics folds the anchor-lifecycle §9.4 metrics
+// recordLifecycleMetrics folds the anchor-lifecycle metrics
 // into the run's metrics blob. It draws from two sources, both
 // metrics-package-free at the generator boundary:
 //
@@ -453,7 +453,7 @@ const historyCapForReport = 40
 //   - post-run frontmatter + spine: per-thread ever-central count, history
 //     length, superseded-symbol count, and the projection-churn watermark
 //     ratio (AnchorsProjectedAtTurn / TurnCount). These are the steady-state
-//     signals SOLUTION §5 obliges the sim to show flat across rung length.
+//     signals the sim must show flat across rung length.
 //
 // superseded_precision reuses the harness's global adversarial precision
 // (mean over RecallMeasureOnly steps): low precision is the signal that
@@ -649,7 +649,7 @@ func dayStartBoundaries(steps []scenarios.Step) []dayBoundary {
 	return out
 }
 
-// TestCadence_DayStartsNoPrecession is the #121 regression guard: with the
+// TestCadence_DayStartsNoPrecession is the day-start precession guard: with the
 // re-anchored 24h day, consecutive day-starts are ~24 h apart and stay inside
 // the ±15 min jitter window of base+N*24h — the work pattern does NOT precess.
 // The prior accumulator summed 27.5 h per "day" (6h + 3.5h + 6h + 12h) and
@@ -659,8 +659,8 @@ func dayStartBoundaries(steps []scenarios.Step) []dayBoundary {
 // It spans ≥9 calendar days so it crosses the 7th-day day-off (index 6) AND
 // asserts the WORK days AFTER it (indices 7, 8, …) stay on the grid. This is
 // the gap the original 7-day guard missed: a day-off that fails to occupy a
-// clean 24h grid slot shifts every subsequent work-day's phase (the #121
-// residual — a ~11 h jump observed in a live run), and that shift only shows up
+// clean 24h grid slot shifts every subsequent work-day's phase (a ~11 h
+// jump), and that shift only shows up
 // at boundary 7+, past where the 7-day run ended. The day-off is a CLEAN
 // 24h-preserving grid slot — its own dayIndex slot, on the base+N*24h grid —
 // so work resumes the next day at the SAME phase.
@@ -695,8 +695,8 @@ func TestCadence_DayStartsNoPrecession(t *testing.T) {
 	// introduced any systematic phase shift would push boundary 7+ out of this
 	// window — the regression the 7-day guard could not see.
 	for n, b := range bounds {
-		// Boundaries now sit 8h into the midnight bucket (the work-start offset,
-		// §3.3): anchor = N·dayLength + workdayStart. b.instant is the offset
+		// Boundaries now sit 8h into the midnight bucket (the work-start
+		// offset): anchor = N·dayLength + workdayStart. b.instant is the offset
 		// from the Monday-midnight SimClockStart.
 		anchor := time.Duration(n)*dayLength + scenarios.SimWorkdayStart
 		drift := b.instant - anchor
@@ -725,8 +725,8 @@ func TestCadence_DayStartsNoPrecession(t *testing.T) {
 }
 
 // TestCadence_DayOffPreservesPhase asserts the day-off itself advances the
-// clock by exactly one clean 24h grid slot — phase in == phase out (SPEC
-// §9.4.1). It compares the time-of-day (instant mod 24h, i.e. phase against the
+// clock by exactly one clean 24h grid slot — phase in == phase out. It
+// compares the time-of-day (instant mod 24h, i.e. phase against the
 // base+N*24h grid) of the last WORK boundary BEFORE the day-off with the first
 // WORK boundary AFTER it. They must match within the jitter span: the day-off
 // must add no SYSTEMATIC offset, only the zero-mean ±15 min start fuzz on each
@@ -1018,10 +1018,11 @@ func TestKeepTossTrim_DeterministicAndShrinksLeafSet(t *testing.T) {
 	}
 }
 
-// TestIntraProbeOracle_Completeness is the SPEC §3.4 recall-completeness
-// regression guard on the oracle side (#124, mirroring the runtime's #123 fix):
-// the intra-thread oracle predicts recall for a queried slot's chunk as soon as
-// it scrolls out of the assembly window — there is NO debt-window dead zone. It
+// TestIntraProbeOracle_Completeness is the recall-completeness regression
+// guard on the oracle side, mirroring the runtime's lexical completeness
+// floor: the intra-thread oracle predicts recall for a queried slot's chunk as
+// soon as it scrolls out of the assembly window — there is NO debt-window dead
+// zone. It
 // drives the boundary case the retracted blind-spot model used to predict a
 // MISS: a chunk that scrolled out only a FEW turns ago (cur-turn just past the
 // window, well inside the former blindspot band cur-turn < window+debtCap). The
@@ -1074,8 +1075,8 @@ func TestIntraProbeOracle_Completeness(t *testing.T) {
 		t.Errorf("oracle predicted MISS for a deep-past early chunk re-issuing its own tags; want HIT")
 	}
 	// Recent tail — the early chunk scrolled out only a few turns ago, in the
-	// band that USED to be a debt-window blind spot. Per §3.4 it must STILL
-	// predict a HIT: no dead zone (#123/#124). 8 is an arbitrary small offset
+	// band that USED to be a debt-window blind spot. It must STILL predict a
+	// HIT: no dead zone. 8 is an arbitrary small offset
 	// just past the assembly window, not a cap reference.
 	if p := probe(t, store.ThreadTurnWindow+8); !p.predictHit {
 		t.Errorf("oracle predicted MISS for an early chunk just past the assembly window (former blind spot); want HIT — completeness asserted (§3.4)")
@@ -1083,8 +1084,8 @@ func TestIntraProbeOracle_Completeness(t *testing.T) {
 }
 
 // TestWorkloadInterleaveMetrics_Invariants drains a small deterministic
-// workload and asserts the within-session interleaving telemetry (SPEC
-// §9.1) is populated and structurally consistent. It checks invariants,
+// workload and asserts the within-session interleaving telemetry is
+// populated and structurally consistent. It checks invariants,
 // not exact values (which would be brittle): the four per-session series
 // have equal length (one sample per non-empty session); within each
 // session distinct-thread count ≤ turns and ≥ 1; and the dwell run-length
@@ -1146,13 +1147,13 @@ func TestWorkloadInterleaveMetrics_Invariants(t *testing.T) {
 // the package doc used to flag as untested is now exercised: a
 // generated workload schedules `resume` actions onto recently-dormant
 // threads, each naming a thr_<n> that has fallen out of Layer B. That
-// triggers the §5.5 mid-turn fetch — the runtime aborts the in-flight
+// triggers the mid-turn fetch — the runtime aborts the in-flight
 // stream, fetches the thread, and re-prompts — a second model consult
 // within one turn. The step-indexed mock re-serves the step's response
 // for the re-prompt, so the run completes with no queue desync.
 //
 // The proof is the `topic.re-prompt` log line: it is emitted exactly
-// when the §5.5 fetch fires. A non-zero count over a generated workload
+// when the mid-turn fetch fires. A non-zero count over a generated workload
 // confirms resumption reached the runtime AND that RunScenario drove
 // the two-consult turn cleanly (RunScenario t.Fatalf's on any turn.Run
 // error, so reaching the assertion at all means no desync).
@@ -1165,9 +1166,9 @@ func TestSim_DormantResumptionDrivesMidTurnFetch(t *testing.T) {
 	})
 
 	// Timestamp suffix prevents rundata directory collision with prior
-	// tests in the same `go test` invocation; see MAD review #56
-	// burn-down. Without it, this test reuses the all-zeros sentinel
-	// suffix and races with stragglers from a prior sim run.
+	// tests in the same `go test` invocation. Without it, this test reuses
+	// the all-zeros sentinel suffix and races with stragglers from a prior
+	// sim run.
 	sc.Name = withRunTimestampSuffix(sc.Name)
 
 	h := scenarios.RunScenario(t, sc)
@@ -1213,7 +1214,7 @@ func logEventCount(t *testing.T, h *scenarios.Harness, substr string) int {
 	return count
 }
 
-// metricsBlob mirrors the stable §9.4 metrics-blob schema for the
+// metricsBlob mirrors the stable metrics-blob schema for the
 // fields the rung summary consumes.
 type metricsBlob struct {
 	Counters   map[string]int64     `json:"counters"`
@@ -1400,8 +1401,8 @@ func recordInterleaveMetrics(h *scenarios.Harness, gen *generator) {
 	}
 }
 
-// recordWanderMetrics folds the within-thread wander telemetry (§3.2/§5,
-// criteria (a)/(b)) into the run's metrics blob:
+// recordWanderMetrics folds the within-thread wander telemetry (criteria
+// (a)/(b)) into the run's metrics blob:
 //
 //   - per-thread trajectory shape (criterion a): distinct-topics and
 //     wander-hops histograms, proving threads are non-monotonic (mean > 1,
@@ -1457,7 +1458,7 @@ func recordWanderMetrics(h *scenarios.Harness, gen *generator) {
 		h.Metrics.Set(metricWanderOriginRecallByHops+key+"_obs", float64(total))
 		h.Metrics.Set(metricWanderCoherenceByHops+key,
 			float64(gen.wanderHopCoherent[hop])/float64(total))
-		// Embedding-layer per-hop recall (#98 head-to-head), same denominator
+		// Embedding-layer per-hop recall (head-to-head), same denominator
 		// as the symbolic curve above. Zero at every hop on the mock run
 		// (no embed-match-fires); the gap-closure signal on an embedding-in-
 		// loop run is this curve staying high where the symbolic curve decays.
@@ -1475,8 +1476,8 @@ func recordWanderMetrics(h *scenarios.Harness, gen *generator) {
 	h.Metrics.Set(metricLayerBShadowReverseDivergence, float64(gen.layerBShadowReverseDivergence))
 }
 
-// recordSynthesisMetrics folds the synthesis-thread telemetry (§2.7.3,
-// #47/#42) into the run's metrics blob:
+// recordSynthesisMetrics folds the synthesis-thread telemetry into the run's
+// metrics blob:
 //
 //   - metricSynthesisEvents (counter): synthesis threads created.
 //   - metricSynthesisParents (histogram): parent count per event (= K
@@ -1505,18 +1506,18 @@ func recordSynthesisMetrics(h *scenarios.Harness, gen *generator) {
 	}
 }
 
-// recordIntraThreadMetrics folds the intra-thread recall telemetry (§9.2,
-// #109) into the run's metrics blob — the §4.3 perf-decay series and the
-// intra-thread oracle's hop-recall coherence curve:
+// recordIntraThreadMetrics folds the intra-thread recall telemetry into the
+// run's metrics blob — the perf-decay series and the intra-thread oracle's
+// hop-recall coherence curve:
 //
 //   - coarse_size == T (the I4 check), fine_chunks (total) + _main (the
-//     length axis), the modeled cosine_ops (O(T·D + Kc·C·D), §4.3),
+//     length axis), the modeled cosine_ops (O(T·D + Kc·C·D)),
 //     latency p50/p95/p99 (the I3 gate; sourced from turn_duration_ms), and
 //     the modeled flush call/chunk rate (the cost N pays).
 //   - the per-hop intra-thread recall curve (recall_intra_hop_recall, the
 //     symbolic predicted-recoverability curve — H2, NOT embedding quality),
 //     its _obs denominators and _coherence companions, and the run-total
-//     coherence divergence (the #109 tripwire).
+//     coherence divergence (the tripwire).
 //
 // liveThreads is the final spine size T; p50/p95/p99 are the turn-latency
 // percentiles already computed by the caller. All shadow reads go through the
@@ -1536,18 +1537,18 @@ func recordIntraThreadMetrics(h *scenarios.Harness, gen *generator, liveThreads 
 	// so it stays here as a direct Set — it is not part of the pure shadow-derived
 	// compute the daily snapshot reuses.
 	recordCosineOpsMeasured(h)
-	// OBSERVED §6.5 flush cost (#126): surface the run-total flush counters the
+	// OBSERVED fine-tier flush cost: surface the run-total flush counters the
 	// harness folded from turn.State as the end-of-run gauges. Like cosine_ops
 	// this is read from the live run (here, the harness Counter the
 	// foldFlushCost drain accumulated), NOT the generator shadow, so it Sets
 	// directly here and is not part of the pure computeIntraThreadGauges map.
 	recordFlushCostObserved(h)
-	// W1 divergence classification (#111 §7.1 diagnostic): the strict-miss /
+	// W1 divergence classification (diagnostic): the strict-miss /
 	// tie / tree-mismatch breakdown of recall_intra_descent_divergence is
 	// accumulated by the HARNESS at the per-probe call site (the
 	// recall_intra_w1_* COUNTERS), in lockstep with the divergence counter, so
 	// it survives the per-session Service instance churn a RestartSession step
-	// causes — the #111 fix. The summary below reads those counters directly
+	// causes. The summary below reads those counters directly
 	// (m.Counters), so no post-run remap is needed here. 0 on the mock run; the
 	// headline on a live-embedding run.
 
@@ -1570,9 +1571,8 @@ func recordIntraThreadMetrics(h *scenarios.Harness, gen *generator, liveThreads 
 // name and asserts each tagged field's json tag equals the registry const that
 // owns the same key. Only registry-owned keys are pinned; sim-internal keys
 // (recall_query_cosine_ops) are single-source within this package already and
-// are intentionally not covered here. recall_index_flush_calls became a
-// registry key in #126 (it now crosses the seam — harness writes, sim reads),
-// so it IS pinned here.
+// are intentionally not covered here. recall_index_flush_calls is a registry
+// key (it crosses the seam — harness writes, sim reads), so it IS pinned here.
 func TestMetricKeyTagsMatchRegistry(t *testing.T) {
 	want := map[string]string{
 		"Turns":                    scenarios.MetricTurns,
@@ -1766,8 +1766,8 @@ func absDiff(a, b float64) float64 {
 	return b - a
 }
 
-// TestRecallExpectedMaterializationFilter pins the #100 oracle fix: the
-// execution-time refinement oracle must exclude candidate threads the
+// TestRecallExpectedMaterializationFilter pins the oracle's materialization
+// filter: the execution-time refinement oracle must exclude candidate threads the
 // runtime has not yet materialized on the spine — those whose creating
 // step has not executed (createdAtStep >= materializedBefore). The
 // canonical (generation-time) path passes noMaterializationFilter and must
@@ -1840,7 +1840,7 @@ func TestRecallExpectedMaterializationFilter(t *testing.T) {
 	}
 }
 
-// TestDailyStatsSeries pins the #120 per-sim-day stats series. A short
+// TestDailyStatsSeries pins the per-sim-day stats series. A short
 // multi-day MOCK sim drives the day-close hook; the test then asserts the four
 // load-bearing properties of daily.jsonl:
 //
@@ -1922,8 +1922,8 @@ func TestDailyStatsSeries(t *testing.T) {
 	// finalize reads it from the SAME live source recordCosineOpsMeasured wrote
 	// into metricRecallQueryCosineOps, so the last record must equal the summary
 	// gauge field-for-field (0 on this mock path — no embedder — but the
-	// invariant is pinned regardless). This is the #120 interior-record fix:
-	// interior days now read the live accumulator too, not a stuck end-of-run 0.
+	// invariant is pinned regardless). Interior days read the live accumulator
+	// too, not a stuck end-of-run 0.
 	assertFloatEq(t, "recall_query_cosine_ops", last.RecallQueryCosineOps, m.Gauges[metricRecallQueryCosineOps])
 	// W1 + descent counters.
 	if want := m.Counters[scenarios.MetricRecallIntraDescentDivergence]; last.RecallIntraDescentDiverg != want {
@@ -1976,7 +1976,7 @@ func (f *fakeCosineRecaller) Close() error         { return nil }
 func (f *fakeCosineRecaller) CosineOps() int64     { return f.ops }
 func (f *fakeCosineRecaller) RecallQueries() int64 { return f.queries }
 
-// TestLiveCosineOpsPerQuery pins the #120 interior-record fix: the per-day
+// TestLiveCosineOpsPerQuery pins the interior-record read: the per-day
 // snapshot reads recall_query_cosine_ops from the LIVE recaller's accumulating
 // accessors (CosineOps()/RecallQueries()), NOT from the metricRecallQueryCosineOps
 // gauge that is only Set at end-of-run. Reading the gauge would leave every
@@ -2016,7 +2016,7 @@ func TestLiveCosineOpsPerQuery(t *testing.T) {
 
 // readDailyRecords reads daily.jsonl from a scenario's rundata directory and
 // returns its records in file order. A missing file is a hard failure — the
-// #120 series must exist after a multi-day sim.
+// daily series must exist after a multi-day sim.
 func readDailyRecords(t *testing.T, runHome string) []dailyRecord {
 	t.Helper()
 	path := filepath.Join(runHome, dailyFilename)
@@ -2040,14 +2040,14 @@ func readDailyRecords(t *testing.T, runHome string) []dailyRecord {
 
 // TestDayOffThroughHarness is the harness-level day-off guard — the layer the
 // generator-only cadence tests miss. It drives a
-// ≥9-day MOCK run THROUGH the real harness (runSimRung + the #120 daily series,
+// ≥9-day MOCK run THROUGH the real harness (runSimRung + the daily series,
 // DRY — no parallel plumbing), then asserts the load-bearing day-off properties
 // against daily.jsonl:
 //
 //	(a) exactly one 0-turn day record — the weekly day-off, which emits only the
 //	    SleepCycle marker (no turn); every other day has work turns;
 //	(b) contiguous sim_date — consecutive records are exactly 24h apart (the
-//	    grid-exact close stamp simDayCloseDate, §3.5/M2, makes this hold across
+//	    grid-exact close stamp simDayCloseDate makes this hold across
 //	    the midnight anchor);
 //	(c) the clock advances exactly 24h across the day-off (folded into (b));
 //	(d) day count == int(Duration/dayLength); and
@@ -2075,7 +2075,7 @@ func TestDayOffThroughHarness(t *testing.T) {
 	}
 
 	// (b)+(c) contiguous sim_date: consecutive records are exactly 24h apart —
-	// EVERY record, including the #120 finalize snapshot. All records are dated
+	// EVERY record, including the finalize snapshot. All records are dated
 	// the day they represent via the grid-exact stamp simDayCloseDate(d) =
 	// clockStart + d·dayLength (the interior closes directly; the finalize from
 	// SimDayIndex(pinned), see finalize call site), so contiguity holds through

@@ -6,17 +6,16 @@ import (
 )
 
 // SystemPromptElements carries the inputs needed to assemble the system
-// prompt. Layer fields are pre-rendered strings produced by the working-set
-// composer (spec §3.1, Phase 2.e); this package does not assemble them —
-// it only specifies the slots and stitches them together with the
-// substantive directive content.
+// prompt. Layer fields are pre-rendered strings produced by the
+// working-set composer; this package does not assemble them — it only
+// specifies the slots and stitches them together with the substantive
+// directive content.
 //
 // Empty layer strings are skipped (their section header is omitted) so the
-// prompt stays clean during early Phase 2 work where most layers will be
-// empty.
+// prompt stays clean when a layer has nothing to show.
 type SystemPromptElements struct {
 	LayerE  string // directive files + project conventions
-	LayerA1 string // current project's spine entries (display form per §2.2.2)
+	LayerA1 string // current project's spine entries (display form)
 	LayerA2 string // other projects' compressed digests
 	LayerB  string // actively engaged threads, full content
 	LayerC  string // recently engaged dormant threads, summaries
@@ -30,7 +29,7 @@ memory across projects. The information below is your working context for
 the current turn.`
 
 // TopicTagDirective is the load-bearing instruction to the model about the
-// topic tag emitted at response start (spec §5.1). Exposed so tests can
+// topic tag emitted at response start. Exposed so tests can
 // assert verbatim presence and so a future hot-reload mechanism
 // has a stable identifier to swap.
 //
@@ -74,8 +73,8 @@ After the tag, write your response normally. The runtime parses the tag
 deterministically; getting the format exactly right matters.`, NewTopicLiteral, NewTopicLiteral, NewTopicLiteral)
 
 // TopicTagReminder is the terse system-side reminder appended to the
-// system prompt for the D6 missing-tag re-prompt (spec §3.3 recovery /
-// §5.5 re-issue machinery): the model's previous response omitted the
+// system prompt for the missing-tag re-prompt (re-issued through the
+// mid-turn re-prompt machinery): the model's previous response omitted the
 // required topic tag on a turn whose workspace file edits must bind to a
 // thread, so the request is re-issued with the requirement made
 // unmissable. Exposed like TopicTagDirective so tests can assert verbatim
@@ -94,11 +93,10 @@ start a new thread. The tag must be the first line of your response, even
 if you are only asking a clarifying question — tag your best-guess thread.`, NewTopicLiteral)
 
 // EmptyResponseReminder is the terse system-side reminder appended to the
-// system prompt for the D6 empty-response re-prompt (spec §3.3 recovery,
-// cause=empty-response): the model's previous response carried zero
-// visible content — the reasoning-burn signature observed live (2026-07-15
-// elicitation probe round 3, miss signature (c): the whole completion
-// budget spent on hidden reasoning, nothing emitted). Exposed like
+// system prompt for the empty-response re-prompt (cause=empty-response):
+// the model's previous response carried zero visible content — the
+// reasoning-burn signature observed live (the whole completion budget
+// spent on hidden reasoning, nothing emitted). Exposed like
 // TopicTagReminder so tests can assert verbatim presence in the re-issued
 // request.
 var EmptyResponseReminder = fmt.Sprintf(`PROTOCOL REMINDER — EMPTY RESPONSE

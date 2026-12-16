@@ -10,7 +10,7 @@ import (
 	"mempro/internal/recall/measure"
 )
 
-// TestW1ClassTally_SurvivesRecallerSwap is the #111 regression guard: the W1
+// TestW1ClassTally_SurvivesRecallerSwap is the regression guard: the W1
 // classification tally the harness accumulates from the per-probe class must
 // reach the SAME surface the sim reads (the recall_intra_w1_* COUNTERS in the
 // metrics blob), and must SUM across a recaller swap.

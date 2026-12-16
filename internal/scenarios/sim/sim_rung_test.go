@@ -24,7 +24,7 @@ import (
 // and the live-embedding completeness profile keep the knob off.
 const largeInputRungEveryN = 3
 
-// gatePolicy is the single source of truth for which §9.4 acceptance gates
+// gatePolicy is the single source of truth for which acceptance gates
 // fire as hard t.Errorf asserts versus downgrade to logged observations on a
 // given rung. It replaces the scatter of inline `oracleBlind` / `*liveEmbedding`
 // branches that the gate-evaluation code used to re-test at each decision
@@ -65,7 +65,7 @@ func (p gatePolicy) oracleGatesAssert() bool { return !p.oracleBlind }
 // intraDivergenceAsserts reports whether the intra-thread coherence-divergence
 // tripwire fires as a hard ==0 gate. It holds only on the symbolic MOCK run:
 // not under live inference (oracle blind) and not under live embedding (symbolic
-// oracle ≠ embedding recall by design, #96 — report-only there).
+// oracle ≠ embedding recall by design — report-only there).
 func (p gatePolicy) intraDivergenceAsserts() bool {
 	return !p.oracleBlind && !p.liveEmbedding
 }
@@ -88,16 +88,16 @@ func (p gatePolicy) intraDivergenceAsserts() bool {
 // the token ceiling's ground truth is the model server's token count.
 func (p gatePolicy) tokenCeilingAsserts() bool { return p.oracleBlind }
 
-// completenessFloorAsserts reports whether the B1 §3.4 recall-completeness floor
+// completenessFloorAsserts reports whether the B1 recall-completeness floor
 // gate fires as a hard assert. TRUE iff live embedding is installed: only then
-// does the §3.4 fine tier exist, the debt-window lexical floor (#123) run, and
+// does the embedding fine tier exist, the debt-window lexical floor run, and
 // spine.intra-match-fire fire — so only then is a dead-zone hit observable. On
 // the mock run the intra layer is off (no embedder), so the dead-zone tally is
 // 0/0 and the gate is correctly off. Distinct from intraDivergenceAsserts (the
-// report-only #96 coherence tripwire, which is OFF under live embedding): this
+// report-only coherence tripwire, which is OFF under live embedding): this
 // targets the flush-lag dead-zone subset, where the embedding fine tier cannot
 // cover the target and only the lexical floor can — a VALID assertion under
-// live embedding (design invariant 2).
+// live embedding.
 func (p gatePolicy) completenessFloorAsserts() bool { return p.liveEmbedding }
 
 // rungReport is the write-once-read-many owner of a rung's materialized
@@ -136,8 +136,8 @@ type rungReport struct {
 // runSimRung's recaller argument is the embedding-in-loop seam: the
 // mock acceptance path (TestSim with both toggles off) passes nil → the
 // harness keeps the symbolic-only default recaller, and the run is
-// byte-for-byte the pre-#98 mock rung. The live-embedding path (TestSim under
-// -sim.live-embedding) passes a factory that builds
+// byte-for-byte a mock rung with no embedder. The live-embedding path
+// (TestSim under -sim.live-embedding) passes a factory that builds
 // measure.NewService(ops, embedder); the harness installs it, Prepares the
 // index, and keeps it current via the per-thread-creation AddThread seam.
 //
@@ -236,11 +236,11 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	// shadow-derived stats come from the SAME computeIntraThreadGauges the
 	// end-of-run summary uses, and counters/percentiles are read run-to-date.
 	daily := newDailySnapshotWriter(gen)
-	// Day barrier (#94 R3b §2.1): in the sim, OnSimDayClose is the
+	// Day barrier: in the sim, OnSimDayClose is the
 	// trigger — the poll runs at the deterministic day boundary (the
 	// pre-turn poll in turn.Run would otherwise fire it at the first turn
 	// of the new day; both are guarded, so double-arming is idempotent).
-	// The wrapper also records the §6.3 gauges from the result.
+	// The wrapper also records the day-barrier gauges from the result.
 	sc.OnSimDayClose = func(h *scenarios.Harness, day int, simDate time.Time) {
 		// Usually a no-op: the crossing step's PRE-TURN poll (inside
 		// turn.RunWithInfo) has already sealed, and the harness recorded
@@ -271,7 +271,7 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 
 	// Materialize the telemetry blob: fold every generator-owned series into
 	// h.Metrics, write the blob ONCE, read it back ONCE, and derive the summary
-	// scalars from that single read (the write-once-read-many lifecycle, #6).
+	// scalars from that single read (the write-once-read-many lifecycle).
 	rep := materializeRungMetrics(t, h, gen, wall)
 
 	// Per-sim-day series final record: emit the LAST daily.jsonl record
@@ -281,8 +281,8 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	// day N, carrying the trailing partial day the cadence tick at N×24h does not
 	// catch (the run ends a few jittered steps past the tick). Because it uses the
 	// summary's own inputs, this last record's run_to_date equals the end-of-run
-	// summary by construction — the #120 correctness invariant that lets the
-	// acceptance-ladder rungs be read from the series.
+	// summary by construction — the daily-record correctness invariant that
+	// lets the acceptance-ladder rungs be read from the series.
 	// Date the finalize record grid-exact, consistent with the interior records:
 	// the close stamp is the day-start instant of the final pinned day
 	// (simDayCloseDate(SimDayIndex(pinned)) = SimClockStart + N·SimDayLength), NOT
@@ -305,7 +305,7 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 // materializeRungMetrics folds every generator-owned telemetry series into
 // h.Metrics, writes the metrics blob ONCE, reads it back ONCE, and returns the
 // materialized blob plus the derived summary scalars in a rungReport (the
-// write-once-read-many owner, #6). RunScenario already wrote the blob with the
+// write-once-read-many owner). RunScenario already wrote the blob with the
 // counters/histograms it recorded; this records the remaining generator-derived
 // samples in memory, then performs the single write/read.
 //
@@ -362,7 +362,7 @@ func materializeRungMetrics(t *testing.T, h *scenarios.Harness, gen *generator, 
 	assertThreadIDsWellFormed(t, h)
 	finalPopulation := finalThreadPopulation(t, h)
 
-	// Fold the intra-thread recall telemetry (§9.2, #109): the §4.3 perf-decay
+	// Fold the intra-thread recall telemetry: the perf-decay
 	// series and the intra-thread oracle's per-hop coherence curve. Needs the
 	// final spine size T and the turn-latency percentiles, both now known.
 	recordIntraThreadMetrics(h, gen, finalPopulation, p50, p95, p99)
@@ -391,7 +391,7 @@ func materializeRungMetrics(t *testing.T, h *scenarios.Harness, gen *generator, 
 	}
 }
 
-// logRungSummary writes the rung walk's summary lines (the §9.4 instrument
+// logRungSummary writes the rung walk's summary lines (the measurement
 // readout) — turns, thread population, latency, the anchor-lifecycle /
 // interleaving / wander / intra-thread metric blocks, the per-query cosine-op
 // cost, and the extrapolated six-month floor. It is pure reporting: it makes NO
@@ -490,7 +490,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 	t.Logf("topic dwell run-length:   mean %.2f (consecutive turns on one thread before a cross-topic move)",
 		mean(dwell))
 
-	// Within-thread wander (#96 increment 2). Criterion (a): trajectory shape;
+	// Within-thread wander. Criterion (a): trajectory shape;
 	// criterion (b): current-topic recall holds while abandoned-topic recall
 	// decays with hop distance (the decay is the deliverable, not a failure).
 	topicsDistinct := m.Histograms[metricThreadTopicsDistinct]
@@ -534,13 +534,13 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 		divergence)
 	t.Logf("layerb shadow divergence:   %d (PASS = 0 when runtime follows the plan; shadow LRU vs runtime ActiveThreads)",
 		int(m.Gauges[metricLayerBShadowDivergence]))
-	// The runtime-mirror (rtActive) now models §3.5 closure/decay AND
+	// The runtime-mirror (rtActive) now models closure/decay AND
 	// measurement-carrier displacement, so the reverse direction is a hard ==0
 	// gate on mock rungs (evalRungGates), no longer report-only over-retention.
 	t.Logf("layerb shadow reverse div:  %d (PASS = 0 when runtime follows the plan; runtime-mirror rtActive vs runtime ActiveThreads)",
 		int(m.Gauges[metricLayerBShadowReverseDivergence]))
 
-	// Intra-thread recall (#109, §9.2). The §4.3 perf-decay series (the I3/I4
+	// Intra-thread recall. The perf-decay series (the I3/I4
 	// gates) and the intra-thread oracle's per-hop coherence curve. H2 HONESTY:
 	// the hop-recall curve is the SYMBOLIC shadow-chunk oracle's predicted
 	// recoverability — a COHERENCE signal, not validated user recall.
@@ -565,7 +565,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 	if intraProbeObs == 0 {
 		t.Logf("intra-thread probes:      none this run (rung too short to scroll the main thread past the assembly window + debt cap)")
 	} else if embeddingRun {
-		// Symbolic-vs-embedding intra-thread head-to-head (#109/#111 Finding B):
+		// Symbolic-vs-embedding intra-thread head-to-head:
 		// the SYMBOLIC column is the oracle's predicted/coherence curve (H2), the
 		// EMBEDDING column is the recall users ACTUALLY get. Both scored against the
 		// identical predicted-leaf ground truth on one denominator.
@@ -609,7 +609,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 		}
 	}
 
-	// Intra-thread recall by TURN-DEPTH (#109 H2 quality curve, turn-depth axis)
+	// Intra-thread recall by TURN-DEPTH (H2 quality curve, turn-depth axis)
 	// — the SIBLING of the hop curve, bucketed by how many turns back the
 	// oracle-predicted recall target scrolled out (log-scale, powers of B=16).
 	// REPORT-ONLY characterization (no gate, no floor).
@@ -650,7 +650,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 		}
 	}
 
-	// Intra-thread coherence divergence — the #109 tripwire (its GATE is in
+	// Intra-thread coherence divergence — the tripwire (its GATE is in
 	// evalRungGates; this is the report line). 0 on a clean mock run.
 	intraDivergence := int(m.Gauges[metricRecallIntraCoherenceDivergence])
 	t.Logf("intra-thread coherence divergence: %d (#109 mock PASS = 0; the decay curve is the deliverable, divergence is the failure)",
@@ -667,7 +667,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 	} else {
 		t.Logf("recall_intra_descent_divergence (quality measure): %d over %d W1 probes — descent-vs-flat top-Kf divergence; approximation-drift canary. Nonzero = the heuristic substituted a within-Kf leaf, NOT necessarily lost recall — see the §7.1 classification below and the exact tiers (#117) for guaranteed-exhaustive recall.",
 			descentDivergence, descentProbes)
-		// W1 divergence classification (#111 §7.1 DIAGNOSTIC): strict-miss / tie /
+		// W1 divergence classification (DIAGNOSTIC): strict-miss / tie /
 		// tree-mismatch breakdown — settles whether a divergence is key-quality or
 		// structural. Pure observation; per-probe detail is in logs/.
 		t.Logf("recall_intra_w1 classification: strict_miss=%d tie=%d tree_mismatch=%d (#111 §7.1 diagnostic — strict_miss=real loss/fix keys; tie=equal-cosine/fix tie-break; tree_mismatch=staleness/build edge)",
@@ -685,7 +685,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 	t.Logf("wall-clock runtime: %s", rep.wall.Round(time.Millisecond))
 
 	// Headline output: a LOWER BOUND on the six-month simulation runtime. 62400
-	// is the approximate turn count of the six-month acceptance run (spec §9.1).
+	// is the approximate turn count of the six-month acceptance run.
 	// Scaling the rung's mean per-turn wall cost by it is only a floor: per-turn
 	// cost grows with spine size, and at short rungs the population is small.
 	const sixMonthTurns = 62400
@@ -704,17 +704,17 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 // silently drift apart.
 //
 // The gates: closure-flow liveness; wander coherence-divergence band
-// (criterion b, §4.3); intra-thread coherence-divergence tripwire (#109,
-// mock-only); criterion (e) no-eviction precondition; the R6 history-cap
-// design signal (substrate-invariant, always hard); and the
-// recall_unexplained_absence genuine-loss canary.
+// (criterion b); intra-thread coherence-divergence tripwire (mock-only);
+// criterion (e) no-eviction precondition; the R6 history-cap design signal
+// (substrate-invariant, always hard); and the recall_unexplained_absence
+// genuine-loss canary.
 func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, policy gatePolicy) {
 	t.Helper()
 	m := rep.m
 
 	// Closure: counted from retire.complete log lines. A multi-turn workload
 	// spans enough idle turns to decay-close some threads, so a non-zero count is
-	// the expected, healthy signal that the §3.5 closure flow is live.
+	// the expected, healthy signal that the closure flow is live.
 	if rep.closures == 0 {
 		// Closure depends on which threads the runtime engaged/decayed, which is
 		// plan-driven; under inference-in-loop the real model engages different
@@ -727,7 +727,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 	}
 
 	// Criterion (b) pass condition: oracle and runtime must AGREE per hop. Real
-	// divergence beyond a tiny band means the §4.3 eviction-free coherence
+	// divergence beyond a tiny band means the eviction-free coherence
 	// assumption broke — STOP. A small band absorbs borderline-Jaccard rounding;
 	// a structural break shows up as divergence scaling with obs.
 	divergence := int(m.Gauges[metricWanderCoherenceDivergence])
@@ -763,7 +763,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 	layerBDivergence := int(m.Gauges[metricLayerBShadowDivergence])
 	// Reverse direction: threads the runtime-mirror (rtActive) holds
 	// that the runtime EVICTED. The mirror now models the two documented
-	// legitimate eviction sources (measurement-carrier displacement and §3.5
+	// legitimate eviction sources (measurement-carrier displacement and
 	// turn-idle decay closure — see crossCheckLayerB / the rtActive field doc), so
 	// a residual is a REAL mirror/runtime LRU disagreement, not modeled
 	// over-retention. Same structural, embedder-independent cross-check as the
@@ -792,8 +792,8 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 			layerBDivergence, layerBReverseDivergence)
 	}
 
-	// Intra-thread coherence divergence — the #109 tripwire. SCOPED MOCK-ONLY
-	// (#109/#111 Finding B): the comparison (symbolic shadow-chunk oracle vs the
+	// Intra-thread coherence divergence — the tripwire. SCOPED MOCK-ONLY:
+	// the comparison (symbolic shadow-chunk oracle vs the
 	// runtime's intra fine-tier match-fire) is valid only when both sides are
 	// symbolic. On a live-embedding run the intra tier fires real embeddings,
 	// which legitimately diverge from a symbolic oracle, so it is report-only
@@ -817,14 +817,14 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 	}
 
 	// Criterion (e): max per-thread retained symbol count must stay under the
-	// eviction cap — the no-eviction precondition the oracle's coherence rests on
-	// (§4.3). The generator's own shadow retained set is the authoritative
+	// eviction cap — the no-eviction precondition the oracle's coherence rests
+	// on. The generator's own shadow retained set is the authoritative
 	// per-thread emitted-symbol union; assert its max is below the cap.
 	maxRetained := 0
 	for i := range gen.threads {
 		if gen.isCarrier(i) || gen.isMainThread(i) {
 			// Dedicated measurement carriers absorb the abandoned-topic-probe and
-			// campaign-recall query pollution by design (#96 inc 2); they are
+			// campaign-recall query pollution by design; they are
 			// excluded from the recall oracle on both sides, so their bloated shadow
 			// set is not a no-eviction-coherence hazard and is not counted against
 			// the cap. The Candidate-A main thread is likewise excluded: its
@@ -848,7 +848,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 			maxRetained, historyCapForReport)
 	}
 
-	// R6 (Build-Plan §4): history_len / ever_central must not blow past the hard
+	// R6: history_len / ever_central must not blow past the hard
 	// cap. The cap is a storage invariant the runtime enforces; a max-per-thread
 	// above it would be an unbounded-growth design signal. This is
 	// substrate-invariant (oracle-independent), so it is ALWAYS a hard assert.
@@ -901,7 +901,7 @@ func assertTokenCeiling(t *testing.T, label string, m metricsBlob, policy gatePo
 		// Nothing to assert; stay silent so the mock summary is unchanged.
 		return
 	}
-	// The ceiling VALUE is #127's exported memops.DefaultTokenCeiling
+	// The ceiling VALUE is the exported memops.DefaultTokenCeiling
 	// (token-denominated ~200K whole-request bound). This rung is a CONSUMER of
 	// the ceiling, never a definer: it only MEASURES whether the assembled request
 	// stays within it. Reading the exported const directly keeps it grep-visible
@@ -941,14 +941,14 @@ func checkTokenCeiling(samples []float64) string {
 	return ""
 }
 
-// assertCompletenessFloor is the B1 §3.4 recall-completeness floor gate
-// (invariant 2+3). On a live-embedding run (completenessFloorAsserts) it reads
+// assertCompletenessFloor is the B1 recall-completeness floor gate. On a
+// live-embedding run (completenessFloorAsserts) it reads
 // the flush-lag dead-zone tally (recall_completeness_deadzone_total / _hit) the
 // generator accumulated: probes whose oracle-predicted target chunk landed in
 // the band where the embedding fine tier has no vector yet, so ONLY the bounded
 // lexical floor can surface it. It asserts (a) NON-VACUITY — at least one
-// dead-zone probe was observed (else the rung cannot prove §3.4, design
-// invariant 3), and (b) the floor FIRED — every dead-zone probe was surfaced.
+// dead-zone probe was observed (else the rung cannot prove the floor), and
+// (b) the floor FIRED — every dead-zone probe was surfaced.
 //
 // D7 SPAN-CONDITIONALITY (B1). (a)'s non-vacuity FAIL is armed only when the span
 // COULD structurally scroll a probe into the dead zone — completenessSpanQualifies
@@ -964,13 +964,14 @@ func checkTokenCeiling(samples []float64) string {
 // dead-zone target (no vector, no lexical pass), so _hit < _total and this gate
 // FAILS — exactly what its mutation test checks. It is OFF on the
 // mock run (no embedder → no intra layer → 0/0) and report-only nowhere: under
-// live embedding it is the HARD B1 assertion (the report-only #96 coherence
+// live embedding it is the HARD B1 assertion (the report-only coherence
 // tripwire is a different, whole-range measure — see completenessFloorAsserts).
 func assertCompletenessFloor(t *testing.T, label string, m metricsBlob, policy gatePolicy, gen *generator) {
 	t.Helper()
 	if !policy.completenessFloorAsserts() {
-		// Mock / live-inference-only run: the §3.4 fine tier and its lexical floor
-		// do not run, so there is no dead-zone observation to assert. Silent.
+		// Mock / live-inference-only run: the embedding fine tier and its
+		// lexical floor do not run, so there is no dead-zone observation to
+		// assert. Silent.
 		return
 	}
 	total := int(m.Gauges[metricRecallCompletenessDeadZoneTotal])
@@ -1046,12 +1047,12 @@ func qualifyingCompletenessSpan(span time.Duration, mainThreadTurns, threshold i
 	return (time.Duration(float64(span) * float64(threshold) / float64(mainThreadTurns))).Round(time.Hour)
 }
 
-// checkCompletenessFloor is the PURE B1 §3.4 completeness-floor predicate
+// checkCompletenessFloor is the PURE B1 completeness-floor predicate
 // (testable in isolation by a mutation test): given the
 // flush-lag dead-zone (hit, total) tally from a live-embedding run, it returns a
 // failure message if the gate should fail, or "" if it passes. total==0 is the
-// non-vacuity failure (design invariant 3 — no dead-zone probe was exercised, so
-// §3.4 is unproven); hit<total is the floor-missed failure (the lexical floor
+// non-vacuity failure (no dead-zone probe was exercised, so the floor is
+// unproven); hit<total is the floor-missed failure (the lexical floor
 // did not surface a dead-zone target — the mutation-test signal: disabling
 // debtWindowTurns drives hit below total). Caller has already confirmed
 // completenessFloorAsserts (this runs only on the live-embedding profile).

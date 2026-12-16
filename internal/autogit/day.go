@@ -27,7 +27,7 @@ func CurrentDay() int {
 	return DayIndexOf(clock.Timeline())
 }
 
-// Mempro-Day trailer machinery (#94 R3b §4, F3). Every PRIMARY commit
+// Mempro-Day trailer machinery. Every PRIMARY commit
 // — day-commit, all three archival commits, the cell-12 adopt, and the
 // recovery stamp/roll-forward commits — carries `Mempro-Day: <N>`,
 // the day being sealed or repaired. Consequence: HEADDAY (the trailer of

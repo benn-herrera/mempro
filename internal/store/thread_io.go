@@ -26,9 +26,9 @@ const thrFrontmatterDelimiter = "---"
 // body (the Layer-B byte budget is calibrated to it). It governs only
 // *assembly into context* — NOT on-disk retention. Every turn-excerpt
 // is retained past this window; the retained set is the durable
-// decision-class content the §3.4 chunk-level index embeds for
+// decision-class content the chunk-level recall index embeds for
 // intra-thread recall of early content. Retention is therefore decoupled
-// from the assembly window per SPEC §2.3.
+// from the assembly window.
 //
 // v0.1 best-guess calibration: 512 turn-excerpts is a generous assembly
 // window; the distilled symbol memory persists in frontmatter
@@ -175,8 +175,8 @@ func LoadThreadFrontmatter(paths MemproPaths, threadID string) (memops.ThreadMet
 // ReadThreadBody assembles a thread's body from its turn-excerpts. It
 // reads only the ASSEMBLY window — at most the most-recent
 // ThreadTurnWindow excerpts — of the retained set: retention keeps every
-// excerpt for the §3.4 chunk index, but assembly into context is bounded
-// by the window per SPEC §2.3. Excerpts are read newest-first
+// excerpt for the chunk recall index, but assembly into context is
+// bounded by the window. Excerpts are read newest-first
 // (highest-numbered first); when byteBudget > 0, reading also stops once
 // the accumulated size reaches the budget, so a caller reads only ~budget
 // worth of recent excerpts. byteBudget <= 0 reads the whole assembly
@@ -272,7 +272,7 @@ func readExcerptList(turnsDir string, refs []excerptRef) ([]memops.ThreadExcerpt
 // thread: the at-most maxN turn-excerpts that have scrolled out of the
 // most-recent ThreadTurnWindow assembly window but sit immediately below it —
 // the recent tail that is durable on disk yet (in the live runtime) may not
-// yet be in the §3.4 fine-tier embedding index. It is the on-disk completeness
+// yet be in the fine-tier embedding index. It is the on-disk completeness
 // floor for the recall-completeness invariant: the recall path
 // scans this bounded set so durable content in the async-flush lag window is
 // still findable, with no unbounded per-query scan.
@@ -505,7 +505,7 @@ func parseTurnHeading(line string) int {
 //
 // Every excerpt is retained past ThreadTurnWindow, which bounds only
 // what ReadThreadBody assembles into context; retention keeps every
-// excerpt as the durable source the §3.4 chunk index embeds for
+// excerpt as the durable source the chunk recall index embeds for
 // intra-thread recall of early content. An excerpt scrolling out of the
 // assembly window is a logical "embedding debt" event tracked by the
 // turn loop (it knows the thread's turn count), not an on-disk change.

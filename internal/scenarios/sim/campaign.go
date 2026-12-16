@@ -82,7 +82,7 @@ type campaign struct {
 // AnchorProjectionMax (8), so the climbing destination Counts outrank the
 // LOWEST origin symbols out of the top-max projection (→ superseded) while
 // the rest of origin stays active. That partial supersession is what lets
-// the abandoned-premise / drift-origin query still clear the §3.4 Jaccard
+// the abandoned-premise / drift-origin query still clear the recall Jaccard
 // threshold (the union stays tight) while genuine supersession still
 // occurs — a maximal destination flood would supersede ALL origin but
 // dilute the union so far that abandoned-premise recall collapses to 0,
@@ -183,7 +183,7 @@ func (g *generator) campaignEngage(tt turnType, c *campaign, anchorTags []string
 		userInput = fmt.Sprintf("working on #%s", anchorTags[0])
 	}
 
-	// Append the thread's salt (§2.2/§3.4) and record the FULL extracted
+	// Append the thread's salt and record the FULL extracted
 	// set (userInput #-tags ∪ model anchors + salt) into the shadow retained
 	// set so campaign threads share the same oracle bookkeeping as normal
 	// threads (DRY: one emission path, one extraction rule). The salt
@@ -224,21 +224,21 @@ func (g *generator) firstEngagement(idx int) bool {
 // campaignRecall builds a recall-opportunity step that issues querySymbols
 // (origin or destination tags) on a turn that engages the DEDICATED
 // MEASUREMENT CARRIER, declaring the campaign thread as the expected match.
-// The campaign thread is not engaged this turn, so the §3.4 recall scan can
+// The campaign thread is not engaged this turn, so the recall scan can
 // surface it; the step carries bucket so the outcome is tallied
 // post-feedback. suppressEpisode keeps it out of the miss→refinement loop.
 // vagueTurn (>0) records the became-matchable turn for the vague oracle.
 //
 // The carrier (not a real recall-candidate thread) absorbs the query
 // #-tags' permanent accretion, so the campaign measurement never inflates
-// a genuine thread's retained set past the eviction cap (the #96 inc-2
-// invariant — the same fix as the wander probe).
+// a genuine thread's retained set past the eviction cap (the same fix as
+// the wander probe).
 func (g *generator) campaignRecall(tt turnType, c *campaign, querySymbols []string, bucket string, vagueTurn int) bufStep {
 	campIdx := c.threadIdx
 	engageIdx, carrierCreated := g.measurementCarrier()
 
 	// The query is a natural line mentioning the campaign's symbols as
-	// #-tags so the runtime extracts them and the §3.4 layer fires against
+	// #-tags so the runtime extracts them and symbolic recall fires against
 	// the campaign thread's history.
 	var mentions strings.Builder
 	for i, s := range querySymbols {
@@ -253,7 +253,7 @@ func (g *generator) campaignRecall(tt turnType, c *campaign, querySymbols []stri
 	// The carrier's model tag re-emits the QUERY symbols (not its own slot
 	// tags), so the turn's coalesced query set Q is exactly the query
 	// symbols — user #-mentions and model anchors agree. Emitting unrelated
-	// tags would dilute Q below the §3.4 threshold and mask the campaign
+	// tags would dilute Q below the recall threshold and mask the campaign
 	// thread's match. Record the carrier's accretion into the shadow so it
 	// stays internally consistent with what the runtime folds into the
 	// carrier's history_symbols; the carrier is excluded from the

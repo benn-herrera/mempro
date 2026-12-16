@@ -122,10 +122,10 @@ func eventThreadID(line, marker, idPrefix string) (string, bool) {
 // The three `spine.*-match-fire ` log markers the harness scrapes to
 // reconstruct each recall layer's observed match set. These are the
 // contract with internal/turn's turn-close logging — a runtime edit to
-// any of these strings silently zeros the corresponding recall series
-// (#2). markerMatchFire is the symbolic Jaccard layer; markerEmbedMatchFire
-// the layer-2 embedding-cosine analogue; markerIntraMatchFire the §7
-// intra-thread (fine-tier) analogue. TestRuntimeEmitsMatchFireMarker pins
+// any of these strings silently zeros the corresponding recall series.
+// markerMatchFire is the symbolic Jaccard layer; markerEmbedMatchFire the
+// layer-2 embedding-cosine analogue; markerIntraMatchFire the intra-thread
+// (fine-tier) analogue. TestRuntimeEmitsMatchFireMarker pins
 // the symbolic marker against a real turn so a string drift fails loudly.
 const (
 	markerMatchFire      = "spine.match-fire "
@@ -168,11 +168,11 @@ func embedMatchFireSet(lines []string) []string {
 	return fireSetForMarker(lines, markerEmbedMatchFire)
 }
 
-// intraMatchFireSet returns the §7 intra-thread (fine-tier) match set
+// intraMatchFireSet returns the intra-thread (fine-tier) match set
 // (markerIntraMatchFire). The runtime logs this line at turn close whenever
 // the engaged thread's scrolled-out early content matched the query
 // (turn/recall.go), so on an embedding-in-loop run it is the observed
-// intra-thread recall set the §8.2 shadow-chunk oracle scores per hop. Empty
+// intra-thread recall set the shadow-chunk oracle scores per hop. Empty
 // on the symbolic-only default (no embedder → the intra pass never fires).
 func intraMatchFireSet(lines []string) []string {
 	return fireSetForMarker(lines, markerIntraMatchFire)
@@ -196,8 +196,8 @@ func recallFetchedIDs(lines []string) []string {
 }
 
 // recordEmbedRecallFidelity records the embedding layer's per-step
-// precision/recall/F1 into the parallel embed_recall_fidelity_* series
-// (#98). It mirrors recordRecallFidelity's scoring but against the
+// precision/recall/F1 into the parallel embed_recall_fidelity_* series.
+// It mirrors recordRecallFidelity's scoring but against the
 // embedding match set, and never asserts — the embedding layer is the
 // gap-closure measurement, not a gate.
 //
@@ -284,8 +284,8 @@ func recallFidelityFromSets(expSet, actSet map[string]struct{}) (precision, reca
 }
 
 // recoverability classifies an expected/probed thread ID against the live
-// recall surface, the shared verdict both recall-measurement sites apply
-// (#7). The three cases mirror VerifyThreadAccounting's disjoint union:
+// recall surface, the shared verdict both recall-measurement sites apply.
+// The three cases mirror VerifyThreadAccounting's disjoint union:
 type recoverability int
 
 const (
@@ -304,7 +304,7 @@ const (
 )
 
 // classifyRecoverability is the single source of truth for the
-// archival-forgiveness rule (#7/#97/#100/#101): given a thread ID and the
+// archival-forgiveness rule: given a thread ID and the
 // live-spine + archived sets, decide whether it is on-spine, forgivably
 // archived, or an unexplained absence. Callers own the counter/return-shape
 // side effects (the two sites differ: one batches two counters, the other
@@ -320,7 +320,7 @@ func classifyRecoverability(id string, liveSpine, archived map[string]struct{}) 
 	return recovUnexplained
 }
 
-// recordRecallFidelity is the §9.4 metrics-blob writer for one step's
+// recordRecallFidelity is the metrics-blob writer for one step's
 // recall-fidelity observation. When expected is nil the step is
 // unmeasured (counted but no precision/recall/F1 sample).
 //
@@ -343,8 +343,8 @@ func classifyRecoverability(id string, liveSpine, archived map[string]struct{}) 
 // embedding head-to-head scores the identical forgiven ground truth.
 // An unmeasured step (expected == nil) returns (nil, 0).
 //
-// liveSpine is the in-scope live-spine ID set runStep already read this turn
-// (#11): passing it in avoids a redundant per-step O(threads) ReadSpine that
+// liveSpine is the in-scope live-spine ID set runStep already read this
+// turn: passing it in avoids a redundant per-step O(threads) ReadSpine that
 // re-derived a value already in hand.
 func recordRecallFidelity(t *testing.T, h *Harness, idx int, label string, mode RecallFidelityMode, expected, actual []string, liveSpine map[string]struct{}) ([]string, int) {
 	t.Helper()
@@ -354,10 +354,10 @@ func recordRecallFidelity(t *testing.T, h *Harness, idx int, label string, mode 
 	}
 
 	// Archival-recoverability filter: a step's expected set may name a
-	// thread that has since been archived (the §3.8 recoverable git-based
+	// thread that has since been archived (the recoverable git-based
 	// archival path), which takes it OFF the live recall surface for v0.1
 	// (it stays preserved + recoverable via explicit fetch). Counting such
-	// a thread as a recall miss understates the §3.4 algorithm's true
+	// a thread as a recall miss understates the recall algorithm's true
 	// performance, so drop it from the expected set before scoring an
 	// inherently-LIVE recall score. An expected thread that is off the
 	// spine but NOT in the archive.archived log is an unexplained absence —

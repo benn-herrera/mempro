@@ -1,8 +1,8 @@
 // Package crashpoint is the deterministic kill-point seam for
-// crash-stability testing (#94, Wave R1). It places named hooks at every
-// point the recovery matrix (Wave R4) needs to simulate a process kill,
-// and lets a test "crash" execution at exactly one of those points and
-// then drive recovery against the resulting on-disk state.
+// crash-stability testing. It places named hooks at every point the
+// recovery matrix needs to simulate a process kill, and lets a test
+// "crash" execution at exactly one of those points and then drive
+// recovery against the resulting on-disk state.
 //
 // # Production cost
 //
@@ -10,8 +10,8 @@
 // test ever calls Arm — At and Armed cost a single atomic.Bool load and
 // return immediately. There is no map lookup, no lock, no allocation on
 // the hot path. This is why the seam is a *runtime* opt-in rather than a
-// build-tagged one: per CONVENTIONS.md, //go:build-gated code is excluded from
-// the normal compile and bit-rots silently. Keeping the hooks in the
+// build-tagged one: //go:build-gated code is excluded from the normal
+// compile and bit-rots silently. Keeping the hooks in the
 // always-compiled path means a refactor that breaks a call site fails the
 // build immediately, and the negligible unarmed cost buys that safety.
 //

@@ -2,13 +2,12 @@ package memops
 
 import "errors"
 
-// This file holds the domain types and sentinel errors for §3.8
-// recoverable git-based archival (task #99). They are part of the
-// MemoryOps port's contract but are kept in their own file because they
-// form a self-contained concern.
+// This file holds the domain types and sentinel errors for recoverable
+// git-based archival. They are part of the MemoryOps port's contract but
+// are kept in their own file because they form a self-contained concern.
 //
-// Substrate-agnostic naming policy (ARCHITECTURE.md "Port abstraction
-// policy"): the only substrate-leaking values permitted at this layer
+// Substrate-agnostic naming policy: the only substrate-leaking values
+// permitted at this layer
 // are the opaque hash strings — CommitHash and TreeHash carry git object
 // hashes but the port treats them as opaque recovery tokens, not as a
 // git concept the application reasons about. Field names otherwise
@@ -17,7 +16,7 @@ import "errors"
 
 // ArchiveEntry is one line of the archive index — the lookup record for a
 // thread that has been moved off the active spine into deep-cold,
-// recoverable storage (spec §3.8 / §2.1). The deletion commit identified
+// recoverable storage. The deletion commit identified
 // by CommitHash is the canonical store; this entry is the lookup. Losing
 // the index never loses the data: the commit remains reachable by git
 // history regardless.

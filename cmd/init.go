@@ -25,7 +25,7 @@ initial commit. Re-running over an existing home is a near no-op.`,
 			return err
 		}
 		ops := fileadapter.NewFileAdapter(paths)
-		// The READ-ONLY §9.1 gate variant. `init` must refuse to scaffold
+		// The READ-ONLY home-format gate variant. `init` must refuse to scaffold
 		// over a home written by a newer mempro, but must NOT stamp: the
 		// home may not exist yet, and store.Init already owns the
 		// write-if-missing of version.toml.

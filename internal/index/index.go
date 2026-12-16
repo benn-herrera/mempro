@@ -19,12 +19,12 @@ import (
 )
 
 // rebuildFaultInjector, when installed, is applied to the symbol set every
-// Rebuild is about to write. It exists solely for the #94 crash-injection
-// matrix's fixture (j): forcing a PERSISTENT derived drift — a Rebuild whose
-// output never matches what Check recomputes from the (unchanged) spine —
-// drives the day barrier's B6 quarantine-and-proceed posture, which
-// no natural corruption can exercise because a plain rebuild always
-// re-derives Check-clean output. Production never installs it; the nil check
+// Rebuild is about to write. It exists solely for the barrier's
+// persistent-derived-break test: forcing a PERSISTENT derived drift — a
+// Rebuild whose output never matches what Check recomputes from the
+// (unchanged) spine — drives the day barrier's B6 quarantine-and-proceed
+// posture, which no natural corruption can exercise because a plain
+// rebuild always re-derives Check-clean output. Production never installs it; the nil check
 // is one branch on the cold rebuild path. Kept in the always-compiled path
 // (not build-tagged) for the crashpoint seam's bit-rot reason.
 var (

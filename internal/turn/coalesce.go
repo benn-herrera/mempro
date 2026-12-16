@@ -3,7 +3,7 @@ package turn
 import "mempro/internal/memops"
 
 // coalescedSymbol carries the per-turn record for one normalized symbol:
-// the surface form first observed, the dominant source per spec §2.7.3
+// the surface form first observed, the dominant source
 // (`curator > user > model > deterministic`), and the normalized key
 // itself for convenient iteration. Order of insertion is not preserved;
 // callers that depend on order must sort.
@@ -15,11 +15,11 @@ type coalescedSymbol struct {
 
 // coalesceBuffer is a per-turn accumulator for symbols and thread-IDs
 // observed across the deltas of a single user turn. It is the data
-// structure behind the §3.0.4 "engagement updates fire once per
-// affected thread, with the union as input" contract.
+// structure behind the "engagement updates fire once per affected
+// thread, with the union as input" contract.
 //
-// Symbols are keyed by normalized form; the dominant source per §2.7.3
-// wins on collision. The first surface form seen for a given normalized
+// Symbols are keyed by normalized form; the dominant source wins on
+// collision. The first surface form seen for a given normalized
 // key is preserved as `raw`.
 //
 // Buffer is owned by State; access is single-goroutine within Run.
@@ -38,8 +38,7 @@ func newCoalesceBuffer() *coalesceBuffer {
 // addSymbol records a symbol with provenance. raw is the original surface
 // form (used as `raw` in HistorySymbol when this symbol later promotes
 // to thread frontmatter); normalized is the canonical key (already
-// normalized by the caller per §2.7.2). source is the emission origin
-// per §2.7.3.
+// normalized by the caller). source is the emission origin.
 //
 // On collision (same normalized key seen multiple times in one turn),
 // the dominant source wins; raw is preserved from the first sighting so
@@ -50,7 +49,7 @@ func (b *coalesceBuffer) addSymbol(raw, normalized string, source memops.SymbolS
 		return
 	}
 	if existing, ok := b.symbols[normalized]; ok {
-		// Dominant-source merge per §2.7.3.
+		// Dominant-source merge.
 		existing.Source = memops.DominantSource(existing.Source, source)
 		b.symbols[normalized] = existing
 		return

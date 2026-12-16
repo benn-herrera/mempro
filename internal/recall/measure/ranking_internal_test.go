@@ -38,7 +38,7 @@ func TestRankTier(t *testing.T) {
 }
 
 // TestRecall_LexicalFloorRanksAfterScored is the end-to-end guard for the
-// Score-0 lexical ranking fix: a lexical-floor debt-window hit (a §3.4
+// Score-0 lexical ranking fix: a lexical-floor debt-window hit (a recall
 // completeness guarantee, not a relevance signal) must rank AFTER every scored
 // candidate so it cannot displace one out of the fetched top-recallFetchK — yet
 // it must stay IN the result set (completeness preserved). With three symbolic

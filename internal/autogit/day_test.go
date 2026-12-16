@@ -22,11 +22,10 @@ func TestDayTrailer_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestDayTrailer_ShapeGuardRejectsTraileredNonDayShape is the §4
-// detection-vs-guard split: every primary commit carries the trailer
-// (F3), so a trailer-only guard would let an adopt or roll-forward
-// stamp falsely satisfy day-commit idempotence and WEDGE the real
-// day-commit.
+// TestDayTrailer_ShapeGuardRejectsTraileredNonDayShape is the
+// detection-vs-guard split: every primary commit carries the trailer, so
+// a trailer-only guard would let an adopt or roll-forward stamp falsely
+// satisfy day-commit idempotence and WEDGE the real day-commit.
 func TestDayTrailer_ShapeGuardRejectsTraileredNonDayShape(t *testing.T) {
 	for _, msg := range []string{
 		WithDayTrailer("recovery: adopt pre-existing content", 42),

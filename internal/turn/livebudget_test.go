@@ -57,7 +57,7 @@ func TestCheckUserInputReject(t *testing.T) {
 		t.Errorf("message not user-facing: %q", err.Error())
 	}
 
-	// Unset budget fails open (pre-#127 unbounded behavior).
+	// Unset budget fails open (unbounded).
 	if err := checkUserInput(strings.Repeat("a", 1<<20), memops.Budget{}); err != nil {
 		t.Errorf("unset budget must fail open: %v", err)
 	}
@@ -67,10 +67,10 @@ func TestCheckUserInputReject(t *testing.T) {
 // with a marker, leaves within-budget content and non-task-result deltas
 // untouched, and does not mutate the input slice.
 //
-// The user.shell-capture arm is the §4.4 regression case: the bound
-// originally covered tool.result ONLY, so a `# cat bigfile` blew the
-// current-turn budget unbounded despite §2.8 marking user.shell-capture
-// "subject to §6.5 byte cap". The fs.write arm is its counterweight — a
+// The user.shell-capture arm is the shell-escape regression case: a bound
+// covering tool.result ONLY lets a `# cat bigfile` blow the current-turn
+// budget unbounded, though user.shell-capture is subject to the same byte
+// cap. The fs.write arm is its counterweight — a
 // task-class source that must NOT be truncated, because that Content is
 // the file body applyFileEdit stores, not model-window filler.
 func TestBoundTaskResultDeltas(t *testing.T) {

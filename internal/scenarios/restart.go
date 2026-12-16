@@ -30,8 +30,8 @@ import (
 //
 // It is the convergent-path helper: Reconcile completing is the expected
 // outcome, so a Reconcile error is fatal. The two persistent-verify-failure
-// fixtures (§2.7 (i)/(j)) whose designed terminal is refuse-to-open drive
-// Reconcile directly and assert the error themselves.
+// fixtures whose designed terminal is refuse-to-open drive Reconcile
+// directly and assert the error themselves.
 func RestartWithCrash(t testing.TB, paths store.MemproPaths, point string, drive func(), opts ...crashpoint.ArmOption) memops.RecoveryReport {
 	t.Helper()
 	func() {
@@ -94,7 +94,7 @@ func SnapshotTurnOracle(t testing.TB, paths store.MemproPaths) TurnOracle {
 //
 // It deliberately does NOT run VerifyIndexFresh (a rebuild-and-compare):
 // per-turn commits do not rebuild derived (that is the once-a-day barrier's
-// job, R3b §1.1), so intra-day symbols.jsonl is legitimately stale-vs-spine
+// job), so intra-day symbols.jsonl is legitimately stale-vs-spine
 // but clean-vs-HEAD; forcing a rebuild here would dirty the worktree and
 // mis-read a correctly-recovered home as a cell-3 hand-edit. Post-barrier
 // derived-freshness is asserted by the barrier fixtures' assertBarrierTerminal.
@@ -127,7 +127,7 @@ func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.Memory
 	// The fixed point is cell-1 (clean) for a torn turn rolled back to daily
 	// HEAD, or a repeating cell-3 for a committed-turn crash: the turn path
 	// never stamps the derived watermark (that is the once-a-day barrier's
-	// job, R3b §1.1), so a committed-turn restart re-derives on a stale
+	// job), so a committed-turn restart re-derives on a stale
 	// watermark (cell-2) and leaves the freshly-rebuilt-but-uncommitted
 	// derived as a markerless-dirty worktree — which cell-3 NEVER resets and
 	// absorbs at the next full sweep. A repeating cell-3 is therefore a

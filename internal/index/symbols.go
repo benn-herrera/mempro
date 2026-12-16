@@ -1,5 +1,5 @@
-// Package index regenerates the derived files described in spec §2.1
-// (symbols.jsonl and projects/prj_<n>/digest.json) from canonical sources.
+// Package index regenerates the derived files (symbols.jsonl and
+// projects/prj_<n>/digest.json) from canonical sources.
 //
 // Symbol-index build: for each normalized symbol, aggregate the threads
 // in which it appears, distinguishing the "anchor" relation (curator-
@@ -10,7 +10,7 @@
 //   - spine.jsonl       — SpineRecord.Anchors per thread (curator picks)
 //   - threads/thr_<n>.md — ThreadMeta.HistorySymbols per thread
 //
-// For each emitted SymbolRecord (spec §2.4):
+// For each emitted SymbolRecord:
 //
 //   - threads:         thread IDs whose anchors OR history_symbols include
 //     this symbol (deduped union); sorted by descending
@@ -19,8 +19,8 @@
 //   - anchor_in:       subset of threads where the symbol is a curator-
 //     selected anchor; same sort.
 //   - source_dominant: the highest-rank source observed across all
-//     (thread, symbol) emissions, applying §2.7.3
-//     (curator > user > model > deterministic). Anchors
+//     (thread, symbol) emissions, ranked
+//     curator > user > model > deterministic. Anchors
 //     contribute SourceCurator; history_symbols
 //     contribute their stored Source.
 package index
@@ -38,7 +38,7 @@ import (
 // Output is sorted lexically by symbol. Per-record `threads` and
 // `anchor_in` lists are sorted by descending recall_fires of the
 // referenced thread (most-recalled first), with ties broken by lexical
-// thread ID for determinism (spec §2.4).
+// thread ID for determinism.
 //
 // A symbol observed only in history_symbols (never an anchor) appears
 // with anchor_in empty and source_dominant set to the highest-rank
@@ -58,7 +58,7 @@ func BuildSymbols(spine []memops.SpineRecord, threads []memops.ThreadMeta) []sto
 
 	// Per-symbol bucket: set of threads (any relation), set of threads
 	// where the symbol is an anchor (subset), and the running dominant
-	// source per §2.7.3 across all (thread, symbol) emissions.
+	// source by source rank across all (thread, symbol) emissions.
 	type bucket struct {
 		threads        map[string]struct{}
 		anchorIn       map[string]struct{}
@@ -128,7 +128,7 @@ func BuildSymbols(spine []memops.SpineRecord, threads []memops.ThreadMeta) []sto
 }
 
 // sortedThreadIDs returns the keys of set as a slice ordered by
-// descending recall_fires (per spec §2.4), with lexical ID as the
+// descending recall_fires, with lexical ID as the
 // tiebreaker. Returns a non-nil empty slice when set is empty so the
 // caller can rely on a stable, JSON-encodable shape.
 func sortedThreadIDs(set map[string]struct{}, recallFires map[string]int) []string {

@@ -12,9 +12,8 @@ package memops
 // ---------- RetentionClass ----------
 
 // RetentionClass classifies a context-modification delta for the
-// transient-data lifecycle (sister memory entry
-// project_mempro_transient_data_lifecycle.md). The field on Delta
-// captures the §3.0.1 source-based *provisional* class:
+// transient-data lifecycle. The field on Delta captures the source-based
+// *provisional* class:
 //
 //   - RetentionTask: tool.result / user.shell-capture style content,
 //     default-transient. Bytes are discardable after the citation
@@ -25,10 +24,10 @@ package memops
 //     default-persistent. Threads and persistent symbols are anchored
 //     to decision deltas.
 //
-// The file adapter in step A.2 ignores the field — every delta is
-// treated as persistent. The field exists on the port so the §3.0
-// chain integration and a future transient-data-aware adapter can use
-// it without an interface change.
+// The file adapter ignores the field — every delta is treated as
+// persistent. The field exists on the port so the per-delta pipeline and
+// a future transient-data-aware adapter can use it without an interface
+// change.
 type RetentionClass string
 
 const (
@@ -42,13 +41,13 @@ const (
 
 // ---------- Delta ----------
 
-// Delta is one context-modification event (spec §3.0.1). The port
-// receives Deltas from the application-layer §3.0 chain; the adapter
-// records them on the substrate side.
+// Delta is one context-modification event. The port receives Deltas from
+// the application-layer per-delta pipeline; the adapter records them on
+// the substrate side.
 //
 // Canonical Delta type used by both the port and internal/turn.
 type Delta struct {
-	// Source is the dotted §3.0.1 event name
+	// Source is the dotted event-source name
 	// ("user.prompt", "model.response", "tool.result", ...).
 	Source string
 
@@ -133,7 +132,7 @@ type ThreadFilter struct {
 // over change only the type name.
 type RecallOptions struct {
 	// Threshold is the minimum Jaccard score for a candidate to be
-	// returned. 0 → adapter default (spec §2.6.1
+	// returned. 0 → adapter default (directive
 	// recall.symbolic-threshold = 0.4).
 	Threshold float64
 
@@ -153,7 +152,7 @@ type RecallOptions struct {
 
 	// SupersededWeight scales a matched superseded symbol's
 	// contribution to the Jaccard numerator. 0 → adapter default (1.0,
-	// = today's no-down-weight behavior; spec §3.4
+	// = today's no-down-weight behavior; directive
 	// recall.superseded-weight).
 	SupersededWeight float64
 }
@@ -201,7 +200,7 @@ type WorksetInput struct {
 
 // WorksetLayers is the rendered per-layer content for one turn,
 // ready to be assembled into a system prompt by internal/prompt.
-// Mirrors the §3.1 layer surface (E / A1 / A2 / B / C) on the port
+// Mirrors the working-set layer surface (E / A1 / A2 / B / C) on the port
 // side; the application layer copies it field-by-field into
 // prompt.SystemPromptElements at the prompt-assembly seam.
 //
@@ -211,10 +210,10 @@ type WorksetInput struct {
 // fields today; future prompt-template inputs that aren't layer content
 // (e.g. directive overrides) belong in SystemPromptElements and not here.
 type WorksetLayers struct {
-	// LayerE is directive files + project conventions (spec §3.1).
+	// LayerE is directive files + project conventions.
 	LayerE string
 	// LayerA1 is the current project's spine entries in display
-	// form (spec §2.2.2).
+	// form.
 	LayerA1 string
 	// LayerA2 is other projects' compressed digests.
 	LayerA2 string
@@ -253,10 +252,9 @@ type FileExpansion struct {
 	PathSize int // the path's current size
 }
 
-// Budget is the token-denominated whole-request context budget (spec
-// §3.1, parameters from §2.6.1). It carries one authoritative token
-// ceiling plus the derived per-layer *byte* allocations that drive
-// truncation.
+// Budget is the token-denominated whole-request context budget. It
+// carries one authoritative token ceiling plus the derived per-layer
+// *byte* allocations that drive truncation.
 //
 // Token vs byte split:
 //   - TokenCeiling is the I1 gate — the fully-assembled request
@@ -268,8 +266,7 @@ type FileExpansion struct {
 //     are the truncation *driver* (I4): they are derived from the token
 //     ceiling via bytesPerTokenConservative so byte-truncation
 //     under-fills rather than over-fills the token window. Bytes are a
-//     deliberately conservative proxy reconciled empirically later
-//     (§6.5 / #118 / #98).
+//     deliberately conservative proxy reconciled empirically later.
 //
 // Byte total = LayerE + LayerA1 + LayerA2 + LayerB + LayerC +
 // LiveTurnReserve. LiveTurnReserve is the I2 reservation for the live
@@ -293,29 +290,29 @@ type Budget struct {
 	// conservative bytes/token ratio). It is the byte envelope the
 	// per-layer + live-turn shares partition.
 	Total int
-	// LayerE is directives + conventions (§2.6.1: E=12% of the memory
-	// byte budget).
+	// LayerE is directives + conventions (E=12% of the memory byte
+	// budget).
 	LayerE int
 	// LayerA1 is the current project's spine display (fixed portion of
 	// the 18% high tier).
 	LayerA1 int
 	// LayerA2 is cross-project digests (residue of the 18% high tier).
 	LayerA2 int
-	// LayerB is active thread bodies (§2.6.1: B=55%).
+	// LayerB is active thread bodies (B=55%).
 	LayerB int
-	// LayerC is dormant thread summaries (§2.6.1: C=15%).
+	// LayerC is dormant thread summaries (C=15%).
 	LayerC int
 	// LiveTurnReserve is the byte reservation for the live turn — current
 	// user input + current-turn tool.result deltas + a bounded
-	// recent-history tail (§2.6.1: live_turn=15% of Total). Owned by the
+	// recent-history tail (live_turn=15% of Total). Owned by the
 	// live-turn sub-policy in package turn (I2); never consumed by
 	// workset.Compose.
 	LiveTurnReserve int
 	// BTopK caps the number of threads in Layer B
-	// (§2.6.1: layer.b-top-k; default 3).
+	// (directive layer.b-top-k; default 3).
 	BTopK int
 	// PerProjectDigestBytes caps a single project's A2 line
-	// (§2.6.1: cross-project.digest-per-project-bytes; default 150).
+	// (directive cross-project.digest-per-project-bytes; default 150).
 	PerProjectDigestBytes int
 }
 
@@ -335,27 +332,25 @@ const DefaultTokenCeiling = 200000
 const DefaultResponseReserveTokens = 16384
 
 // bytesPerTokenConservative is the single chars-per-token ratio used to
-// derive the byte truncation budget from the token ceiling (I4, #127
-// DECISIONS). Deliberately conservative (code/JSON tokenizes denser than
+// derive the byte truncation budget from the token ceiling (I4).
+// Deliberately conservative (code/JSON tokenizes denser than
 // prose) so byte-truncation under-fills the token window rather than
 // overshooting it; the post-flight token assertion is the real gate.
 //
 // TEXT-ONLY. Image/multimodal content tokenizes by patch count, not byte
-// size — bytes/2.5 is invalid for images. The runtime is text-only today
-// (#128 tracks multimodal token estimation); the byte→token pre-flight
-// estimate is valid only for text. The post-flight usage.prompt_tokens
+// size — bytes/2.5 is invalid for images. The runtime is text-only
+// today; the byte→token pre-flight estimate is valid only for text. The post-flight usage.prompt_tokens
 // assertion remains correct regardless of modality.
 const bytesPerTokenConservative = 2.5
 
-// Default percentage allocations (§2.6.1 layer.budget.percentages, #127
-// re-denomination). LiveTurnReserve takes 15% of the byte Total off the
-// top; the remaining 85% (the memory byte budget) is partitioned
-// 12/18/15/55 over non-volatile→E / high→A1+A2 / medium→C / low→B.
-// LayerA2 is the residue of the 18% high tier (A1 fixed, A2 = high − A1),
-// matching SPEC §3.1's "A2 is variable / residue".
+// Default percentage allocations (directive layer.budget.percentages).
+// LiveTurnReserve takes 15% of the byte Total off the top; the remaining
+// 85% (the memory byte budget) is partitioned 12/18/15/55 over
+// non-volatile→E / high→A1+A2 / medium→C / low→B. LayerA2 is the residue
+// of the 18% high tier (A1 fixed, A2 = high − A1): A2 is variable.
 const (
 	// defaultPctLiveTurn is carved from the byte Total before the memory
-	// partition (§2.6.1: live_turn=15%).
+	// partition (live_turn=15%).
 	defaultPctLiveTurn = 15
 
 	// The memory partition percentages are taken over the MEMORY byte
@@ -370,18 +365,18 @@ const (
 	defaultPctLayerA1 = 10
 	defaultPctLayerA2 = defaultPctHighA - defaultPctLayerA1
 
-	// DefaultBTopK matches §2.6.1's layer.b-top-k.
+	// DefaultBTopK is the layer.b-top-k directive default.
 	DefaultBTopK = 3
 
-	// DefaultPerProjectDigestBytes matches §2.6.1's
-	// cross-project.digest-per-project-bytes.
+	// DefaultPerProjectDigestBytes is the
+	// cross-project.digest-per-project-bytes directive default.
 	DefaultPerProjectDigestBytes = 150
 )
 
 // DefaultBudget returns a Budget computed from DefaultTokenCeiling. The
 // token ceiling is the authoritative number; the byte Total is derived
 // (ceiling × bytesPerTokenConservative), then the live-turn reserve is
-// carved off and the memory remainder partitioned at the §2.6.1
+// carved off and the memory remainder partitioned at the default
 // percentages. Rounding is integer truncation; shares sum to ≤ Total
 // (any remainder is discarded, never padded, so the budget never
 // overshoots).

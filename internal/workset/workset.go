@@ -1,7 +1,7 @@
-// Package workset assembles the working-set inputs (spec §3.1) that
-// feed prompt.BuildSystemPrompt.
+// Package workset assembles the working-set inputs that feed
+// prompt.BuildSystemPrompt.
 //
-// Phase 2.e-A populates all five layers (E directives + conventions,
+// Compose populates all five layers (E directives + conventions,
 // A1 current-project spine, A2 cross-project digests, B active thread
 // bodies, C dormant thread summaries) with byte-budget-driven
 // truncation. v0.1 uses byte counts as a token proxy.
@@ -12,7 +12,7 @@
 // no file I/O and imports no substrate packages — all substrate reads
 // live in the adapter (memops/fileadapter.ComposeWorkingSet) which
 // pre-fetches the data and hands it to Compose. This mirrors the
-// recall/scoring split (MAD C3 + T3-1): substrate access is the
+// recall/scoring split: substrate access is the
 // adapter's responsibility; the application layer composes pure
 // content.
 package workset
@@ -132,7 +132,7 @@ type Expansion struct {
 	Omitted  bool
 }
 
-// ComposeOptions tweaks rendering behavior. Logger receives the §3.1
+// ComposeOptions tweaks rendering behavior. Logger receives the
 // render-stage warning: a layer that was handed inputs (and a positive
 // budget) but produced nothing because the pre-fetched data for every
 // one of its entries was absent. nil → silent.
@@ -174,9 +174,8 @@ func Compose(in Inputs, opts ComposeOptions) (prompt.SystemPromptElements, error
 		LayerC:  renderLayerC(in, budget),
 	}
 
-	// §3.1: "A failure to render one layer ... emits a workset.warning
-	// log line and that layer renders empty; neighbour layers proceed."
-	// Layers B and C are the only two the pure renderer can collapse to
+	// A failure to render one layer emits a workset.warning log line and
+	// that layer renders empty; neighbour layers proceed. Layers B and C are the only two the pure renderer can collapse to
 	// empty despite inputs: each looks its entries up in a pre-fetched
 	// map (ActiveThreadData / DormantSpine) and skips misses, so if every
 	// entry is absent the layer renders "" even though ids were supplied.
@@ -188,7 +187,7 @@ func Compose(in Inputs, opts ComposeOptions) (prompt.SystemPromptElements, error
 	return el, nil
 }
 
-// warnEmptyLayer emits the §3.1 render-stage workset.warning when a layer
+// warnEmptyLayer emits the render-stage workset.warning when a layer
 // that had inputs (n > 0) and a positive byte budget rendered to an empty
 // string — i.e. the pre-fetched data for all of its entries was missing
 // and the layer's whole contribution was lost. nil logger → no-op.
@@ -199,15 +198,13 @@ func warnEmptyLayer(logger func(string, ...any), layer, rendered string, n, laye
 	logger("workset: layer %s rendered empty despite %d input(s): pre-fetched data missing for all entries", layer, n)
 }
 
-// RenderSpineDisplay turns one SpineRecord into its spec §2.2.2
-// display form:
+// RenderSpineDisplay turns one SpineRecord into its display form:
 //
 //	thr_<id> [<anchors joined with ", ">] — <summary> [<state>]
 //
-// State markers are uppercased (WIP, RESOLVED, etc.) to match the
-// example in §2.2.2. An empty state field renders without the
-// trailing `[...]` so partially-populated records render visibly
-// rather than producing `... [ ]`.
+// State markers are uppercased (WIP, RESOLVED, etc.). An empty state
+// field renders without the trailing `[...]` so partially-populated
+// records render visibly rather than producing `... [ ]`.
 func RenderSpineDisplay(rec memops.SpineRecord) string {
 	anchors := strings.Join(rec.Anchors, ", ")
 	if rec.State == "" {
@@ -343,14 +340,13 @@ func renderLayerB(in Inputs, budget memops.Budget) string {
 const ThreadSeparator = "\n---\n"
 
 // minPerThreadBudget is the floor for a single Layer B thread's per-thread
-// share — the "Layer B floored against recency starvation" guarantee
-// (#127): the most-recently-engaged thread always gets a meaningfully
-// visible share even if peers are large. With LayerB / BTopK arithmetic,
-// a tight overall budget could push the share to zero; the floor keeps
-// every selected thread visible rather than dropping to "header only" or
-// empty. Raised from 256 to 4096 alongside the #127 token-denominated
-// budget so "floored" means a visible header + excerpt, not a bare
-// frontmatter line, at the ~16× larger budget.
+// share — the "Layer B floored against recency starvation" guarantee:
+// the most-recently-engaged thread always gets a meaningfully visible
+// share even if peers are large. With LayerB / BTopK arithmetic, a tight
+// overall budget could push the share to zero; the floor keeps every
+// selected thread visible rather than dropping to "header only" or
+// empty. 4096 is sized to the token-denominated budget so "floored"
+// means a visible header + excerpt, not a bare frontmatter line.
 const minPerThreadBudget = 4096
 
 // PerThreadBudget is the per-thread byte share for Layer B given the

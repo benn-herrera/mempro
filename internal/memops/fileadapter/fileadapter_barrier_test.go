@@ -27,14 +27,14 @@ import (
 	"mempro/internal/store"
 )
 
-// #94 R3b §7: barrier fixtures — mid-barrier on-disk states constructed
-// on synthetic homes (by armed crashpoints or directly), driven through
-// the ADAPTER's Reconcile (the completion owner), asserting the
-// worktree-as-truth invariants: no reset ever (RevertedPaths ALWAYS
-// empty on barrier/archival fixtures), ScopedRestored non-empty ONLY on
-// the §2.7 persistent-failure fixture, exactly one day-commit per day,
-// batch completion never half-archived (F1), daily reborn with
-// watermark == daily HEAD, derived fresh, idempotent second Reconcile.
+// Barrier fixtures — mid-barrier on-disk states constructed on synthetic
+// homes (by armed crashpoints or directly), driven through the ADAPTER's
+// Reconcile (the completion owner), asserting the worktree-as-truth
+// invariants: no reset ever (RevertedPaths ALWAYS empty on
+// barrier/archival fixtures), ScopedRestored non-empty ONLY on the
+// persistent-failure fixture, exactly one day-commit per day, batch
+// completion never half-archived, daily reborn with watermark == daily
+// HEAD, derived fresh, idempotent second Reconcile.
 
 // pinBarrierClock pins Timeline at an explicit instant (the multi-day
 // counterpart to pinClock's fixed value).
@@ -285,9 +285,8 @@ func TestBarrier_CrashWalk(t *testing.T) {
 			// membership recorded, completion finishes the recorded worklist;
 			// before membership (preArchival / postCapture.preMembership) no
 			// deletion can have begun and the batch RE-FORMS via completion's
-			// re-run of the B1 pressure drain (§2.3 "before B1 → re-run
-			// barrier from B1"), so the day's archival pressure is never
-			// silently deferred.
+			// re-run of the B1 pressure drain, so the day's archival
+			// pressure is never silently deferred.
 			assertBatchCompleted(t, b)
 			// Un-archived survivors keep their bytes (worktree is truth).
 			if _, err := os.Stat(store.ThreadDir(b.paths, fmt.Sprintf("thr_%d", pressure))); err != nil {
@@ -805,7 +804,7 @@ func findTagByPrefix(t *testing.T, tags map[string]string, prefix string) (name,
 }
 
 // TestBarrier_LifecycleTags is the focused derivation test: the barrier
-// mints one primary tag per mappable §2.8 life event, at the right
+// mints one primary tag per mappable event-log life event, at the right
 // commit, with a round-trippable stamp — created/retired/project at the
 // day-commit, archived at the archival commit.
 func TestBarrier_LifecycleTags(t *testing.T) {
@@ -883,10 +882,9 @@ func TestBarrier_LifecycleTags(t *testing.T) {
 	_ = day
 }
 
-// TestBarrier_MorningCompletionThenNextDay is kill-timing walk 1
-// (§2.3): a day-N barrier interrupted mid-B1 is completed the NEXT
-// morning (clock at N+1). Roll-forward lands trailered-but-non-day-shape
-// commits for N, so the day-commit shape guard still mints the real
+// TestBarrier_MorningCompletionThenNextDay: a day-N barrier interrupted
+// mid-B1 is completed the NEXT morning (clock at N+1). Roll-forward lands
+// trailered-but-non-day-shape commits for N, so the day-commit shape guard still mints the real
 // day-commit N; the subsequent poll then seals N+1. Two distinct
 // day-commits, no fork, exactly one each.
 func TestBarrier_MorningCompletionThenNextDay(t *testing.T) {
@@ -924,7 +922,7 @@ func TestBarrier_MorningCompletionThenNextDay(t *testing.T) {
 	}
 }
 
-// TestBarrier_NoRefireAfterSeal — §2.1 poll semantics: after sealing,
+// TestBarrier_NoRefireAfterSeal — new-day poll semantics: after sealing,
 // the poll is a no-op for the same day (targets advance strictly
 // forward), and the one-day-commit guard skips a re-driven B2.
 func TestBarrier_NoRefireAfterSeal(t *testing.T) {
@@ -1077,8 +1075,8 @@ func TestReconcile_RebaselineMarker(t *testing.T) {
 	a := newBarrierHome(t, 2)
 	ctx := context.Background()
 	priBefore, _ := autogit.HeadHash(ctx, a.paths, autogit.Primary)
-	// Half-created daily + the rebaseline marker (the §6.2 knob died
-	// mid-nuke/recreate).
+	// Half-created daily + the rebaseline marker (the re-baseline knob
+	// died mid-nuke/recreate).
 	if err := autogit.NukeDaily(a.paths); err != nil {
 		t.Fatalf("nuke: %v", err)
 	}
@@ -1114,11 +1112,11 @@ func TestReconcile_RebaselineMarker(t *testing.T) {
 	}
 }
 
-// TestReconcile_WatermarkMigrationFromR2 — §3 migration: an R2-era
-// watermark holds a PRIMARY hash and there is no .git-daily. First R3b
-// open takes the benign-morning path, the stale value reads as stale,
-// and the one-shot full rebuild fires; the watermark ends re-anchored
-// to the daily baseline. No migration code, no error, exactly once.
+// TestReconcile_WatermarkMigrationFromR2 — watermark migration: a
+// single-repo-layout watermark holds a PRIMARY hash and there is no
+// .git-daily. The first dual-repo open takes the benign-morning path, the
+// stale value reads as stale, and the one-shot full rebuild fires; the
+// watermark ends re-anchored to the daily baseline. No migration code, no error, exactly once.
 func TestReconcile_WatermarkMigrationFromR2(t *testing.T) {
 	a := newBarrierHome(t, 2)
 	ctx := context.Background()
@@ -1282,12 +1280,12 @@ func TestFolioHandBrokenQuarantinedOnCompletion(t *testing.T) {
 	assertBarrierTerminal(t, b, day)
 }
 
-// TestBarrier_PersistentSpineBreak is fixture (i) — the §2.7
-// quarantine-and-proceed posture: a spine-breaking overnight hand-edit
-// fails B2's post-flag on the fresh run (marker left, refuse), persists
-// into the completion re-drive, and is then quarantined byte-exact +
-// scoped-restored from the last good primary tree; the barrier
-// completes and ScopedRestored names the path.
+// TestBarrier_PersistentSpineBreak pins the quarantine-and-proceed
+// posture: a spine-breaking overnight hand-edit fails B2's post-flag on
+// the fresh run (marker left, refuse), persists into the completion
+// re-drive, and is then quarantined byte-exact + scoped-restored from the
+// last good primary tree; the barrier completes and ScopedRestored names
+// the path.
 func TestBarrier_PersistentSpineBreak(t *testing.T) {
 	a := newBarrierHome(t, 2)
 	ctx := context.Background()
@@ -1313,7 +1311,7 @@ func TestBarrier_PersistentSpineBreak(t *testing.T) {
 		t.Fatalf("marker after failed barrier: %+v present=%v, want op=barrier intact", m, present)
 	}
 
-	// Next open: completion re-drive → persistent failure → §2.7.
+	// Next open: completion re-drive → persistent failure → quarantine.
 	b := NewFileAdapter(a.paths)
 	rep, err := b.Reconcile(ctx)
 	if err != nil {
@@ -1375,9 +1373,8 @@ func TestBarrier_PersistentSpineBreak(t *testing.T) {
 	}
 }
 
-// TestBarrier_PersistentDerivedBreak is fixture (j) — the §2.7
-// quarantine-and-proceed posture for a PERSISTENT B6 CheckDerivedFresh
-// failure. A rebuild fault (index.SetRebuildFaultInjector) makes every
+// TestBarrier_PersistentDerivedBreak pins the quarantine-and-proceed
+// posture for a PERSISTENT B6 CheckDerivedFresh failure. A rebuild fault (index.SetRebuildFaultInjector) makes every
 // derived rebuild emit a bogus symbol Check never recomputes, so the drift
 // survives both B3's rebuild AND B6's post-quarantine rebuild — the only way
 // to reach the derived quarantine path, since ordinary derived corruption is
@@ -1408,9 +1405,9 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 		t.Fatalf("marker after failed barrier: %+v present=%v, want op=barrier intact", m, present)
 	}
 
-	// Completion re-drive while the fault persists: §2.7 quarantines the
-	// offending derived, rebuild still corrupts, re-check still drifts →
-	// refuse, marker intact.
+	// Completion re-drive while the fault persists: recovery quarantines
+	// the offending derived, rebuild still corrupts, re-check still drifts
+	// → refuse, marker intact.
 	if _, err := NewFileAdapter(a.paths).Reconcile(ctx); err == nil {
 		t.Fatal("completion Reconcile succeeded while derived fault persists; want §2.7 refuse")
 	}
@@ -1474,8 +1471,8 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 	assertBarrierTerminal(t, b, day)
 }
 
-// TestBarrier_RefusedOpensDoNotAccrete is F1's accretion arm: while the
-// §2.7 posture keeps refusing (the quarantine destination is wedged
+// TestBarrier_RefusedOpensDoNotAccrete: while the quarantine-and-proceed
+// posture keeps refusing (the quarantine destination is wedged
 // shut here), every refused open must leave primary EXACTLY as it found
 // it — no day-commit/repair pair accreted per attempt, and no
 // spine-broken day-commit ever landing — and the eventual successful
@@ -1491,9 +1488,10 @@ func TestBarrier_RefusedOpensDoNotAccrete(t *testing.T) {
 	if err := os.WriteFile(a.paths.Spine, []byte(broken), 0o644); err != nil {
 		t.Fatalf("break spine: %v", err)
 	}
-	// Wedge §2.7: a FILE where recovery/ must be a directory makes the
-	// quarantine move fail deterministically, so every completion attempt
-	// refuses (marker intact) without ever "fixing" the spine.
+	// Wedge the quarantine: a FILE where recovery/ must be a directory
+	// makes the quarantine move fail deterministically, so every
+	// completion attempt refuses (marker intact) without ever "fixing" the
+	// spine.
 	if err := os.WriteFile(a.paths.RecoveryDir, []byte("not a dir"), 0o644); err != nil {
 		t.Fatalf("wedge recovery dir: %v", err)
 	}

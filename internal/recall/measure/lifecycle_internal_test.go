@@ -36,10 +36,10 @@ func newLifecycleService(t *testing.T) *Service {
 	return NewService(fileadapter.NewFileAdapter(paths), model.NewMockEmbedder())
 }
 
-// TestEnqueueFlush_AfterClose is the burn-down Wave 3 guard that an enqueue
-// arriving after Close is refused cleanly: no panic (jobs is never closed) and
-// no pendingFlush increment for the dropped job (a refused enqueue must not
-// widen the §3.4 lexical band).
+// TestEnqueueFlush_AfterClose is the guard that an enqueue arriving after
+// Close is refused cleanly: no panic (jobs is never closed) and no
+// pendingFlush increment for the dropped job (a refused enqueue must not
+// widen the recall lexical band).
 func TestEnqueueFlush_AfterClose(t *testing.T) {
 	s := newLifecycleService(t)
 	if err := s.Prepare(context.Background()); err != nil {

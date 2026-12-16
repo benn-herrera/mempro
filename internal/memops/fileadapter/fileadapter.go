@@ -63,7 +63,7 @@ type FileAdapter struct {
 
 	// turnScope accumulates the repo-relative paths of every TRACKED
 	// canonical file this adapter has written since the last successful
-	// CommitTurn — the turn's known write set (#94 R3-addendum item 3).
+	// CommitTurn — the turn's known write set.
 	// CommitTurn stages exactly this set (autogit.AddPaths, no whole-tree
 	// walk); the write methods record into it at the call site of each
 	// write, so the set is derived from what actually happened, never
@@ -92,7 +92,7 @@ type FileAdapter struct {
 	sealedDay      int
 	sealedDayValid bool
 
-	// §2.7 quarantine-and-proceed forensics from the LAST completion run
+	// Quarantine-and-proceed forensics from the LAST completion run
 	// (completePending), merged into the final RecoveryReport by
 	// Reconcile's completion loop. Reset at the top of completePending.
 	scopedRestored       []string
@@ -432,7 +432,7 @@ func (a *FileAdapter) LoadWorkingSet(ctx context.Context) ([]string, []string, e
 }
 
 // RecallCacheDir returns <Home>/.recall-cache — the gitignored operational
-// directory the §3.4 recall stack's persisted derived-vector cache lives in.
+// directory the recall stack's persisted derived-vector cache lives in.
 // The cache is operational state, never canonical (I5), so — like
 // working-set.json — it is not a port concept and gets no MemoryOps method;
 // the recall Service discovers this directory by type-asserting the adapter
@@ -445,7 +445,7 @@ func (a *FileAdapter) RecallCacheDir() string {
 
 // ---------- Symbol index / recall ----------
 
-// ProposeRecall runs the §3.4 layer-1 symbolic Jaccard pre-filter. The
+// ProposeRecall runs the layer-1 symbolic Jaccard recall pre-filter. The
 // adapter loads spine + per-thread frontmatter from its substrate, then
 // hands off to scoring.ProposeFromIndex (a pure function over the memops
 // domain model). The scoring package itself never touches the substrate
@@ -487,7 +487,7 @@ func (a *FileAdapter) ProposeRecall(ctx context.Context, query []string, opts me
 // FileAdapter is the sole thread.md frontmatter mutator in production and
 // sim, so all in-adapter write sites keep the cache coherent automatically.
 // Any out-of-band writer that bypasses the adapter (store.SeedThread in
-// tests, future submind git-merge per #94) MUST call this — or
+// tests, a future git-merge writer) MUST call this — or
 // InvalidateAll — after writing, or ProposeRecall may return a stale parse.
 // No production caller invokes this today; it exists for those bypass paths.
 func (a *FileAdapter) InvalidateThread(id string) {
@@ -577,7 +577,7 @@ func (a *FileAdapter) Log(ctx context.Context, category, action, details string)
 	return nil
 }
 
-// ---------- §3.9 tracked-file content ----------
+// ---------- Tracked-file content ----------
 
 // RecordFileEvents validates its inputs, applies events to threadID's
 // tracked-file store and records every file written in the turn scope,
@@ -652,7 +652,7 @@ func (a *FileAdapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 }
 
 // ResolveActiveProject resolves the active project from the directory
-// alone (spec §4.5.7) and logs project.created when it creates one.
+// alone and logs project.created when it creates one.
 func (a *FileAdapter) ResolveActiveProject(ctx context.Context, hints memops.BootstrapHints) (memops.BootstrapResult, error) {
 	if err := ctx.Err(); err != nil {
 		return memops.BootstrapResult{}, err

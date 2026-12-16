@@ -15,21 +15,21 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// The §5 persisted derived-vector cache. It lives in package measure (not a
+// The persisted derived-vector cache. It lives in package measure (not a
 // sub-package) so it can produce the unexported indexSnapshot directly
 // without exporting the snapshot type or its scoring-vector plumbing across
 // a package boundary — keeping the index representation private to measure.
 //
-// Layout, under $MEMPRO_HOME/.recall-cache/ (gitignored,
-// operational, never canonical — I5):
+// Layout, under $MEMPRO_HOME/.recall-cache/ (gitignored, operational, never
+// canonical):
 //
 //	.recall-cache/
 //	  threads/thr_<id>.vec   one file per thread (vecFile: coarse + chunks + hashes + watermark)
 //	  manifest.json          [derived] roll-up: thread_id → {watermark, body_hash, chunk_count}
 //
-// Format is JSON v0.1 (D-B / hazard H4): vectors are []float64, not human-
-// edited; JSON is the simpler correctness-first choice. A length-prefixed
-// binary format is a measured-later optimization, deliberately NOT built.
+// Format is JSON v0.1: vectors are []float64, not human-edited; JSON is the
+// simpler correctness-first choice. A length-prefixed binary format is a
+// measured-later optimization, deliberately NOT built.
 //
 // The cache reads canonical only through the MemoryOps port (ListThreads /
 // LoadThread / LoadThreadExcerpts); it reads/writes its own files via plain
@@ -175,7 +175,7 @@ func (c *vecCache) loadVecFile(threadID string) (*vecFile, error) {
 	return &vf, nil
 }
 
-// Reconcile is the §5.3 O(changed) startup. It builds the whole initial
+// Reconcile is the O(changed) startup. It builds the whole initial
 // snapshot synchronously so Prepare returns with a warm index (no cold
 // window where a Recall right after Prepare sees an empty coarse tier). For
 // each live spine thread it content-hashes the current canonical body +
@@ -363,7 +363,7 @@ func (c *vecCache) Write(ctx context.Context, e cacheEntry) error {
 }
 
 // Sweep drops .vec files for threads no longer in liveIDs and compacts the
-// manifest to the live set (the §6.4 Consolidate sleep-cycle hook). A
+// manifest to the live set (the Consolidate sleep-cycle hook). A
 // missing cache dir is a no-op (nothing was ever written). Lazy-safe:
 // startup Reconcile ignores entries with no live spine thread anyway, so a
 // missed Sweep only wastes disk.
@@ -395,8 +395,8 @@ func (c *vecCache) Sweep(ctx context.Context, liveIDs []string) error {
 		if err := os.Remove(c.vecPath(id)); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("sweep remove vec %s: %w", id, err)
 		}
-		// Drop the derived .tree sidecar alongside the .vec (#111 Inc C §6):
-		// a tree is meaningless without its leaves. Missing is fine.
+		// Drop the derived .tree sidecar alongside the .vec: a tree is
+		// meaningless without its leaves. Missing is fine.
 		if err := os.Remove(c.treePath(id)); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("sweep remove tree %s: %w", id, err)
 		}

@@ -1,13 +1,12 @@
 package index
 
 // Project digest builder — produces projects/prj_<n>/digest.json from
-// spine.jsonl alone (spec §2.5.2). Reads each project's meta.json (when
-// present) to resolve display_name; missing meta.json is recoverable —
-// a warning is logged and the project id is used as the display name.
+// spine.jsonl alone. Reads each project's meta.json (when present) to
+// resolve display_name; missing meta.json is recoverable — a warning is
+// logged and the project id is used as the display name.
 //
-// Per spec §2.5.2 OPEN, v0.1's `one_line_summary` is a frequency-weighted
-// concatenation of recent_anchors, truncated to 80 chars. May be replaced
-// with an LLM-curated form later.
+// `one_line_summary` is a frequency-weighted concatenation of
+// recent_anchors, truncated to 80 chars.
 
 import (
 	"bytes"
@@ -32,7 +31,7 @@ const (
 	recentDigestThreads = 20
 	// recentAnchorsTopN — ceiling on `recent_anchors` cardinality.
 	recentAnchorsTopN = 8
-	// oneLineSummaryMax — hard cap on `one_line_summary` per spec §2.5.2.
+	// oneLineSummaryMax — hard cap on `one_line_summary`.
 	oneLineSummaryMax = 80
 )
 
@@ -112,7 +111,7 @@ func readDisplayName(projectsDir, projectID string, warnf func(format string, ar
 	return meta.Name
 }
 
-// selectRecentAnchors implements spec §2.5.2:
+// selectRecentAnchors picks a digest's recent_anchors:
 //   - sort threads by `last_engaged` descending
 //   - take the top recentDigestThreads (or fewer if less exist)
 //   - count anchor frequency across that subset
@@ -183,7 +182,7 @@ func joinComma(parts []string) string {
 }
 
 // truncateUTF8 returns s truncated to at most max bytes without splitting
-// a UTF-8 rune. Anchors are normalized identifiers/entities (spec §2.7);
+// a UTF-8 rune. Anchors are normalized identifiers/entities;
 // ASCII is the common case, but multi-byte rune support is cheap and
 // keeps behavior predictable if a non-ASCII anchor slips through.
 func truncateUTF8(s string, max int) string {
@@ -199,7 +198,7 @@ func truncateUTF8(s string, max int) string {
 }
 
 // computeDigestByteSize returns the JSON-serialized byte length of d
-// with ByteSize already populated to that same length, per spec §2.5.2.
+// with ByteSize already populated to that same length.
 // Two-pass: marshal with byte_size=0, take length, write that as the
 // final byte_size — the encoded length of the integer doesn't change
 // up to byte_size values that have the same digit count, but the digest

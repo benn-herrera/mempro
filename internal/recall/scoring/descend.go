@@ -2,18 +2,17 @@ package scoring
 
 import "sort"
 
-// Within-thread summary-hierarchy descent (design within-thread-summary-
-// hierarchy.md §4). The engaged-thread intra-pass replaces the flat
-// O(C_main) ProposeChunks scan over every retained chunk with an
-// O(log n) beam descent over a per-thread summary tree. This file holds
+// Within-thread summary-hierarchy descent. The engaged-thread intra-pass
+// replaces the flat O(C_main) ProposeChunks scan over every retained chunk
+// with an O(log n) beam descent over a per-thread summary tree. This file holds
 // the PURE topology + descent math only: cosine over a tree of
 // {vector, children} + leaf ChunkVectors. It knows nothing of how the
 // summaries are generated (LLM), how the embeddings are produced, the
 // derived cache, consolidation, threads, or the FIFO — those live in
 // measure / turn / the consolidation tree builder.
 
-// Tree-shape and beam knobs (§9 calibration windows — start values, tuned
-// by the recall-preservation measure, not invented here).
+// Tree-shape and beam knobs (calibration windows — start values, tuned by
+// the recall-preservation measure, not invented here).
 const (
 	// TreeBranchingFactor B is the summary-tree fan-in: each internal
 	// node summarizes ~B children, so depth ≈ log_B(n). Wide enough that
@@ -22,23 +21,20 @@ const (
 	TreeBranchingFactor = 16
 
 	// BeamWidth k is the number of branches kept per descent level. This
-	// is the W3 recall-preservation mechanism: descent is BEAM, never
-	// greedy top-1. A relevant leaf can sit under an intermediate summary
-	// whose vector cosine-misses the query (a summary averages a
-	// heterogeneous cluster); greedy top-1 would prune that subtree and
-	// lose the leaf. k>1 recovers it. Raised by the §7 gate if recall
-	// diverges; never tuned by latency. k=8 is load-bearing and is NOT a
-	// latency cost: the 4→8 raise (9c9493d) was KEPT after the Finding A
-	// exemplar-set-propagation fix (d8e32b3) was measured against a k=4
-	// retry (d1ec270) on the live 14d rung — k=4 reintroduced the W1
-	// divergence (2/251, strict_miss=1: the dense-cluster probe whose two
-	// highest-cosine leaves sit under a branch k=4 prunes), while
-	// recall_query_cosine_ops was byte-identical (2613.8 vs 2613.7). The
-	// descent beam is NOT the cosine-op cost driver (that is the coarse
+	// is the recall-preservation mechanism: descent is BEAM, never greedy
+	// top-1. A relevant leaf can sit under an intermediate summary whose
+	// vector cosine-misses the query (a summary averages a heterogeneous
+	// cluster); greedy top-1 would prune that subtree and lose the leaf.
+	// k>1 recovers it. Raised by the W1 gate if recall diverges; never
+	// tuned by latency. k=8 is load-bearing and is NOT a latency cost: even
+	// with exemplar-set descent keys, k=4 reintroduces W1 divergence on a
+	// live run (a dense-cluster probe whose two highest-cosine leaves sit
+	// under a branch k=4 prunes) while recall_query_cosine_ops is unchanged.
+	// The descent beam is NOT the cosine-op cost driver (that is the coarse
 	// pass + fine population + the flat W1-probe scan), so narrowing k
-	// saves nothing and only loses recall. The exemplar fix is necessary
-	// but not sufficient; the wider beam is the other half — together they
-	// hold divergence at 0/251 for free. §7 W1 gate guards regression.
+	// saves nothing and only loses recall. Exemplar sets are necessary but
+	// not sufficient; the wider beam is the other half. The W1 gate guards
+	// regression.
 	BeamWidth = 8
 
 	// LeafFrontierCap bounds the leaf set the terminal ProposeChunks
@@ -49,13 +45,13 @@ const (
 
 	// TreeBuildThreshold is the leaf count below which a summary tree is
 	// pure overhead — a flat scan over so few chunks is already cheap.
-	// The W8 fallback (the caller's, Inc B) flat-scans below this; here
+	// The caller's flat-scan fallback applies below this; here
 	// it only documents the calibrated window (2·B ≈ 32).
 	TreeBuildThreshold = 2 * TreeBranchingFactor
 
 	// ClearlyRelated is the "clearly related, not kidding" cosine: the bar
 	// above which a candidate must NOT be dropped to satisfy a fixed-count
-	// cut (#111 Finding A). It is the relevance-net knob distinct from
+	// cut. It is the relevance-net knob distinct from
 	// DefaultCosineThreshold (0.55, the relevance FLOOR — the bar a candidate
 	// must clear to be considered AT ALL). Set DISTINCTLY above the floor at
 	// 0.75: the live diagnosis showed a dense intra-thread cluster where ALL
@@ -64,13 +60,13 @@ const (
 	// lost to an arbitrary slot count. 0.75 sits below that observed cluster
 	// (so it captures it) and well above the 0.55 floor (so it does not
 	// degrade to "keep everything above the floor", which would re-introduce
-	// the O(n) scan this whole feature removes). A §9 calibration window:
+	// the O(n) scan this whole feature removes). A calibration window:
 	// raise toward the floor only if the net proves too narrow; the
 	// recall-preservation gate (W1) and the cosine-ops bend are the signals.
 	ClearlyRelated = 0.75
 
 	// NetCap bounds the relevance-sized net at BOTH the beam frontier and
-	// the terminal leaf rank (#111 Finding A) — a PERFORMANCE BACKSTOP, not
+	// the terminal leaf rank — a PERFORMANCE BACKSTOP, not
 	// the normal path. The net is normally bounded by genuine relevance
 	// density (the count of candidates clearing ClearlyRelated) plus the
 	// min-k/Limit floor; NetCap only bites a degenerate pathological cluster
@@ -84,7 +80,7 @@ const (
 	NetCap = 4 * LeafFrontierCap
 
 	// NodeExemplars N is the size of an internal node's EXEMPLAR SET — the
-	// descent key (§9 calibration window). Why a set and not a centroid:
+	// descent key (a calibration window). Why a set and not a centroid:
 	// a single centroid is a meaningless point in the middle of a
 	// heterogeneous cluster's spread, and a query near the cluster's EDGE
 	// cosine-misses it — the centroid prunes the branch and the relevant
@@ -109,7 +105,7 @@ const (
 // it, and the childrenHash staleness key are NOT modeled here — scoring
 // sees only the descent key (Vectors) and the topology.
 //
-// The descent key is a SET, not a single centroid (#111 Finding A): an
+// The descent key is a SET, not a single centroid: an
 // internal node routes by the MAX cosine over its exemplars, so a query
 // near any region of a heterogeneous cluster's spread keeps the branch
 // alive (a single centroid sits in the dead middle and cosine-misses an
@@ -130,8 +126,8 @@ type SummaryNode struct {
 	// field for the degenerate N=1 route and back-compat with single-vector
 	// callers; descent routes over the full Vectors set.
 	Vector []float64
-	// Vectors is the node's exemplar set, the max-cosine descent key
-	// (#111 Finding A). Vectors[0] == Vector. A leaf has exactly one
+	// Vectors is the node's exemplar set, the max-cosine descent key.
+	// Vectors[0] == Vector. A leaf has exactly one
 	// exemplar (its chunk vector); an internal node has up to NodeExemplars
 	// spanning its cluster's spread.
 	Vectors  [][]float64
@@ -157,7 +153,7 @@ func (n *SummaryNode) exemplars() [][]float64 {
 }
 
 // maxCosine scores a node against the query by the BEST cosine over its
-// exemplar set (#111 Finding A: route by max, not by a single centroid).
+// exemplar set (route by max, not by a single centroid).
 // It bumps the counter by the number of exemplars compared (the ×N cost
 // the measured recall_query_cosine_ops must reflect). A node with no
 // exemplars scores 0 and costs nothing.
@@ -183,11 +179,11 @@ type DescendOptions struct {
 	// no longer a hard cap. Each level keeps the top-Beam branches PLUS every
 	// additional branch whose max-exemplar-cosine is at or above
 	// ClearlyRelated, so a clearly-related branch is never pruned for losing
-	// a fixed slot to an equally-related sibling (the live W1 gap: the branch
-	// holding the two highest-cosine leaves was cut at the BeamWidth slot
+	// a fixed slot to an equally-related sibling (a fixed cut can drop the
+	// branch holding the two highest-cosine leaves at the BeamWidth slot
 	// boundary). 0 → BeamWidth (8). Wider k recovers more leaves under
-	// cosine-missing summaries (W3); the §7 recall-preservation gate raises
-	// it on divergence. The clearly-related widening is bounded by NetCap.
+	// cosine-missing summaries; the W1 recall-preservation gate raises it
+	// on divergence. The clearly-related widening is bounded by NetCap.
 	Beam int
 
 	// Threshold is the minimum cosine for the terminal leaf rank, passed
@@ -195,14 +191,14 @@ type DescendOptions struct {
 	Threshold float64
 
 	// Limit caps the returned leaf candidates — the MINIMUM floor of the
-	// terminal net (#111 Finding A), passed through to ProposeChunks, which
+	// terminal net, passed through to ProposeChunks, which
 	// returns top-Limit PLUS all leaves at or above ClearlyRelated. 0 →
 	// DefaultChunkLimit; negative → unbounded.
 	Limit int
 
 	// Counter, when non-nil, tallies the cosine comparisons this descent
-	// performs — the MEASURED recall_query_cosine_ops instrument (design
-	// §7.2). Only the PRUNED levels (where child count > beam) and the
+	// performs — the MEASURED recall_query_cosine_ops instrument. Only the
+	// PRUNED levels (where child count > beam) and the
 	// terminal leaf rank compute cosines; a lossless level (child count <=
 	// beam) computes none. This is precisely why the count is measured at
 	// the call site, not modeled. nil on the production hot path.
@@ -211,32 +207,32 @@ type DescendOptions struct {
 	// NetCapHits, when non-nil, is incremented once per NetCap truncation
 	// that drops a clearly-related branch (beam) or leaf (terminal) the net
 	// would otherwise have kept — the pathological-density signal the caller
-	// logs (recall.net-cap-hit, #111 Finding A). Threaded through to both the
+	// logs (recall.net-cap-hit). Threaded through to both the
 	// beam (topKByCosine) and the terminal ProposeChunks. nil on the
 	// production hot path. See NetCap.
 	NetCapHits *int
 }
 
-// DescendChunks is the §4 beam descent over a per-thread summary tree.
+// DescendChunks is the beam descent over a per-thread summary tree.
 // From root it keeps, at each level, the top-Beam child branches by
-// cosine(query, child.Vector) — BEAM, never greedy top-1 (W3) — descends
+// cosine(query, child.Vector) — BEAM, never greedy top-1 — descends
 // ~log_B(n) levels to a bounded leaf frontier (≤ LeafFrontierCap), then
 // runs the terminal ProposeChunks over that frontier's ChunkVectors to
 // rank the top-Limit leaves.
 //
 // It returns the same []ChunkCandidate shape as ProposeChunks, so the
 // caller's intra-pass is uniform whether it descended a tree or flat-
-// scanned (the W8 fallback). The terminal rank is the identical pure
+// scanned (the fallback). The terminal rank is the identical pure
 // ProposeChunks the flat scan uses, on the same cosine operating point —
 // the only difference from a flat scan is *which* leaves were considered.
 // W1 (recall-preservation) is then exactly: the beam reached the leaves
 // the flat scan would have ranked top-Limit.
 //
 // Cost is O(Beam · B · log_B(n) · D) descent + O(LeafFrontierCap · D)
-// terminal rank (W2) — bounded by tree depth, independent
-// of total n beyond the log.
+// terminal rank — bounded by tree depth, independent of total n beyond the
+// log.
 //
-// A nil root yields nil (the caller falls back to the flat scan, W8). A
+// A nil root yields nil (the caller falls back to the flat scan). A
 // single-leaf tree returns that leaf if it clears the threshold. Pure
 // function: no I/O, no LLM, no substrate.
 func DescendChunks(query []float64, root *SummaryNode, opts DescendOptions) []ChunkCandidate {
@@ -271,7 +267,7 @@ func DescendChunks(query []float64, root *SummaryNode, opts DescendOptions) []Ch
 
 	// Frontier is now all leaves (bounded by the beam net + NetCap). Rank
 	// them with the terminal ProposeChunks — the SAME cosine AND the SAME
-	// relevance-net policy the flat scan uses (W1, #111 Finding A): both
+	// relevance-net policy the flat scan uses (W1): both
 	// paths return top-Limit PLUS all clearly-related leaves, so the
 	// descent-vs-flat comparison is like-for-like.
 	leaves := make([]ChunkVector, 0, len(frontier))
@@ -317,14 +313,14 @@ func hasInternal(frontier []*SummaryNode) bool {
 	return false
 }
 
-// topKByCosine is the per-level beam step with the relevance-sized net
-// (#111 Finding A): it keeps the top-k branches by MAX-cosine exemplar
-// score (the minimum floor, as before — max over the node's exemplar set,
-// not a single centroid) PLUS every additional branch whose score is at or
-// above ClearlyRelated (the cast net), bounded by NetCap. So a clearly-
-// related branch is never pruned for losing a fixed slot to an equally-
-// related sibling — the live W1 gap, where the branch holding the two
-// highest-cosine leaves was cut at the BeamWidth boundary.
+// topKByCosine is the per-level beam step with the relevance-sized net: it
+// keeps the top-k branches by MAX-cosine exemplar score (the minimum floor —
+// max over the node's exemplar set, not a single centroid) PLUS every
+// additional branch whose score is at or above ClearlyRelated (the cast
+// net), bounded by NetCap. So a clearly-related branch is never pruned for
+// losing a fixed slot to an equally-related sibling — a fixed cut can drop
+// the branch holding the two highest-cosine leaves at the BeamWidth
+// boundary.
 //
 // Branches are stable-sorted (score desc, then leaf turn-number asc for a
 // deterministic tie-break). When k >= len(nodes) all nodes survive (no

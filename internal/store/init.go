@@ -29,7 +29,7 @@ type InitOptions struct {
 	Logger func(format string, args ...any)
 }
 
-// Init scaffolds $MEMPRO_HOME according to spec §2.1.
+// Init scaffolds the $MEMPRO_HOME storage layout.
 //
 // The operation is idempotent by construction: directories are created with
 // MkdirAll, git init is skipped if .git/ already exists, and the initial
@@ -45,7 +45,7 @@ type InitOptions struct {
 //     *preserved* if present; re-init cannot reconstruct them.
 //   - Canonical/derived data files (spine.jsonl, symbols.jsonl) are
 //     created empty if missing and never truncated.
-//   - The §9.1 home format stamp (version.toml) is written only when
+//   - The home format stamp (version.toml) is written only when
 //     missing; an existing stamp is never rewritten (see the step itself
 //     for why re-stamping would be actively wrong).
 //
@@ -53,7 +53,7 @@ type InitOptions struct {
 // "mempro init" commit run on the home tree. No git binary is
 // required on $PATH. Substrate validation for autonomic git operations
 // post-init runs through internal/autogit's GitCheckFlags bitmask —
-// not through a git pre-commit hook. See spec §8.3.
+// not through a git pre-commit hook.
 func Init(paths MemproPaths, opts InitOptions) error {
 	logf := func(format string, args ...any) {
 		if opts.Quiet || opts.Logger == nil {
@@ -166,8 +166,8 @@ func Init(paths MemproPaths, opts InitOptions) error {
 	}
 	// The daily DB is born by Init ONLY alongside a fresh primary (true
 	// greenfield). An existing home lacking a daily is the LEGACY-UPGRADE
-	// shape and must stay daily-less through Init: Reconcile's §2.5 rows
-	// (greenfield vs benign-morning, discriminated by the watermark) and
+	// shape and must stay daily-less through Init: Reconcile's morning-init
+	// rows (greenfield vs benign-morning, discriminated by the watermark) and
 	// cell-12's verify-gated adopt are the discriminators, and an
 	// Init-minted daily baseline would blind them — it commits un-adopted
 	// legacy content into a clean-looking daily, skipping the cell-12
@@ -357,12 +357,12 @@ func initGit(home string, logf func(format string, args ...any)) (created bool, 
 	return created, nil
 }
 
-// initGitDaily ensures the DAILY recovery DB (#94 R3b: <home>/.git-daily,
-// a git-dir divorced from the shared worktree) exists with a baseline
+// initGitDaily ensures the daily recovery DB (<home>/.git-daily, a
+// git-dir divorced from the shared worktree) exists with a baseline
 // commit. Called ONLY on the greenfield path (Init created the primary
-// this run — see the caller): on an existing home a missing daily is
-// the legacy-upgrade shape that Reconcile's §2.5/cell-12 rows must
-// discriminate, and birthing it here would blind them. Idempotent: an
+// this run — see the caller): on an existing home a missing daily is the
+// legacy-upgrade shape that Reconcile's morning-init and cell-12 rows
+// must discriminate, and birthing it here would blind them. Idempotent: an
 // existing .git-daily is left entirely alone (a half-created or corrupt
 // one is recovery's recreate-from-worktree case, not init's).
 //

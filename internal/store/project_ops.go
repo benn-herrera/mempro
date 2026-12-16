@@ -28,8 +28,8 @@ const ProjectMetaFileName = "meta.json"
 //
 // The prj_default project is special: if its meta.json is absent on disk,
 // LoadProjectMeta returns a synthetic memops.ProjectMeta with Name: "default" and
-// an empty path. This mirrors §2.5.1's reservation: prj_default
-// is always available even when no file has been written for it.
+// an empty path. prj_default is reserved: it is always available even
+// when no file has been written for it.
 //
 // For any other project, a missing directory or meta.json yields
 // memops.ErrProjectNotFound (wrapped with the project id in the message).
@@ -81,7 +81,7 @@ func SaveProjectMeta(paths MemproPaths, meta memops.ProjectMeta) error {
 //
 // Walks paths.ProjectsDir for prj_<n> subdirectories with a present
 // meta.json. The prj_default entry is included only if its meta.json is
-// present (per §4.5.7 the default project is reserved by convention but
+// present (the default project is reserved by convention but
 // has no on-disk record until something writes one). Subdirectories whose
 // names do not match ProjectIDPattern (and that are not prj_default) are
 // skipped silently.

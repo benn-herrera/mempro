@@ -84,8 +84,8 @@ func TestCheckpoint_ContentOnlyTurnCommitsOnce(t *testing.T) {
 }
 
 // TestCheckpoint_CloseCommitsOnce: a turn that closes/retires a thread yields
-// exactly one substrate commit. Closure fires in the same Run via the §3.5
-// decay scan; the cadence check at turn close commits once.
+// exactly one substrate commit. Closure fires in the same Run via the
+// decay-triggered closure scan; the cadence check at turn close commits once.
 func TestCheckpoint_CloseCommitsOnce(t *testing.T) {
 	paths, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))

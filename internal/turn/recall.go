@@ -26,7 +26,7 @@ func joinInts(ns []int) string {
 // recall ~73%, top-3 ~92%.
 const recallFetchK = 3
 
-// §3.4 auto-fetch bars. A candidate the matcher is confident about is
+// Recall auto-fetch bars. A candidate the matcher is confident about is
 // fetched automatically; anything under its bar leaves only the
 // match-fire record.
 //
@@ -59,7 +59,7 @@ const recallFetchK = 3
 // turn-excerpt vector), and nothing in the calibration data separates
 // them. Split them if evidence ever does.
 //
-// Both are §9 calibration windows, not frozen values.
+// Both are calibration windows, not frozen values.
 const (
 	// recallAutoSymbolic is the layer-1 Jaccard score at or above which a
 	// candidate is fetched automatically.
@@ -74,8 +74,7 @@ const (
 // score (the same rule measure.Result ranking uses): a cosine hit —
 // embedding, or intra-thread with a real positive chunk score — is scored
 // on the cosine scale; everything else is a symbolic Jaccard score. A
-// completeness-floor-only hit (§3.4: intra turns at Score 0, no other
-// layer) can never auto-accept, which is correct — it is a findability
+// completeness-floor-only hit (intra turns at Score 0, no other layer) can never auto-accept, which is correct — it is a findability
 // guarantee, not a relevance claim.
 func autoAccepts(r measure.Result) bool {
 	if r.Embedding != nil || (r.IntraThread != nil && r.IntraThread.Score > 0) {
@@ -84,7 +83,7 @@ func autoAccepts(r measure.Result) bool {
 	return r.Score >= recallAutoSymbolic
 }
 
-// surfaceRecallCandidates runs the §3.4 recall stack for this turn, logs
+// surfaceRecallCandidates runs the recall stack for this turn, logs
 // the per-layer matches, and fetches each of the top recallFetchK
 // candidates that clears its tier's auto-fetch bar (autoAccepts) through
 // acceptRecallCandidate. A candidate under the bar leaves only its
@@ -117,7 +116,7 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 		Project:      state.ActiveProject.ID,
 		Exclude:      engagedSet,
 		Engaged:      engagedOwner,
-		// Bound for the §3.4 recall-completeness lexical pass: the
+		// Bound for the recall-completeness lexical pass: the
 		// embedding-debt CAP, the max scrolled-out tail that may be awaiting
 		// its async fine-tier flush. Passed only when an embedder-capable
 		// recaller is installed (debtWindowBound), so the fine tier — and thus
@@ -187,13 +186,13 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 // chokepoint or the RecallFires counter.
 //
 // A recall-accept promotion is a working-window mutation, so it goes
-// through the SAME §3.0.5 fetch chokepoint every other Layer-B fetch does
-// (G-F3 / "no gaps"): fetchThroughChain loads the thread, declines a
-// cross-project candidate (§3.2 — an embedding/intra hit can name a
-// foreign thread the symbolic project filter never saw, so the accept
-// path needs the same guard the §5.5 reprompt has), fires the
-// thread.fetched delta through onContextDelta, and promotes into Layer B
-// (recording the §2.7.3 recallSurfaced origin — an accept runs at
+// through the SAME fetch chokepoint every other Layer-B fetch does:
+// fetchThroughChain loads the thread, declines a cross-project candidate
+// (an embedding/intra hit can name a foreign thread the symbolic project
+// filter never saw, so the accept path needs the same guard the mid-turn
+// reprompt has), fires the thread.fetched delta through onContextDelta,
+// and promotes into Layer B (recording the recallSurfaced origin — an
+// accept runs at
 // turn-close, so its attribution lands one turn later). On any outcome
 // that prevents promotion (fetch-miss or cross-project decline, both
 // already logged) it writes no accept log and no RecallFires bump —
@@ -211,7 +210,7 @@ func acceptRecallCandidate(ctx context.Context, state *State, c measure.Result) 
 		_ = state.Ops.Log(ctx, memops.LogCategoryRecall, "error",
 			"accept-log thr="+c.ThreadID+" err="+memops.SanitizeDetail(err.Error()))
 	}
-	// An accept is a fetch — bump the §2.2 RecallFires counter. A
+	// An accept is a fetch — bump the RecallFires counter. A
 	// counter-write failure must not abort turn close or skip the remaining
 	// accepted threads: log it and continue.
 	if err := state.Ops.RecordRecallFire(ctx, c.ThreadID); err != nil {

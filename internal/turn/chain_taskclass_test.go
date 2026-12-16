@@ -13,12 +13,12 @@ import (
 )
 
 // recordingOps wraps a real MemoryOps and captures every EmitDelta call's
-// Content field — the exact bytes the §3.0 chain step-5 hands to the
+// Content field — the exact bytes the hook chain's step 5 hands to the
 // substrate side. Embedding the port means the 40 unrelated methods
 // delegate to the real adapter (so the on-disk event log is still
-// written), while EmitDelta is intercepted to assert the §3.10.6 contract
-// at the boundary it actually governs: what content crosses into the
-// persistent layer.
+// written), while EmitDelta is intercepted to assert the task-class
+// minimization contract at the boundary it actually governs: what
+// content crosses into the persistent layer.
 type recordingOps struct {
 	memops.MemoryOps
 	emitted []memops.Delta
@@ -111,9 +111,9 @@ func TestChainDecisionClassNotMinimized(t *testing.T) {
 	}
 }
 
-// TestEventTaxonomyHasNoUnroutedEvents proves (acceptance b) that the
-// §3.0.1 event taxonomy declares no event the runtime never emits as a
-// delta. The three pruned events (m2) — digest.refresh, slash.injected,
+// TestEventTaxonomyHasNoUnroutedEvents proves that the SPEC §3.0.1
+// event taxonomy declares no event the runtime never emits as a
+// delta. The three pruned events — digest.refresh, slash.injected,
 // directive.reloaded — must not appear as taxonomy entries. We assert
 // against the §3.0.1 table specifically: each pruned name must not occur
 // as a backticked row token inside §3.0.1, while the prose explanation of

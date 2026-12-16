@@ -242,10 +242,10 @@ func seedThreadWithTurns(t *testing.T, paths store.MemproPaths, id string, turns
 	}
 }
 
-// TestMatchExcerptsBySymbols covers the #123 recall-completeness lexical
-// matcher: token-level, case-insensitive, whole-word, multi-word-anchor
-// splitting, and turn ordering/de-dup — the independently verifiable logic of
-// the bounded debt-window pass.
+// TestMatchExcerptsBySymbols covers the recall-completeness lexical matcher:
+// token-level, case-insensitive, whole-word, multi-word-anchor splitting,
+// and turn ordering/de-dup — the independently verifiable logic of the
+// bounded debt-window pass.
 func TestMatchExcerptsBySymbols(t *testing.T) {
 	ex := func(turn int, text string) memops.ThreadExcerpt {
 		return memops.ThreadExcerpt{TurnNumber: turn, Text: text}

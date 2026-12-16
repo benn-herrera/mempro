@@ -15,10 +15,9 @@ import (
 	"mempro/internal/store"
 )
 
-// This file holds the crash-stability additions (#94, Wave R2): the
-// worktree-state observable, ResetHard (the single recovery reset verb),
-// and the per-turn commit trailer helpers shared by CommitTurn (writer)
-// and recovery (reader).
+// This file holds the worktree-state observable, ResetHard (the single
+// recovery reset verb), and the per-turn commit trailer helpers shared by
+// CommitTurn (writer) and recovery (reader).
 
 // TurnTrailerKey is the commit-message trailer key that carries a
 // per-turn commit's turn id. Recovery reads HEADTURN from it; a HEAD

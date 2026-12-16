@@ -123,8 +123,7 @@ func assertSpineMatchFires(want map[string]int, totalCount int) InvariantCheck {
 }
 
 // assertHistorySymbolsCap returns an InvariantCheck asserting the
-// thread's history_symbols length never exceeds the spec §2.6.1 cap
-// (default 40).
+// thread's history_symbols length never exceeds its cap (default 40).
 func assertHistorySymbolsCap(threadID string, cap int) InvariantCheck {
 	return func(h *Harness) error {
 		thr, err := store.LoadThread(h.Paths, threadID)
@@ -138,7 +137,7 @@ func assertHistorySymbolsCap(threadID string, cap int) InvariantCheck {
 	}
 }
 
-// TestScenario_SingleThreadLifecycle_Engagement covers the §9.4
+// TestScenario_SingleThreadLifecycle_Engagement covers the
 // "single-thread lifecycle" scenario for the create + engagement
 // portion. The retirement / archive / recover cuts are deferred to
 // Phase 4 (see the t.Skip note at the bottom).
@@ -198,8 +197,8 @@ func TestScenario_SingleThreadLifecycle_Engagement(t *testing.T) {
 	}
 	RunScenario(t, sc)
 
-	// Retirement / closure portion of the §9.4 lifecycle scenario:
-	// /retire and /closure are scheduled for Phase 4 (spec §3.5).
+	// Retirement / closure portion of the lifecycle scenario:
+	// /retire and /closure are scheduled for Phase 4.
 	// Once the closure flow lands, the planned shape is:
 	//
 	//   - one more Step with UserInput "/retire" (or whatever the
@@ -207,11 +206,11 @@ func TestScenario_SingleThreadLifecycle_Engagement(t *testing.T) {
 	//     drafted summary;
 	//   - a FinalInvariant asserting the thread's state == "resolved"
 	//     and that VerifyArchiveResolvable passes for its archive
-	//     index entry once §3.8 deep-cold lands.
+	//     index entry once deep-cold storage lands.
 	t.Logf("retirement / archive / recover portion deferred to Phase 4 (spec §3.5, §3.8)")
 }
 
-// TestScenario_MultiThreadInterleaving covers §9.4 multi-thread
+// TestScenario_MultiThreadInterleaving covers multi-thread
 // interleaving: three threads alive simultaneously with alternating
 // engagement, verifying each thread's turn_count exactly matches the
 // operation log.
@@ -285,7 +284,7 @@ func TestScenario_MultiThreadInterleaving(t *testing.T) {
 	RunScenario(t, sc)
 }
 
-// TestScenario_ProjectSwitching covers §9.4 project switching:
+// TestScenario_ProjectSwitching covers project switching:
 // engage thr in prj_1, switch active to prj_2, engage thr in prj_2,
 // switch back to prj_1, re-engage. Spine entries' project field must
 // be correct; per-project bookkeeping must stay isolated.
@@ -370,7 +369,7 @@ func runProjectSwitchScenario(t *testing.T, sc Scenario) {
 	}
 	// The mock holds a single current-response slot; runStep installs
 	// each step's response with SetResponse before driving the turn, so
-	// a §5.5 mid-turn re-prompt — a second consult within one turn —
+	// a mid-turn re-prompt — a second consult within one turn —
 	// re-serves that step's response.
 	h.Mock = model.NewScriptedMock(nil)
 	h.State.Client = h.Mock
@@ -427,7 +426,7 @@ func runProjectSwitchScenario(t *testing.T, sc Scenario) {
 		assertThreadTurnCount("thr_2", 1),
 		assertThreadTurnCount("thr_3", 1),
 		// Project assignment correctness — explicit and load-bearing
-		// for §9.4 project-switching.
+		// for project-switching.
 		func(h *Harness) error {
 			cases := map[string]string{"thr_1": "prj_1", "thr_2": "prj_1", "thr_3": "prj_2"}
 			for id, want := range cases {
@@ -528,7 +527,7 @@ func TestScenario_LongHaulHistorySymbolsEvict(t *testing.T) {
 }
 
 // TestScenarioMetricsBlobShapeIsStable spot-checks the metrics-blob
-// JSON shape against the §9.4-derived schema. Cross-version
+// JSON shape against the measurement-regime schema. Cross-version
 // comparison depends on this layout being stable, so the
 // shape contract is exercised explicitly. A single short scenario
 // is sufficient — the schema is the same for every scenario.
@@ -615,7 +614,7 @@ func TestScenarioMetricsBlobShapeIsStable(t *testing.T) {
 	}
 }
 
-// TestScenario_OpportunisticRecall_Surfaces exercises the §3.4
+// TestScenario_OpportunisticRecall_Surfaces exercises the
 // opportunistic recall mechanism end-to-end across a multi-turn arc.
 // Three threads are created with disjoint anchor sets except that
 // turn 3's coalesced symbol set overlaps thr_1's anchors above the
@@ -751,7 +750,8 @@ func assertSymbolIndexExcludes(symbols []string) InvariantCheck {
 //
 // This is the B.5 narrow scenario: it covers the symbol-pollution
 // aspect of transient-data only. The broader shell-capture story is
-// still gated on §4.4 + v0.2 dedup (see TransientShellCapture_Stub).
+// still gated on the shell escape + v0.2 dedup (see
+// TransientShellCapture_Stub).
 func TestScenario_TransientDataPollutionPrevention(t *testing.T) {
 	noise := []string{
 		"internal/foo.go",
@@ -840,7 +840,7 @@ func TestScenario_TransientDataPollutionPrevention(t *testing.T) {
 }
 
 // TestScenario_TransientShellCapture_Stub is a forward-marker test for
-// a scenario that v0.1 acceptance (§9.1 four-month simulation) requires
+// a scenario that v0.1 acceptance (the four-month simulation) requires
 // but which currently cannot run.
 //
 // The intended scenario:
@@ -856,15 +856,15 @@ func TestScenario_TransientDataPollutionPrevention(t *testing.T) {
 //     any thread (transient ≠ anchored); contributes to
 //     deterministic-pass extracted symbols when those land (Phase 3);
 //     evicts cleanly from working-window layers under budget pressure
-//     (Phase 2.e); is replaced by content-addressed identifiers per
-//     §3.9 dedup (v0.2).
+//     (Phase 2.e); is replaced by content-addressed identifiers by
+//     working-set dedup (v0.2).
 //
 // Why this is skipped today:
 //
-//   - The runtime's §3.0 chain currently no-ops on `tool.result` and
+//   - The runtime's delta chain currently no-ops on `tool.result` and
 //     `user.shell-capture` events; only `user.prompt` and
 //     `model.response` are processed substantively.
-//   - The §4.4 shell escape and its long-lived `$SHELL -i` subprocess
+//   - The shell escape and its long-lived `$SHELL -i` subprocess
 //     are not built.
 //   - Layer-B/C eviction under budget pressure is a Phase 2.e
 //     deliverable; without it, the "evicts cleanly" assertion has
@@ -877,9 +877,8 @@ func TestScenario_TransientDataPollutionPrevention(t *testing.T) {
 //
 //   - Visibility. A scenario at this name in this file means a future
 //     agent (or future maintainer) inspecting the test surface knows
-//     this gap exists and is tracked. The v0.1 acceptance gate at
-//     §9.1 will not be honestly green without this scenario
-//     activated.
+//     this gap exists and is tracked. The v0.1 acceptance gate will
+//     not be honestly green without this scenario activated.
 //   - Negative space. When the dependencies land, this test should be
 //     filled in (not just have its t.Skip removed) — the scenario
 //     details above are the design intent; the implementation needs
@@ -891,7 +890,7 @@ func TestScenario_TransientShellCapture_Stub(t *testing.T) {
 
 // assertLogContains is an InvariantCheck that reads every day-log file
 // under h.Paths.LogsDir and fails unless the concatenation contains
-// want. Used to assert §3.5 closure log lines fired.
+// want. Used to assert closure log lines fired.
 func assertLogContains(want string) InvariantCheck {
 	return func(h *Harness) error {
 		entries, err := os.ReadDir(h.Paths.LogsDir)
@@ -944,8 +943,8 @@ func assertThreadRetired(threadID string, wantState memops.ThreadState) Invarian
 }
 
 // seedActiveThread writes an active thread + matching spine record into
-// the harness home, with lastEngagedTurn / lastEngaged set so the §3.5
-// decay scan can be exercised. Used by the closure scenario's Setup.
+// the harness home, with lastEngagedTurn / lastEngaged set so the
+// closure decay scan can be exercised. Used by the closure scenario's Setup.
 func seedActiveThread(h *Harness, threadID string, lastEngagedTurn int, lastEngaged string) error {
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
 	rec := memops.SpineRecord{
@@ -985,8 +984,8 @@ func seedActiveThread(h *Harness, threadID string, lastEngagedTurn int, lastEnga
 	return nil
 }
 
-// TestScenario_DecayTriggeredClosure drives §3.5 end-to-end: an active
-// thread seeded with an old last-engaged-turn decays as idle turns
+// TestScenario_DecayTriggeredClosure drives thread closure end-to-end: an
+// active thread seeded with an old last-engaged-turn decays as idle turns
 // accumulate, the curator drafts a closure summary, the runtime closes it
 // as resolved, and the thread leaves the working set with a non-empty
 // summary.
@@ -996,7 +995,7 @@ func TestScenario_DecayTriggeredClosure(t *testing.T) {
 		VerifyClosedThreadConsistency,
 	)
 
-	// scenarioDecayTurns mirrors turn.decayTurns (spec §2.6.1 default,
+	// scenarioDecayTurns mirrors turn.decayTurns (the directive default,
 	// unexported). The seeded thread crosses the turn-based threshold
 	// when State.TurnNumber reaches this value.
 	const scenarioDecayTurns = 8
@@ -1083,8 +1082,8 @@ func TestStepSetClock_RefinementNormalizesToPriorClock(t *testing.T) {
 	}
 }
 
-// TestScenario_WallClockDecayTriggeredClosure drives §3.5 through the
-// wall-clock OR-branch end-to-end: a thread whose turn-idle count stays
+// TestScenario_WallClockDecayTriggeredClosure drives thread closure through
+// the wall-clock OR-branch end-to-end: a thread whose turn-idle count stays
 // below the turn threshold but whose last_engaged timestamp is older
 // than decayTime once Step.TimeDelta advances the pinned clock. This
 // exercises the harness's pinnedClock advance and proves the wall-clock
@@ -1100,8 +1099,8 @@ func TestScenario_WallClockDecayTriggeredClosure(t *testing.T) {
 		Name: "wall-clock-decay-triggered-closure",
 		Setup: func(h *Harness) error {
 			// Seed thr_1 last-engaged at the harness's pinned-clock start —
-			// the Monday-midnight anchor SimClockStart (2026-05-04T00:00:00Z,
-			// §3.1) — with last_engaged_turn=0. The sliceSource shim stamps
+			// the Monday-midnight anchor SimClockStart (2026-05-04T00:00:00Z)
+			// — with last_engaged_turn=0. The sliceSource shim stamps
 			// turn 1's Step.At at this anchor.
 			if err := seedActiveThread(h, "thr_1", 0, "2026-05-04T00:00:00Z"); err != nil {
 				return err
@@ -1187,8 +1186,8 @@ func tagOmissionMock(omitEveryN int) *model.MockClient {
 	})
 }
 
-// fsWritePre is the §3.9 pre-prompt delta that makes a scenario turn
-// binding-required (the D6 recovery trigger).
+// fsWritePre is the file-write pre-prompt delta that makes a scenario
+// turn binding-required (the recovery trigger).
 func fsWritePre(path string) []turn.Delta {
 	return []turn.Delta{{
 		Source:  memops.SourceFSWrite,

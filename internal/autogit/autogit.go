@@ -82,17 +82,16 @@ var ErrPostOpVerification = errors.New("autogit: post-op verification failed")
 // post-flag failure is wrapped with ErrPostOpVerification (the commit
 // has already been written and HEAD has moved).
 //
-// Policy-flag semantics per repo (#94 R3b §1.2): GitCheckFlags are
-// meaningful only for Primary ops (day-commit, archival, adopt) — the
-// permanent history must never immortalize a broken spine or stale
-// derived state. Daily commits always pass 0,0: a daily commit is a
-// disposable per-turn snapshot whose consistency is (re)checked at the
-// day barrier.
+// Policy-flag semantics per repo: GitCheckFlags are meaningful only for
+// Primary ops (day-commit, archival, adopt) — the permanent history must
+// never immortalize a broken spine or stale derived state. Daily commits
+// always pass 0,0: a daily commit is a disposable per-turn snapshot whose
+// consistency is (re)checked at the day barrier.
 //
 // The caller is responsible for staging changes via Add before calling
 // Commit. Empty commits are rejected by go-git with ErrEmptyCommit;
 // callers that want bookkeeping commits must stage something first (the
-// barrier's day-commit uses CommitAllowEmpty instead — F3).
+// barrier's day-commit uses CommitAllowEmpty instead).
 func Commit(ctx context.Context, paths store.MemproPaths, which Repo, msg string, preFlags, postFlags GitCheckFlags) error {
 	_, err := commitInternal(ctx, paths, which, msg, preFlags, postFlags, false)
 	return err
@@ -109,11 +108,11 @@ func CommitWithHash(ctx context.Context, paths store.MemproPaths, which Repo, ms
 	return commitInternal(ctx, paths, which, msg, preFlags, postFlags, false)
 }
 
-// CommitAllowEmpty is CommitWithHash with go-git's AllowEmptyCommits set
-// (#94 R3b, F3): the barrier's B2 day-commit and the morning-init
-// baseline must mint a commit even when the tree is unchanged, so
-// HEADDAY is always defined and an empty day still seals. Every other
-// caller keeps the reject-empty default.
+// CommitAllowEmpty is CommitWithHash with go-git's AllowEmptyCommits set:
+// the barrier's day-commit and the morning-init baseline must mint a
+// commit even when the tree is unchanged, so HEADDAY is always defined
+// and an empty day still seals. Every other caller keeps the reject-empty
+// default.
 func CommitAllowEmpty(ctx context.Context, paths store.MemproPaths, which Repo, msg string, preFlags, postFlags GitCheckFlags) (string, error) {
 	return commitInternal(ctx, paths, which, msg, preFlags, postFlags, true)
 }
@@ -229,11 +228,10 @@ func Add(ctx context.Context, paths store.MemproPaths, which Repo, patterns ...s
 }
 
 // AddPaths stages exactly the named repo-relative FILE paths, skipping
-// go-git's whole-tree status walk (#94 R3-addendum item 3: the scoped
-// per-turn staging). Each path is staged with SkipStatus, which hashes
-// and indexes just that file, and the index is loaded once and written
-// once for the whole set — one on-disk index write, nothing written if
-// any path fails. An unchanged recorded file is re-hashed and
+// go-git's whole-tree status walk (the scoped per-turn staging). Each
+// path is staged with SkipStatus, which hashes and indexes just that
+// file, and the index is loaded once and written once for the whole set
+// — one on-disk index write, nothing written if any path fails. An unchanged recorded file is re-hashed and
 // re-indexed to the same blob (wasted but harmless); a recorded path
 // that no longer exists on disk falls back through go-git's
 // status-assisted delete-from-index path (rare — the adapter records
@@ -300,9 +298,9 @@ func (s *bufferedIndexStorer) SetIndex(idx *gitindex.Index) error {
 // objects dir — files in the two-hex-digit fan-out directories. Every
 // un-packed commit contributes a few (commit + tree(s) + blob(s)); the
 // count is the gc-pressure observable behind the count-triggered sleep
-// gc (#94 R3-addendum item 4) and the daily_loose_object_count gauge /
-// re-baseline knob (R3b §6.2-6.3). Pack files and other bookkeeping are
-// not counted. A missing objects dir counts as zero.
+// gc and the daily_loose_object_count gauge / re-baseline knob. Pack
+// files and other bookkeeping are not counted. A missing objects dir
+// counts as zero.
 func LooseObjectCount(paths store.MemproPaths, which Repo) (int, error) {
 	var objectsDir string
 	switch which {

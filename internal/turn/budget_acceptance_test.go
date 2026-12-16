@@ -71,7 +71,7 @@ func seedThread(t *testing.T, paths store.MemproPaths, projectID, id string) {
 	}
 }
 
-// TestRejectOversizeUserInput — the §3.4/Q3 reject path end-to-end: a
+// TestRejectOversizeUserInput — the user-input reject path end-to-end: a
 // userInput larger than its live-turn share is rejected with a
 // user-facing message BEFORE any model round-trip, and leaves no
 // half-applied state (TurnNumber does not advance, no request issued).
@@ -115,22 +115,21 @@ func TestRejectOversizeUserInput(t *testing.T) {
 // structural guarantee the mock sim relies on (no token assertion against
 // the mock's canned 8).
 //
-// Scaffolding term (2026-07-16): the #127 partition allocates 100% of
-// Budget.Total to the memory layers + the live-turn reserve — the static
-// prompt scaffolding (orientation preamble, TopicTagDirective, section
-// headers/joins; ~1.7 KB) was never given a share. The old bare
-// `≤ Budget.Total` assertion held only on integer-truncation and
-// layer-under-fill slack at this tiny 2000-token ceiling, and any
-// legitimate directive edit broke it (the evidence-directed D4 ambiguity
-// clause did). The bound below states the actual structural contract:
+// Scaffolding term: the budget partition allocates 100% of Budget.Total
+// to the memory layers + the live-turn reserve — the static prompt
+// scaffolding (orientation preamble, TopicTagDirective, section
+// headers/joins; ~1.7 KB) is given no share. A bare `≤ Budget.Total`
+// assertion holds only on integer-truncation and layer-under-fill slack
+// at this tiny 2000-token ceiling, and any legitimate directive edit
+// breaks it. The bound below states the actual structural contract:
 // every budget-governed component is within its share; the constant
 // scaffolding rides on top, measured (not guessed) from the same builder
 // the runtime uses. The authoritative whole-request gate remains the
-// POST-flight `usage.prompt_tokens ≤ TokenCeiling` (I1) — bytes are the
+// POST-flight `usage.prompt_tokens ≤ TokenCeiling` — bytes are the
 // conservative 2.5 B/token pre-flight proxy, so the scaffolding term does
-// not endanger the token ceiling. Charging the scaffolding a real share
-// inside BudgetForCeiling is a #127 partition-design follow-up (a fixed
-// deduction would zero the tiny ceilings tests use).
+// not endanger the token ceiling. BudgetForCeiling does not charge the
+// scaffolding a share because a fixed deduction would zero the tiny
+// ceilings tests use.
 func TestA4PreflightAssembledBytesWithinBudget(t *testing.T) {
 	paths, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))

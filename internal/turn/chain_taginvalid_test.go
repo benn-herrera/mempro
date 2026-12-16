@@ -10,7 +10,7 @@ import (
 )
 
 // TestChainTagInvalidLogEmission drives a model.response carrying a
-// near-miss (bold-mangled) tag through the §3.0 chain and asserts the
+// near-miss (bold-mangled) tag through the hook chain and asserts the
 // close-time parse site emits BOTH topic.tag-missing (unchanged) and the
 // additive topic.tag-invalid forensic with a reason and snippet. This pins
 // the chain call site's wiring of prompt.ClassifyNearMiss.

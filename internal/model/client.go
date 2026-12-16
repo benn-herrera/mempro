@@ -35,8 +35,8 @@ type Client interface {
 // OpenAI-compatible /embeddings endpoint. It is separate from Client
 // because embedding is a distinct capability — a provider may serve
 // chat, embeddings, or both — and because the runtime uses it for an
-// autonomic role (§3.4 layer-2 recall index), never as an
-// LLM-callable tool.
+// autonomic role (the embedding recall index), never as an LLM-callable
+// tool.
 //
 // Embed returns one vector per input text, in input order. Implementations
 // may batch internally; callers pass the full slice.
@@ -132,7 +132,7 @@ type Response struct {
 // model's committed answer, Reasoning is scratch. Reasoning must never be
 // concatenated into a response body — it must not be journaled as the
 // response, feed symbol extraction, or be replayed in history (providers
-// advise against replaying it, and it would blow the §6.5 budget). It is
+// advise against replaying it, and it would blow the request budget). It is
 // available so a front end can display it, dimmed and optionally; it is
 // per-chunk only and is NOT accumulated into Final() (see the note there).
 // A reasoning-only chunk carries an empty Content — a stream can consist
@@ -248,7 +248,7 @@ func (u Usage) IsZero() bool { return u == Usage{} }
 // must treat it as absence, not as a fault.
 func (u Usage) HasTelemetry() bool { return u.Telemetry != InferenceTelemetry{} }
 
-// TelemetryLogDetail renders the telemetry as the §2.8 event-log detail
+// TelemetryLogDetail renders the telemetry as the event-log detail
 // string for `model.inference-telemetry`: one line, `key=value`, greppable.
 // Durations are rendered in MILLISECONDS (the wire's fractional seconds are
 // unreadable at a glance next to the runtime's other millisecond gauges);

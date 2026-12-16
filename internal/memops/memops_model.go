@@ -12,7 +12,7 @@ import "errors"
 
 // ---------- Thread / symbol state enums ----------
 
-// ThreadState enumerates the lifecycle states of a thread (spec §2.2.1).
+// ThreadState enumerates the lifecycle states of a thread.
 type ThreadState string
 
 const (
@@ -25,7 +25,7 @@ const (
 	ThreadAbandoned ThreadState = "abandoned"
 )
 
-// SymbolCategory enumerates the symbol classification tiers (spec §2.7.1).
+// SymbolCategory enumerates the symbol classification tiers.
 // "phrasal" is deferred to v0.2 and intentionally absent.
 type SymbolCategory string
 
@@ -35,7 +35,7 @@ const (
 	SymbolTag        SymbolCategory = "tag"
 )
 
-// SymbolSource enumerates the provenance of a symbol emission (spec §2.7.3).
+// SymbolSource enumerates the provenance of a symbol emission.
 type SymbolSource string
 
 const (
@@ -45,9 +45,8 @@ const (
 	SourceCurator       SymbolSource = "curator"
 )
 
-// SymbolLifecycle enumerates a history symbol's lifecycle state (spec
-// §2.3 / §2.7.x). It is the canonical source of truth for supersession
-// state: "evicted" is the *absence* of the entry, not a stored value.
+// SymbolLifecycle enumerates a history symbol's lifecycle state. It is
+// the canonical source of truth for supersession state: "evicted" is the *absence* of the entry, not a stored value.
 // The zero value "" is treated as LifecycleActive (back-compatible: an
 // old record with no lifecycle field decodes as active).
 type SymbolLifecycle string
@@ -65,7 +64,7 @@ const (
 
 // ---------- Spine / thread records ----------
 
-// SpineRecord is one line of spine.jsonl (spec §2.2). The canonical record
+// SpineRecord is one line of spine.jsonl. The canonical record
 // of a thread's identity, recall surface, and engagement bookkeeping.
 type SpineRecord struct {
 	ID string `json:"id"`
@@ -74,8 +73,7 @@ type SpineRecord struct {
 
 	// Anchors is the thread's headline symbol set — [derived]: a
 	// deterministic re-derived projection of the thread's active
-	// history_symbols (spec §2.2 / §2.7.x), not a frozen birth
-	// certificate. Range 0..AnchorProjectionMax (the 4-floor is deleted;
+	// history_symbols, not a frozen birth certificate. Range 0..AnchorProjectionMax (the 4-floor is deleted;
 	// 0 is legal for a vague-start thread). Projected anchors ≤
 	// AnchorProjectionMax is a runtime self-assertion, not a model
 	// contract.
@@ -92,9 +90,9 @@ type SpineRecord struct {
 	AnchorsProjectedAtTurn int `json:"anchors_projected_at_turn"`
 
 	// Description is the triggering utterance — the user prompt that
-	// spawned the thread — set once at creation and never rewritten
-	// (spec §2.3). Distinct from Summary, which is the curator's closure
-	// gist set at retirement. A missing field in old JSON decodes empty
+	// spawned the thread — set once at creation and never rewritten.
+	// Distinct from Summary, which is the curator's closure gist set at
+	// retirement. A missing field in old JSON decodes empty
 	// (back-compatible; no migration).
 	Description string `json:"description"`
 
@@ -107,13 +105,12 @@ type SpineRecord struct {
 
 	// LastEngagedTurn is the global session-monotonic turn index
 	// (State.TurnNumber) at which the thread was last engaged — the
-	// basis for turn-based engagement decay (spec §3.5). A missing
-	// field in old JSON decodes to 0, treated as "very old".
+	// basis for turn-based engagement decay. A missing field in old JSON
+	// decodes to 0, treated as "very old".
 	LastEngagedTurn int `json:"last_engaged_turn"`
 }
 
-// HistorySymbol is one entry in a thread's frontmatter history_symbols list
-// (spec §2.3).
+// HistorySymbol is one entry in a thread's frontmatter history_symbols list.
 type HistorySymbol struct {
 	Raw           string       `json:"raw" yaml:"raw"`
 	Normalized    string       `json:"normalized" yaml:"normalized"`
@@ -121,7 +118,7 @@ type HistorySymbol struct {
 	Count         int          `json:"count" yaml:"count"`
 	Source        SymbolSource `json:"source" yaml:"source"`
 
-	// Lifecycle is the symbol's lifecycle state (spec §2.7.x). The zero
+	// Lifecycle is the symbol's lifecycle state. The zero
 	// value "" is treated as LifecycleActive — an old record with no
 	// lifecycle field decodes as active. Canonical source of truth for
 	// supersession state.
@@ -141,12 +138,12 @@ type HistorySymbol struct {
 
 	// DerivedFrom records the origin thread ID(s) this symbol was carried
 	// into this thread from — observed co-incident with a recall hit
-	// during the same turn (spec §2.7.3). It is honest origin provenance,
+	// during the same turn. It is honest origin provenance,
 	// populated deterministically at turn-close (no LLM, no human): when a
 	// newly-emitted symbol's normalized form also appears in a thread
 	// recalled this turn, that thread's id is unioned in. Set-valued,
 	// sorted, deduplicated; monotonic — origins accumulate and are never
-	// cleared. Provenance only: it does NOT participate in the §3.4 recall
+	// cleared. Provenance only: it does NOT participate in the recall
 	// match. nil-safe; the zero value (omitted/empty) ≡ organic to this
 	// thread (the common case). An old record without the field decodes to
 	// empty (back-compatible; no migration).
@@ -155,12 +152,10 @@ type HistorySymbol struct {
 
 // ThreadMeta is the per-thread metadata record at the memops port.
 // In the file-substrate adapter, ThreadMeta is serialized as the YAML
-// frontmatter of thread.md per spec §2.3; other substrates would
-// serialize equivalently in their native shapes. The port name
-// describes the abstract concept (per-thread metadata); the spec's
-// "frontmatter" vocabulary correctly describes the file-substrate
-// storage slot where ThreadMeta lives on disk. See ARCHITECTURE.md
-// "Port abstraction policy" for the design rule this rename honors.
+// frontmatter of thread.md; other substrates would serialize
+// equivalently in their native shapes. The port name describes the
+// abstract concept (per-thread metadata); "frontmatter" describes the
+// file-substrate storage slot where ThreadMeta lives on disk.
 //
 // Mirrors SpineRecord plus per-thread symbol history. Both JSON and
 // YAML tags are present so a future YAML helper is a one-line change;
@@ -173,8 +168,8 @@ type ThreadMeta struct {
 	State   ThreadState `json:"state" yaml:"state"`
 
 	// Description is the triggering utterance — the user prompt that
-	// spawned the thread — set once at creation and never rewritten
-	// (spec §2.3). Distinct from Summary, the curator's closure gist.
+	// spawned the thread — set once at creation and never rewritten.
+	// Distinct from Summary, the curator's closure gist.
 	// A missing field in old YAML decodes empty (back-compatible).
 	Description string `json:"description" yaml:"description"`
 
@@ -187,8 +182,8 @@ type ThreadMeta struct {
 
 	// LastEngagedTurn is the global session-monotonic turn index
 	// (State.TurnNumber) at which the thread was last engaged — the
-	// basis for turn-based engagement decay (spec §3.5). A missing
-	// field in old YAML decodes to 0, treated as "very old".
+	// basis for turn-based engagement decay. A missing field in old YAML
+	// decodes to 0, treated as "very old".
 	LastEngagedTurn int `json:"last_engaged_turn" yaml:"last_engaged_turn"`
 
 	HistorySymbols []HistorySymbol `json:"history_symbols" yaml:"history_symbols"`
@@ -196,8 +191,7 @@ type ThreadMeta struct {
 
 // Thread is the in-memory shape of a thread: metadata plus markdown
 // body. The metadata is canonical; the body is operational content
-// (turn excerpts, curator-summarized milestones at retirement). Per
-// spec §2.3.
+// (turn excerpts, curator-summarized milestones at retirement).
 type Thread struct {
 	Meta ThreadMeta
 	Body string // markdown body; trailing newline preserved
@@ -205,8 +199,7 @@ type Thread struct {
 
 // ThreadExcerpt is one retained turn-excerpt of a thread, kept as a
 // discrete unit rather than joined into the assembled body. It is the
-// chunk unit the fine-tier embedding index (§3.4 / intra-thread recall)
-// embeds: one excerpt → one chunk vector. Returned by
+// chunk unit the fine-tier embedding index (intra-thread recall) embeds: one excerpt → one chunk vector. Returned by
 // MemoryOps.LoadThreadExcerpts in turn-number order.
 type ThreadExcerpt struct {
 	TurnNumber int
@@ -216,34 +209,34 @@ type ThreadExcerpt struct {
 // ---------- Project records ----------
 
 // ProjectPattern is a project-scoped regex for the deterministic symbol
-// extraction pass (spec §2.5.1).
+// extraction pass.
 type ProjectPattern struct {
 	Name     string         `json:"name"`
 	Regex    string         `json:"regex"`
 	Category SymbolCategory `json:"category"`
 }
 
-// DefaultProjectID is the reserved id for the no-project escape hatch
-// described in spec §2.1 / §2.5.1. The default project always exists
+// DefaultProjectID is the reserved id for the no-project escape hatch.
+// The default project always exists
 // (synthesized on demand by the substrate when no meta.json has been
 // written) so callers never need to special-case "no active project".
 const DefaultProjectID = "prj_default"
 
 // AnchorProjectionMax is the hard ceiling on a thread's projected anchor
-// count (spec §2.2 / §2.7.x): the deterministic projection takes the
+// count: the deterministic projection takes the
 // top-AnchorProjectionMax active history_symbols as the thread's headline
 // anchor set. The legacy 4-anchor floor is deleted — 0 anchors is legal
 // (a vague-start thread), and over-AnchorProjectionMax emissions fold
 // (the projection keeps the strongest; the model never aborts on count).
 // The bound is a runtime self-assertion the projection owns
-// deterministically, not a contract on the model's §5.1 emission.
+// deterministically, not a contract on the model's topic-tag emission.
 //
-// §9 calibration window: 8 inherits the corpus calibration's Jaccard dilution
+// Calibration window: 8 inherits the corpus calibration's Jaccard dilution
 // ceiling and is re-confirmed under drift in the simulation — the value
 // is not final.
 const AnchorProjectionMax = 8
 
-// ProjectMeta is projects/prj_<n>/meta.json (spec §2.5.1). Canonical
+// ProjectMeta is projects/prj_<n>/meta.json. Canonical
 // project metadata; the storage key is ID, the display label is Name.
 type ProjectMeta struct {
 	ID   string `json:"id"`
@@ -260,7 +253,7 @@ type ProjectMeta struct {
 	IgnoreSymbols    []string         `json:"ignore_symbols"`
 }
 
-// ProjectDigest is projects/prj_<n>/digest.json (spec §2.5.2). Derived
+// ProjectDigest is projects/prj_<n>/digest.json. Derived
 // Layer A2 content; regenerated when any thread in the project changes.
 type ProjectDigest struct {
 	Project        string   `json:"project"`

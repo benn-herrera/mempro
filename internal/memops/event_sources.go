@@ -1,11 +1,11 @@
 package memops
 
-// Event-source names for Delta.Source (spec §3.0.1 event vocabulary).
+// Event-source names for Delta.Source.
 //
 // These constants are the canonical spellings of the dotted event names
-// that flow through the §3.0 context-modification chain. The on-the-wire
-// values must remain byte-identical to what SPEC.md §3.0 and §2.8
-// document — these constants exist to keep call sites and switch arms
+// that flow through the per-delta context-modification pipeline. The
+// on-the-wire values are a documented contract (they also appear in the
+// event log) — these constants exist to keep call sites and switch arms
 // in sync, not to alias the vocabulary.
 const (
 	SourceUserPrompt        = "user.prompt"

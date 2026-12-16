@@ -344,14 +344,14 @@ func TestInitGitRepoExists(t *testing.T) {
 	}
 
 	// A pre-existing primary is the legacy-upgrade shape: Init must NOT
-	// birth the daily DB (#94 R3b F2) — Reconcile's §2.5/cell-12 rows own
+	// birth the daily DB — Reconcile's morning-init and cell-12 rows own
 	// that discrimination.
 	if _, err := os.Stat(paths.GitDaily); !os.IsNotExist(err) {
 		t.Errorf(".git-daily after Init over existing .git: err=%v, want absent (legacy upgrade is Reconcile's call)", err)
 	}
 }
 
-// TestInitDailyBirthGreenfieldOnly — #94 R3b F2: Init births .git-daily
+// TestInitDailyBirthGreenfieldOnly: Init births .git-daily
 // only when it also scaffolds a fresh primary (true greenfield). An
 // existing home whose daily is missing must stay daily-less through
 // Init, so Reconcile can discriminate greenfield vs benign-morning vs

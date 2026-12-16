@@ -29,7 +29,7 @@ func TestCheckpoint_DirtyTreeAdvancesHEAD(t *testing.T) {
 
 	before := headHash(t, a)
 
-	// CreateThread writes thread.md + spine but does NOT commit (the §3.11
+	// CreateThread writes thread.md + spine but does NOT commit (the commit
 	// cadence owns commits), so the worktree is now dirty.
 	rec := validSpine("thr_1", "prj_1")
 	if err := a.CreateThread(ctx, memops.ThreadWrite{

@@ -16,7 +16,7 @@ package scenarios
 // rename a single edit that either updates every reference or fails to compile.
 //
 // SCOPE: only the cross-seam keys live here. Keys declared AND consumed
-// entirely within package sim (the §4.3 perf-decay series — coarse_size /
+// entirely within package sim (the perf-decay series — coarse_size /
 // fine_chunks / cosine_ops / latency / flush / hop / depth / coherence) are
 // already single-source within that package and are NOT mirrored here — moving
 // them would not close a seam.
@@ -26,14 +26,14 @@ package scenarios
 // pinned to its registry const by TestMetricKeyTagsMatchRegistry (sim package),
 // so a registry rename that forgets a tag fails loudly.
 const (
-	// Day-barrier gauges (#94 R3b §6.3). Written by the sim's OnSimDayClose
+	// Day-barrier gauges. Written by the sim's OnSimDayClose
 	// barrier wrapper (sim_rung_test.go) from the MaybeDayBarrier result;
 	// read by the rung summary. MetricBarrierCount counts sealed days;
 	// the *_ms histograms carry per-barrier durations (whole B0→B6,
 	// the B2 day-commit portion, the B5+B6 daily-rebirth portion);
 	// MetricDayCommitBytes is the primary object-store growth per day;
 	// MetricDailyLooseObjects samples the daily DB's loose-object count
-	// at each day close (the §6.2 re-baseline-knob observable), taken
+	// at each day close (the re-baseline-knob observable), taken
 	// BEFORE the barrier nukes the day's accrual. MetricDailyIndexEntries
 	// samples the daily DB's index entry count at the same point.
 	MetricBarrierCount          = "barrier_count"
@@ -64,7 +64,7 @@ const (
 	MetricGitPackedBytesPostGC = "git_packed_bytes_post_gc"
 	MetricGCRepackMs           = "gc_repack_ms"
 
-	// SPEC §3.9 file-content expansions, summed over every working set the
+	// Working-set file-content dedup expansions, summed over every working set the
 	// per-step VerifyNoBudgetOverflow composes; read by the rung summary.
 	MetricDedupExpansionsLiteral = "dedup_expansions_literal"
 	MetricDedupExpansionsDiff    = "dedup_expansions_diff"
@@ -82,8 +82,8 @@ const (
 	// (re)builds across the run — the fork-F-B trip-wire.
 	MetricRecallIntraTreeRebuildCalls = "recall_intra_tree_rebuild_calls"
 
-	// §6.5 fine-tier flush cost — the embed-call rate the debt-cap + dormancy
-	// triggers pay (§6.2/§9.2). MetricRecallIndexFlushCalls is the run-total
+	// Fine-tier flush cost — the embed-call rate the debt-cap + dormancy
+	// triggers pay. MetricRecallIndexFlushCalls is the run-total
 	// number of flushes the runtime fired; MetricRecallIndexFlushChunks the
 	// total turn-excerpts those flushes carried into the fine tier. OBSERVED,
 	// not modeled: the harness folds each session's
@@ -103,7 +103,7 @@ const (
 	MetricRecallIntraDescentDivergence = "recall_intra_descent_divergence"
 	MetricRecallIntraDescentProbes     = "recall_intra_descent_probes"
 
-	// W1 per-run classification tally (#111 §7.1 diagnostic): of the divergence
+	// W1 per-run classification tally (diagnostic only): of the divergence
 	// probes, how many were a genuine recall loss (a strictly-better leaf
 	// pruned), an equal-cosine tie-boundary substitution, or a tree-mismatch
 	// (the flat scan ranked a leaf the tree does not contain). All 0 on a mock
@@ -131,13 +131,13 @@ const (
 	// Per-turn workload counters written by stepRecordMetrics (harness_run.go)
 	// and read by the sim rung/daily summary + the daily-record schema
 	// (sim_test.go/sim_rung_test.go). MetricTurnDurationMs is a histogram (the
-	// latency-percentile source, §9.2/I3); the others are counters.
+	// latency-percentile source); the others are counters.
 	MetricTurns                  = "turns"
 	MetricThreadsCreated         = "threads_created"
 	MetricTurnDurationMs         = "turn_duration_ms"
 	MetricEngagedExistingThreads = "engaged_existing_threads"
 
-	// MetricRecallUnexplainedAbsence is the #100 HARD ==0 genuine-loss canary:
+	// MetricRecallUnexplainedAbsence is the HARD ==0 genuine-loss canary:
 	// a recall expectation named a thread that is off the live spine AND NOT
 	// archived (an unexplained absence, not a forgivable archival). Written by
 	// BOTH recall-measurement sites (recordRecallFidelity in recall_fidelity.go
@@ -176,7 +176,7 @@ const (
 	MetricRecallFidelityOpportunitiesResident      = "recall_fidelity_opportunities_resident"
 	MetricEmbedRecallFidelityOpportunitiesResident = "embed_recall_fidelity_opportunities_resident"
 
-	// Tag-fidelity series (A2 / SPEC §9.1) — the live-inference tag-discipline
+	// Tag-fidelity series — the live-inference tag-discipline
 	// grader in sim/tagfidelity.go. They are EMITTED ONLY on a live-inference
 	// rung (a scripted mock's tags are true-by-construction, so a mock-run series
 	// would be vacuous — the same liveClient-gating discipline as

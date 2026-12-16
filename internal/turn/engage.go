@@ -16,34 +16,32 @@ import (
 	"mempro/internal/store"
 )
 
-// Topic-tag protocol recovery surface (D6, burn-down 2026-07b A1). When an
-// LLM response omits the topic tag on a turn whose deltas require owner
-// binding (buffered §3.9 file edits), the workspace file is already written
-// (OS-level fs.write is irreversible) and a canonical tracked-file entry
-// must bind to SOME thread. The former fail-loud abort
-// (ErrFileEditWithoutTopicTag, MAD B2 / T1-3) is retracted: the 1d
-// live-inference run showed a real model intermittently omits the tag
-// (turn 91 abort after ~90 coherent turns), so refusing the turn punishes
-// the user for a model hiccup. Recovery instead (spec §3.3):
+// Topic-tag protocol recovery surface. When an LLM response omits the
+// topic tag on a turn whose deltas require owner binding (buffered file
+// edits), the workspace file is already written (OS-level fs.write is
+// irreversible) and a canonical tracked-file entry must bind to SOME
+// thread. Refusing the turn is not an option: a real model intermittently
+// omits the tag, and aborting punishes the user for a model hiccup.
+// Recovery instead:
 //
-//  1. RunWithInfo issues a single mid-turn tag re-prompt (§5.5 machinery,
-//     cause=missing-tag) before this close-time code ever sees the turn.
+//  1. RunWithInfo issues a single mid-turn tag re-prompt (the mid-turn
+//     fetch machinery, cause=missing-tag) before this close-time code ever
+//     sees the turn.
 //  2. If the response is STILL tag-less, the turn binds to the
 //     deterministic owner-default below (defaultOwnerForTagless), with a
-//     `thread.tag-defaulted` forensic line. The integrity concern the old
-//     abort answered — an edit silently absorbed by the wrong thread — is
-//     answered by determinism + forensic visibility, not refusal.
+//     `thread.tag-defaulted` forensic line. The integrity concern — an
+//     edit silently absorbed by the wrong thread — is answered by
+//     determinism + forensic visibility, not refusal.
 //
 // logActTagDefaulted is that forensic line's act. Emitted once per
 // defaulted turn, after the owner is known: thr=<bound owner>,
 // cause=missing-tag|empty-response (the latter when the final response
-// carried zero visible content — the D6 empty-response extension),
-// reprompted=yes|no.
+// carried zero visible content), reprompted=yes|no.
 const logActTagDefaulted = "tag-defaulted"
 
 // ErrTurnAlreadyOwned is returned by claimTurnOwner when a second thread
 // attempts to take ownership of a turn whose excerpt has already been
-// written. A turn belongs to exactly one thread (spec §3.2); the
+// written. A turn belongs to exactly one thread; the
 // excerpt-bearing write fires for exactly one thread per turn. This is a
 // structural guard — the reworked engage loop writes the excerpt once;
 // the guard ensures a future bug cannot double-write one turn's content
@@ -64,8 +62,8 @@ func claimTurnOwner(state *State, threadID string) error {
 }
 
 // closeTurnAndUpdateEngagement fires after the model.response delta.
-// Per §3.0.4: engagement updates fire once per affected thread with
-// the turn's coalesced symbol set as input.
+// Engagement updates fire once per affected thread with the turn's
+// coalesced symbol set as input.
 //
 // For each thr_<n> in state.coalesce.threads:
 //   - if it exists in spine: load thread file, append turn excerpt,
@@ -83,10 +81,10 @@ func claimTurnOwner(state *State, threadID string) error {
 // New-record creation takes the topic tag's anchors from
 // state.coalesce.symbols (the union accumulated across the turn). The
 // anchor list is advisory: 0 anchors is legal (a vague-start thread),
-// and the count is never gated — the §2.2 projection owns the
+// and the count is never gated — the anchor projection owns the
 // AnchorProjectionMax ceiling deterministically.
 //
-// §5.5 mid-turn fetch (Phase 2.e-B) handles the common case where the
+// The mid-turn fetch handles the common case where the
 // model's topic tag references a thr_<n> not in Layer B at
 // prompt-construction time: Run aborts the in-flight stream, loads the
 // thread, and re-issues the request with augmented context. The
@@ -97,7 +95,7 @@ func claimTurnOwner(state *State, threadID string) error {
 // re-prompt for). Those threads enter ActiveThreads at turn close so
 // the next turn's prompt includes them.
 func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, responseBody string) error {
-	// tagDefaulted records that this turn's owner was chosen by the D6
+	// tagDefaulted records that this turn's owner was chosen by the
 	// owner-default (no tag survived the re-prompt); the forensic line is
 	// emitted below once engaged[0] — the actually-bound owner — is known.
 	tagDefaulted := false
@@ -108,25 +106,25 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 			// excerpt, no owner; the response still reaches the user and
 			// session History. extractSymbols already logged
 			// topic.tag-missing for calibration. This asymmetry with the
-			// binding-required branch below is deliberate (D6): a
+			// binding-required branch below is deliberate: a
 			// conversational turn's content has no canonical write that
 			// needs an owner, so spending a model round-trip (re-prompt) or
 			// inventing an engagement (owner-default) to recover advisory
 			// metadata would be machinery without a customer.
 			return nil
 		}
-		// D6 owner-default (recovery stage 2 — see the file-top comment):
-		// §3.9 file edits are buffered but no tag survived the mid-turn
+		// Owner-default (recovery stage 2 — see the file-top comment):
+		// file edits are buffered but no tag survived the mid-turn
 		// re-prompt. Bind the turn to the thread that would own it absent
 		// any tag; when no candidate resolves, fall through to new-thread
-		// creation exactly like the D2 fallback-(ii) path (the turn's
-		// excerpt and edits are never dropped). The chosen id is injected
-		// into the coalesce buffer so the normal resolution/ownership/
-		// binding machinery below runs unmodified — the default is an
-		// input to the standard path, not a parallel one.
+		// creation exactly like the all-phantom fallback (ii) below (the
+		// turn's excerpt and edits are never dropped). The chosen id is
+		// injected into the coalesce buffer so the normal resolution/
+		// ownership/binding machinery below runs unmodified — the default
+		// is an input to the standard path, not a parallel one.
 		//
-		// Persistent-EMPTY responses (D6 extension, cause=empty-response)
-		// reach this same branch: an empty response has no tag, so a
+		// Persistent-EMPTY responses (cause=empty-response) reach this
+		// same branch: an empty response has no tag, so a
 		// binding turn whose empty re-prompt also came back empty defaults
 		// here. Its excerpt's agent section is then EMPTY — deliberately:
 		// the user prompt and the fs edits are real and need an owner, and
@@ -148,15 +146,14 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 	turnSymbols := state.coalesce.coalescedList()
 	turnAnchors := turnAnchorList(responseBody, state.coalesce.symbolList())
 
-	// Resolve every referenced thr_<n> against the spine FIRST. Per spec
-	// §3.2 ownership assignment is a runtime decision and the topic tag is
-	// advisory — this resolution pass is the runtime exercising that
+	// Resolve every referenced thr_<n> against the spine FIRST. Ownership
+	// assignment is a runtime decision and the topic tag is advisory — this resolution pass is the runtime exercising that
 	// authority: an id that does not resolve — not in
 	// the spine (engaged-miss) or belonging to another project
 	// (cross-project decline) — is a phantom. It is logged for forensics
 	// and dropped here, so it can never enter `engaged`, ActiveThreads, or
-	// the persisted working set, own the turn, or receive the §3.9
-	// file-edit binding.
+	// the persisted working set, own the turn, or receive the file-edit
+	// binding.
 	ids := state.coalesce.threadList()
 	hasNewTopic := false
 	validIDs := make([]string, 0, len(ids))
@@ -177,12 +174,12 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 		validIDs = append(validIDs, id)
 	}
 
-	// Determine this turn's single owner (spec §3.2). A turn belongs to
+	// Determine this turn's single owner. A turn belongs to
 	// exactly one thread — the one that receives the excerpt and the
 	// turn_count++. Every other referenced thread is engaged-but-not-
 	// owner: it gets recency + history_symbols, no excerpt, no count.
 	//
-	// Owner-selection rule (§5.1.1, advisory tag → runtime decision):
+	// Owner-selection rule (advisory tag → runtime decision):
 	//   - ≥1 existing thread referenced: the lowest-id existing thread
 	//     owns. The coalesce buffer is a map, so tag order is not
 	//     preserved; lowest thr_N id is the deterministic tiebreak
@@ -192,7 +189,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 	//   - mixed [thr_N, *new-topic*]: the existing thr_N owns; the new
 	//     thread is created metadata-only.
 	//
-	// D2 fallback (i): when the tag's would-be owner is a phantom, the
+	// Phantom fallback (i): when the tag's would-be owner is a phantom, the
 	// most-recently-engaged VALID thread from this turn owns instead.
 	ownerExisting := lowestExistingThreadID(ids)
 	if _, ok := resolved[ownerExisting]; !ok {
@@ -201,13 +198,13 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 
 	// Engaged thread IDs in this turn — includes resolved IDs for the
 	// *new-topic* sentinel. Used to update the Layer B/C LRU below. The
-	// owner is placed at index 0 so the §3.9 file-edit application binds
+	// owner is placed at index 0 so the file-edit application binds
 	// to it (recordFileEvents keys off engaged[0]).
 	engaged := make([]string, 0, len(ids))
 
-	// Owner first. The W-TURN multi-write kill point fires after EACH
-	// canonical thread write in this function (owner, new-thread, each
-	// non-owner engagement) — R4 targets the kth boundary via
+	// Owner first. The multi-write kill point fires after EACH canonical
+	// thread write in this function (owner, new-thread, each non-owner
+	// engagement) — crash tests target the kth boundary via
 	// crashpoint.ArmOnHit, exercising every torn prefix of the turn's
 	// canonical write set.
 	if ownerExisting != "" {
@@ -242,11 +239,11 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 		crashpoint.At(cpBetweenCanonicalRenames)
 	}
 
-	// D2 fallback (ii): every referenced thread was a phantom and no
+	// Phantom fallback (ii): every referenced thread was a phantom and no
 	// *new-topic* sentinel was tagged. The turn's excerpt is NEVER dropped
 	// — create a new thread that owns this turn, exactly as a pure
 	// *new-topic* tag would (excerpt, turn_count=1, description from the
-	// prompt per spec §2.3).
+	// prompt).
 	if len(engaged) == 0 {
 		newID, err := createNewThread(ctx, state, true, userInput, responseBody, now, turnSymbols, turnAnchors)
 		if err != nil {
@@ -255,7 +252,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 		engaged = append(engaged, newID)
 	}
 
-	// D6 forensic line: the owner-default bound this turn. Emitted here —
+	// Forensic line: the owner-default bound this turn. Emitted here —
 	// after the engagement blocks — so thr= names the ACTUAL bound owner
 	// (engaged[0]), including a freshly created thr_<n> from the
 	// no-candidate fallback. cause= names the failure that led here:
@@ -268,7 +265,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 	// pathological shape (below); otherwise kept as defense-in-depth.
 	// Reaching owner-default requires the FINAL response to lack a valid tag
 	// (a valid tag ⇒ non-empty coalesce ⇒ this branch never runs), on a turn
-	// with buffered §3.9 edits. All fs.* deltas arrive as pre-prompt events,
+	// with buffered file edits. All fs.* deltas arrive as pre-prompt events,
 	// so the edit buffer is complete before any stream; the per-cause flags
 	// are fresh each turn; the close-time parser is strictly more permissive
 	// than the preamble scan (a tag the scan finds, Parse finds). So the
@@ -302,7 +299,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 			"thr="+engaged[0]+" cause="+cause+" reprompted="+reprompted)
 	}
 
-	// §3.9 step-3 close: the owner's excerpt already carries this turn's
+	// File-edit close: the owner's excerpt already carries this turn's
 	// identifier lines; its tracked-file store takes the reads and writes.
 	// A store failure is non-fatal: logged, and the turn continues.
 	recordFileEvents(ctx, state, engaged[0], now)
@@ -327,7 +324,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 	return nil
 }
 
-// defaultOwnerForTagless picks the D6 owner-default: the thread that would
+// defaultOwnerForTagless picks the owner-default: the thread that would
 // own this turn had no tag ever been required — the most recently engaged
 // valid thread in the model's working window. Candidates are Layer B
 // (state.ActiveThreads): those are the threads whose bodies the model was
@@ -342,19 +339,19 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 // ANTI-recency after a restart: LastEngagedTurn stores the SESSION-scoped
 // State.TurnNumber, which resets on LoadSession, so a stale prior-session
 // thread (turn 91) outranked the thread actively worked this session
-// (turn 3) — exactly inverted. The D2 fallback-(i) ranking
+// (turn 3) — exactly inverted. The phantom fallback-(i) ranking
 // (mostRecentEngagedID) deliberately does NOT share this fix; see its doc.
 //
 // Candidates that fail to resolve — not in the spine, or another project's
 // record — are skipped SILENTLY: this scan judges the runtime's own LRU,
 // not a model emission, so the engaged-miss / engaged-cross-project
 // forensic lines (which attribute a phantom to the tag) would mislabel the
-// event. A FindThread failure is a substrate error and propagates — D6
-// forbids aborting for a missing TAG, not for a broken substrate.
+// event. A FindThread failure is a substrate error and propagates — tag
+// recovery forbids aborting for a missing TAG, not for a broken substrate.
 //
 // Returns "" when no candidate resolves (empty Layer B, or every entry
 // stale); the caller then routes to new-thread creation, the same terminal
-// the D2 fallback-(ii) path uses.
+// the phantom fallback-(ii) path uses.
 func defaultOwnerForTagless(ctx context.Context, state *State) (string, error) {
 	for _, id := range state.ActiveThreads {
 		rec, found, err := state.Ops.FindThread(ctx, id)
@@ -404,7 +401,7 @@ func recordFileEvents(ctx context.Context, state *State, threadID, at string) {
 // projection returns more than AnchorProjectionMax anchors. The bound is the
 // runtime's own invariant (the projection owns it deterministically), so a
 // violation is a substrate bug, not a model contract breach — it is LOGGED
-// for forensics, never aborts the turn (Build-Plan §Increment-2 invariant).
+// for forensics, never aborts the turn.
 const logActAnchorOverflow = "anchor-projection-overflow"
 
 // projectAnchorsForTurn runs ProjectAnchors and asserts the projected-count
@@ -413,7 +410,7 @@ const logActAnchorOverflow = "anchor-projection-overflow"
 // place. The returned slice / changed flag are passed straight through to
 // the caller, which writes them onto the spine + frontmatter and applies the
 // cap (capHistorySymbols) AFTER projection so eviction consumes the latched
-// EverCentral flags (Risk R5).
+// EverCentral flags.
 func projectAnchorsForTurn(ctx context.Context, state *State, merged []memops.HistorySymbol, turn int) (anchors []string, updated []memops.HistorySymbol, changed bool) {
 	anchors, updated, changed = ProjectAnchors(merged, memops.AnchorProjectionMax, turn)
 	if len(anchors) > memops.AnchorProjectionMax {
@@ -430,7 +427,7 @@ func projectAnchorsForTurn(ctx context.Context, state *State, merged []memops.Hi
 // numeric n. The *new-topic* sentinel is ignored. Returns "" when no
 // thr_<n> id is present (a pure *new-topic* turn). The coalesce buffer
 // is a map, so the model's tag order is not preserved — lowest-id is the
-// documented, deterministic stand-in for "first-listed" (spec §5.1.1).
+// documented, deterministic stand-in for "first-listed".
 func lowestExistingThreadID(ids []string) string {
 	owner := ""
 	ownerN := -1
@@ -465,7 +462,7 @@ func threadIDNum(id string) (int, bool) {
 
 // resolveEngagedThread resolves a tagged thr_<n> id against the spine.
 // ok=true carries the spine record for an existing thread in the active
-// project. Per spec §3.2 the topic tag is advisory — ownership and
+// project. The topic tag is advisory — ownership and
 // engagement are runtime decisions — so an id that fails to resolve is a
 // phantom the runtime refuses to engage:
 //   - not in the spine → thread.engaged-miss (the model named a thread
@@ -496,27 +493,26 @@ func resolveEngagedThread(ctx context.Context, state *State, threadID string) (m
 	return rec, true, nil
 }
 
-// mostRecentEngagedID returns the D2 fallback-(i) owner: among the
+// mostRecentEngagedID returns the phantom fallback-(i) owner: among the
 // turn's VALID engaged threads, the one most recently engaged before
 // this turn (highest LastEngagedTurn; ties broken by lowest thr_<n> id
 // for determinism). Returns "" when validIDs is empty — the caller then
 // falls through to fallback (ii), new-thread creation.
 //
-// This ranking deliberately KEEPS LastEngagedTurn despite the F1
-// session-scoped-counter finding that moved defaultOwnerForTagless to
-// ActiveThreads order (LastEngagedTurn resets meaning across a relaunch,
-// so cross-session comparisons invert recency). Two reasons, decided on
-// the evidence:
+// This ranking deliberately KEEPS LastEngagedTurn although
+// defaultOwnerForTagless ranks by ActiveThreads order (LastEngagedTurn
+// resets meaning across a relaunch, so cross-session comparisons invert
+// recency). Two reasons:
 //   - The candidates here are the turn's OWN tagged ids — threads the
 //     model explicitly named this turn. All of them get engaged either
 //     way; ranking only picks which receives the excerpt / edit binding,
 //     so a stale-ranked choice is still a thread the model asserted is
-//     relevant NOW. The tag-less default (F1's scope) chooses among
-//     threads the model did NOT name, where anti-recency binds an edit
-//     to unrelated stale work — a categorically worse misbind.
+//     relevant NOW. The tag-less default chooses among threads the model
+//     did NOT name, where anti-recency binds an edit to unrelated stale
+//     work — a categorically worse misbind.
 //   - ActiveThreads order cannot rank this candidate set: a tagged id
 //     may sit outside Layer B entirely (no rank), and a just-completed
-//     §5.5 fetch puts the fetched id at index 0 — fetch order, not
+//     mid-turn fetch puts the fetched id at index 0 — fetch order, not
 //     engagement recency, which would corrupt the tiebreak it was meant
 //     to fix. The latent cross-session inversion here requires a phantom
 //     would-be owner PLUS ≥2 valid tagged threads whose LastEngagedTurn
@@ -539,7 +535,7 @@ func mostRecentEngagedID(validIDs []string, resolved map[string]memops.SpineReco
 // thread whose spine record rec has already been resolved (and
 // project-checked) by resolveEngagedThread. When owner is true the
 // thread receives the turn excerpt and a turn_count++ (it owns this
-// turn's content per spec §3.2); when false it is engaged-but-not-owner
+// turn's content); when false it is engaged-but-not-owner
 // — recency (last_engaged / last_engaged_turn) and history_symbols merge
 // and state→active resurrection apply, but NO excerpt is written and
 // turn_count is left unchanged.
@@ -562,7 +558,7 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 
 	// Bookkeeping update on the in-memory record. turn_count increments
 	// ONLY for the owner — an engaged-but-not-owner thread had no turn
-	// added to it (spec §3.2). The merge turn index (used as
+	// added to it. The merge turn index (used as
 	// first_seen_turn for newly introduced history symbols, and as the
 	// owner's excerpt-header turn number) is the post-increment count for
 	// the owner and the unchanged count for a non-owner.
@@ -573,8 +569,8 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 	fm.LastEngaged = now
 	fm.LastEngagedTurn = state.TurnNumber
 	fm.TurnCount = mergeTurn
-	// Re-engagement resurrects the thread per the §2.2.1 state-transition
-	// table (wip/paused/resolved/decided/abandoned → active). Engagement
+	// Re-engagement resurrects the thread (wip/paused/resolved/decided/
+	// abandoned → active). Engagement
 	// promotes to active unconditionally when not already active; an
 	// already-active thread keeps its state_changed timestamp untouched.
 	if rec.State != memops.ThreadActive {
@@ -601,7 +597,7 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 
 	merged := mergeHistorySymbols(fm.HistorySymbols, turnSymbols, mergeTurn)
 
-	// §2.7.3 origin provenance: union each recall-surfaced thread's id into
+	// Origin provenance: union each recall-surfaced thread's id into
 	// the DerivedFrom of any merged symbol (newly-emitted OR re-emitted)
 	// that coincides with its symbol set. Origins accumulate monotonically,
 	// so newness is not a gate — the union is applied to every coinciding
@@ -611,9 +607,8 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 	// thread is never its own origin).
 	populateDerivedFrom(merged, surfacedSymbolSets(ctx, state, threadID), threadID)
 
-	// Merge → project → evict (Build-Plan Risk R5). Only the OWNER turn
-	// re-projects (SOLUTION §2: "Engaged-non-owner threads do not
-	// re-project"). The projection runs on the full merged set so its
+	// Merge → project → evict. Only the OWNER turn re-projects; an
+	// engaged-non-owner thread does not. The projection runs on the full merged set so its
 	// EverCentral latches are in place BEFORE eviction reads them; a symbol
 	// entering the projection this turn is thereby never evicted this turn.
 	// An engaged-non-owner thread skips projection but still enforces the
@@ -636,7 +631,7 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 
 	// The owner gets the turn excerpt + the single-owner claim; an
 	// engaged-but-not-owner thread gets a meta-only update (empty
-	// TurnExcerpt per the §2.3 ThreadWrite contract).
+	// TurnExcerpt per the ThreadWrite contract).
 	var excerpt string
 	if owner {
 		if err := claimTurnOwner(state, threadID); err != nil {
@@ -652,11 +647,11 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 	}); err != nil {
 		return fmt.Errorf("engage thread %s: %w", threadID, err)
 	}
-	// §6.2 debt-cap hook: once the owner has written more excerpts than the
+	// Debt-cap hook: once the owner has written more excerpts than the
 	// assembly window holds, each new owner excerpt pushes one out of the
-	// assembled context (it stays retained on disk for the §3.4 fine tier).
-	// Signal that scroll-out so the debt counter can trigger a flush. Inert
-	// when no embedder is installed (I7).
+	// assembled context (it stays retained on disk for the recall fine
+	// tier). Signal that scroll-out so the debt counter can trigger a
+	// flush. Inert when no embedder is installed.
 	if owner && mergeTurn > store.ThreadTurnWindow {
 		recordExcerptScrollOut(state, threadID)
 	}
@@ -673,9 +668,9 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 // turn's content: it is created with the excerpt and TurnCount 1, and it
 // claims the single-owner stamp. When owner is false (mixed
 // [thr_N, *new-topic*] turn — an existing thread already owns) the new
-// thread is created metadata-only per spec §3.2: empty excerpt,
-// TurnCount 0, Description + anchors + history_symbols set, owning no
-// turn. Description is the triggering utterance either way (spec §2.3).
+// thread is created metadata-only: empty excerpt, TurnCount 0,
+// Description + anchors + history_symbols set, owning no turn.
+// Description is the triggering utterance either way.
 func createNewThread(ctx context.Context, state *State, owner bool, userInput, responseBody, now string, turnSymbols []coalescedSymbol, turnAnchors []string) (string, error) {
 	// NextThreadID returns the next available thr_<n> id, scanning the
 	// full spine so a new id never collides with a thread in a sibling
@@ -697,15 +692,14 @@ func createNewThread(ctx context.Context, state *State, owner bool, userInput, r
 
 	// A new thread runs its initial projection at creation: its merged
 	// history is this first turn's symbols. The anchor headline is the
-	// deterministic projection of that set (§2.2 / §2.7.x), NOT the raw
-	// model emission — the projection owns the AnchorProjectionMax ceiling
-	// and latches EverCentral. The anchor list is advisory: 0 symbols yields
-	// a 0-anchor (vague-start) thread, which is legal. Merge → project →
-	// evict ordering applies (Risk R5): project on the full merged set, then
-	// cap. A genuinely-new thread is always "changed", so the watermark is
+	// deterministic projection of that set, NOT the raw model emission —
+	// the projection owns the AnchorProjectionMax ceiling and latches
+	// EverCentral. The anchor list is advisory: 0 symbols yields a 0-anchor
+	// (vague-start) thread, which is legal. Merge → project → evict
+	// ordering applies: project on the full merged set, then cap. A genuinely-new thread is always "changed", so the watermark is
 	// stamped at creation.
 	merged := mergeHistorySymbols(nil, turnSymbols, turnCount)
-	// §2.7.3 origin provenance — the PRIMARY synthesis case: a new thread
+	// Origin provenance — the PRIMARY synthesis case: a new thread
 	// created in a turn that recalled prior threads carries each parent's
 	// symbol forward, acquiring that parent's id as the symbol's origin
 	// (multi-parent provenance distributed across the synthesized symbols).
@@ -761,7 +755,7 @@ func createNewThread(ctx context.Context, state *State, owner bool, userInput, r
 	}); err != nil {
 		return "", fmt.Errorf("create thread %s: %w", newID, err)
 	}
-	// §3.11: a thread creation is a structural change. Count it; the
+	// A thread creation is a structural change. Count it; the
 	// turn-close cadence check (turn.go step 5e) commits once per turn.
 	state.structuralCreates++
 	act := "created"

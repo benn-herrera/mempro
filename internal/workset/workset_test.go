@@ -536,10 +536,10 @@ func TestComposeFullIntegration(t *testing.T) {
 	}
 }
 
-// TestComposeWarnsOnEmptyLayerDespiteInputs verifies the §3.1
-// render-stage workset.warning seam: when a layer is handed input ids but
-// the pre-fetched data for every one is missing, the layer renders empty
-// and ComposeOptions.Logger fires exactly one warning naming that layer.
+// TestComposeWarnsOnEmptyLayerDespiteInputs verifies the render-stage
+// workset.warning seam: when a layer is handed input ids but the
+// pre-fetched data for every one is missing, the layer renders empty and
+// ComposeOptions.Logger fires exactly one warning naming that layer.
 func TestComposeWarnsOnEmptyLayerDespiteInputs(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -641,7 +641,7 @@ func TestPerThreadBudgetFloor(t *testing.T) {
 	if got := PerThreadBudget(40960, 4); got != 10240 {
 		t.Errorf("40960/4: got %d, want 10240", got)
 	}
-	// Below the floor: share floors to minPerThreadBudget (#127: 4096).
+	// Below the floor: share floors to minPerThreadBudget.
 	if got := PerThreadBudget(2048, 4); got != minPerThreadBudget {
 		t.Errorf("floor (small budget): got %d, want %d", got, minPerThreadBudget)
 	}

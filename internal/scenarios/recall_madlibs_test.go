@@ -79,7 +79,7 @@ func loadMadlibsQueries(t *testing.T, path string) madlibsDoc {
 // Two query modes share this driver:
 //
 //   - strict: every column cell is an anchor of the query's topic, so
-//     each query clears the §3.4 Jaccard threshold for exactly one
+//     each query clears the symbolic Jaccard threshold for exactly one
 //     topic. The harness fails on any drift.
 //   - measure-only: adversarial / corpus templates whose queries are
 //     expected to under- or mis-fire. ExpectedRecallMatches still
@@ -201,7 +201,7 @@ func TestRecallMadlibs_AdversarialBehavior(t *testing.T) {
 	}
 }
 
-// metricsBlob is the subset of the §9.4 metrics JSON the recall-madlibs
+// metricsBlob is the subset of the run metrics JSON the recall-madlibs
 // tests inspect.
 type metricsBlob struct {
 	Counters   map[string]int64     `json:"counters"`

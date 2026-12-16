@@ -12,11 +12,10 @@ import (
 	"mempro/internal/store"
 )
 
-// TestRecall_DebtWindowCompleteness is the SPEC §3.4 recall-completeness
-// regression guard: durable content that has scrolled out of the
-// assembly window but is still pending its asynchronous fine-tier embedding
-// flush MUST remain findable by the automatic recall path — there is no
-// lag-window dead zone.
+// TestRecall_DebtWindowCompleteness is the recall-completeness regression
+// guard: durable content that has scrolled out of the assembly window but is
+// still pending its asynchronous fine-tier embedding flush MUST remain
+// findable by the automatic recall path — there is no lag-window dead zone.
 //
 // It constructs the exact dead-zone state deterministically: a thread with
 // MORE than the assembly window of retained excerpts on disk (so the oldest
@@ -108,7 +107,7 @@ func TestRecall_DebtWindowCompleteness(t *testing.T) {
 		QueryText:         excerpts[debtTurn],
 		Engaged:           "thr_1",
 		Exclude:           map[string]struct{}{"thr_1": {}},
-		EngagedDebtWindow: 16, // the §6.5 debt cap — the bound the runtime passes
+		EngagedDebtWindow: 16, // the debt cap — the bound the runtime passes
 	}
 	results, err := s.Recall(context.Background(), req)
 	if err != nil {

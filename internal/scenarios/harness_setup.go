@@ -147,7 +147,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 
 	installCurator(state)
 
-	// Install the scenario's custom recaller (embedding-in-loop seam, #98)
+	// Install the scenario's custom recaller (embedding-in-loop seam)
 	// and prime its index. A no-op when the scenario kept the default
 	// symbolic-only recaller turn.NewState installed.
 	h.installRecaller(t, state)

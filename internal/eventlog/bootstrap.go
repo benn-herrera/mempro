@@ -10,10 +10,10 @@ import (
 	"mempro/internal/version"
 )
 
-// LogBootstrap emits the SPEC §2.8 system.bootstrap event — the one line
-// that records which binary opened which home, and in what layout
-// revision it found it. Emitted once per session open, after the §9.1
-// home-format gate has resolved the effective format.
+// LogBootstrap emits the system.bootstrap event — the one line that
+// records which binary opened which home, and in what layout revision it
+// found it. Emitted once per session open, after the home-format gate has
+// resolved the effective format.
 //
 //	<ts> system.bootstrap version=0.1.0 home-format=1 commit=abc1234 home=/home/user/.mempro
 //
@@ -25,7 +25,7 @@ import (
 // field, so the line's shape is constant for log scrapers.
 func LogBootstrap(paths store.MemproPaths, homeFormat int) error {
 	// Heal first. This line is BY CONSTRUCTION the first event a process
-	// writes, and it lands BEFORE Reconcile — the §9.1 format gate must
+	// writes, and it lands BEFORE Reconcile — the home-format gate must
 	// precede crash recovery, so recovery's phase-0 log-tail heal has not
 	// run yet. A crash mid-append leaves the day's log without a trailing
 	// newline; a plain append would fuse this record onto that fragment,

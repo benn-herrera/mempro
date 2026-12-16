@@ -15,9 +15,9 @@ import (
 	"mempro/internal/store"
 )
 
-// Repo selects which of the two git DBs an autogit verb operates on
-// (#94 R3b dual-repo scheme). Both DBs track the ONE shared worktree
-// (paths.Home) at different cadences:
+// Repo selects which of the two git DBs an autogit verb operates on.
+// Both DBs track the ONE shared worktree (paths.Home) at different
+// cadences:
 //
 //   - Primary (<Home>/.git) — career history: one day-grain commit per
 //     day barrier plus archival anchors. Barrier-exclusive, with
@@ -121,7 +121,7 @@ func NukeDaily(paths store.MemproPaths) error {
 	return nil
 }
 
-// DailyState is the recovery DAILY observable (#94 R3b §2.4).
+// DailyState is the state of the daily repo as recovery observes it.
 type DailyState int
 
 const (

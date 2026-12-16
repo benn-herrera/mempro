@@ -62,8 +62,8 @@ func embeddingState(t *testing.T, paths store.MemproPaths, meta memops.ProjectMe
 	return state
 }
 
-// TestSurfaceRecall_EmbeddingFires covers the §3.4 layer-2 turn-close
-// hook through the Recaller: surfaceRecallCandidates logs
+// TestSurfaceRecall_EmbeddingFires covers the embedding-layer turn-close
+// recall hook through the Recaller: surfaceRecallCandidates logs
 // spine.embed-match-fire for a cosine-similar thread and stays silent
 // for a dissimilar one.
 func TestSurfaceRecall_EmbeddingFires(t *testing.T) {
@@ -88,12 +88,12 @@ func TestSurfaceRecall_EmbeddingFires(t *testing.T) {
 	}
 }
 
-// TestSurfaceRecall_IntraThreadFires covers the §7 turn-close emission of
+// TestSurfaceRecall_IntraThreadFires covers the turn-close emission of
 // spine.intra-match-fire: when the engaged thread has a scrolled-out
 // early-content chunk that matches the query, surfaceRecallCandidates logs
-// the additive intra-match-fire line for it (the §8 oracle's observable).
+// the additive intra-match-fire line for it (the sim oracle's observable).
 // It drives the real Recaller end-to-end — the engaged thread is passed as
-// engagedOwner, so the §4.1 step-3 fine pass admits its chunks by ID.
+// engagedOwner, so the fine-tier pass admits its chunks by ID.
 func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 	paths, meta := newTestHome(t)
 	// Per-turn body: an early turn topically distinct from the rest, so a
@@ -133,7 +133,8 @@ func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 	}
 
 	// Now run the turn-close emission path with the engaged thread excluded
-	// at the thread level but passed as engagedOwner (the #109 bypass).
+	// at the thread level but passed as engagedOwner, which lets its own
+	// chunks bypass that exclusion.
 	if err := surfaceRecallCandidates(context.Background(), state,
 		"trefoil knot topology invariant chirality",
 		map[string]struct{}{"thr_1": {}}, "thr_1"); err != nil {

@@ -23,10 +23,10 @@ import (
 var flagHome string
 
 // flagAllowNewerHome backs --allow-newer-home: the explicit override that
-// opens a home whose on-disk format exceeds what this binary writes
-// (SPEC §9.1). Refusal is the default because this binary cannot know the
-// newer layout; the override is a corruption risk taken knowingly, so
-// every use leaves both a stderr warning and an event-log entry.
+// opens a home whose on-disk format exceeds what this binary writes.
+// Refusal is the default because this binary cannot know the newer
+// layout; the override is a corruption risk taken knowingly, so every use
+// leaves both a stderr warning and an event-log entry.
 var flagAllowNewerHome bool
 
 var rootCmd = &cobra.Command{
@@ -48,7 +48,7 @@ func resolvePaths() (store.MemproPaths, error) {
 }
 
 // checkHomeFormat reads the home's on-disk format revision and runs the
-// SPEC §9.1 gate over it. READ-ONLY: it never stamps and never logs.
+// on-disk format gate over it. READ-ONLY: it never stamps and never logs.
 //
 // It is the whole gate for `mempro init` — which must refuse to
 // scaffold over a home written by a newer mempro, but must not stamp,
@@ -63,7 +63,7 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 }
 
 // openHome resolves the home paths, builds the substrate adapter, and runs
-// the §9.1 on-disk format gate before returning it. It is the single
+// the on-disk format gate before returning it. It is the single
 // process-boundary entry point for opening the substrate: reconciledOps
 // adds Reconcile on top of it for the CLI verbs. A gate only some callers
 // run is not a gate.
@@ -135,17 +135,16 @@ func warnNewerHomeAccepted(paths store.MemproPaths, onDisk int) {
 	}
 }
 
-// reconciledOps opens the home through openHome — which gates the §9.1
-// on-disk format FIRST — and then runs the startup Reconcile before
-// handing the adapter to a CLI verb (#94, SPEC §4.5.8 — the R2
-// verbs-bypass-Reconcile carry). Every verb that READS or REBUILDS
-// substrate state must open through here: operating on an unreconciled
-// home would read torn canonical state back as truth (verify reporting
-// phantom errors, index rebuild baking crash debris into derived files).
-// A Reconcile failure refuses the verb; the recovery marker is left behind so a retry converges. On a
-// home that was never initialized Reconcile fails to resolve HEAD — that
-// refusal is honest too (nothing to operate on); verbs do NOT scaffold
-// (`mempro init` owns that).
+// reconciledOps opens the home through openHome — which gates the on-disk
+// format FIRST — and then runs the startup Reconcile before handing the
+// adapter to a CLI verb. Every verb that READS or REBUILDS substrate state
+// must open through here: operating on an unreconciled home would read
+// torn canonical state back as truth (verify reporting phantom errors,
+// index rebuild baking crash debris into derived files). A Reconcile
+// failure refuses the verb; the recovery marker is left behind so a retry
+// converges. On a home that was never initialized Reconcile fails to
+// resolve HEAD — that refusal is honest too (nothing to operate on); verbs
+// do NOT scaffold (`mempro init` owns that).
 //
 // A non-routine reconcile prints one terse stderr note; the full detail
 // is in the event log.

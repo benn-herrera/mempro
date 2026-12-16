@@ -8,11 +8,11 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// This file is the #111 Inc C internal test surface for the persisted .tree
-// sidecar: it drives the real vecCache.WriteTree / LoadTrees file round-trip
-// directly (reaching the private cache + scoring tree), proving (a) a built
-// tree persists and reloads with identical topology + vectors + DescendChunks
-// results (W1 preserved across persist/reload), (b) the childrenHash root key
+// This file is the internal test surface for the persisted .tree sidecar: it
+// drives the real vecCache.WriteTree / LoadTrees file round-trip directly
+// (reaching the private cache + scoring tree), proving (a) a built tree
+// persists and reloads with identical topology + vectors + DescendChunks
+// results, (b) the childrenHash root key
 // round-trips so treeUsable accepts the reloaded tree, and (c) a tree whose
 // leaf is missing from the reloaded .vec tier is dropped (unreconstructable →
 // flat fallback, never a wrong descent).

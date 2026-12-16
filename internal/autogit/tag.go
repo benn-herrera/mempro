@@ -5,10 +5,8 @@ import (
 	"time"
 )
 
-// Lifecycle-tag naming (ARCHITECTURE.md "Git tags for project/thread
-// lifecycle navigation", shipped this wave). A lifecycle tag marks a
-// thread/project life event at the primary commit that first captured
-// it. The ref namespace is:
+// Lifecycle-tag naming. A lifecycle tag marks a thread/project life event
+// at the primary commit that first captured it. The ref namespace is:
 //
 //	<kind>/<id>/<event>_<stamp>
 //
@@ -39,7 +37,7 @@ const (
 const tagStampLayout = "2006-01-02T15-04-05Z"
 
 // TagStamp renders t as the UTC-normalized, lexically-sortable lifecycle
-// stamp. The instant is the event's own time (from the §2.8 log line), so
+// stamp. The instant is the event's own time (from its event-log line), so
 // stamps are timestamp-unique by construction.
 func TagStamp(t time.Time) string {
 	return t.UTC().Format(tagStampLayout)

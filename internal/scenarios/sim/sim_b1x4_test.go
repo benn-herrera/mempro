@@ -11,10 +11,10 @@ import (
 
 // B1+X4 embedder-enabled acceptance rung — anti-vacuity proofs.
 //
-// The two gates this rung adds (the §3.4 recall-completeness floor and the
+// The two gates this rung adds (the recall-completeness floor and the
 // whole-request token ceiling) are themselves at risk of passing vacuously — the
-// exact defect B1/X4 names. These tests are the design's required mutation
-// proofs that the gates are real: each drives the PURE gate predicate
+// exact defect B1/X4 names. These tests are mutation proofs that the gates are
+// real: each drives the PURE gate predicate
 // (checkCompletenessFloor / checkTokenCeiling) with the mutated input a broken
 // runtime would produce and asserts the gate FAILS. They are unit tests over the
 // predicate, not the full live sim, so they run in `just test` with no endpoint
@@ -27,7 +27,7 @@ import (
 // exists for it and the lexical pass is off — so the observed-hit count drops
 // below the dead-zone total. The completeness gate MUST fail in that case; if it
 // stayed green the assertion would be reading something the embedding fine tier
-// already covers (FM2), not the §3.4 floor.
+// already covers, not the lexical floor.
 func TestCompletenessFloor_MutationFailsWhenFloorDisabled(t *testing.T) {
 	// Healthy run: every observed dead-zone probe surfaced (floor fired).
 	if fail := checkCompletenessFloor(8, 8); fail != "" {

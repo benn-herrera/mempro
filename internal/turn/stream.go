@@ -37,15 +37,16 @@ func streamThroughFilter(sr model.StreamReader, filter io.Writer) error {
 // up through the point the topic tag was located (or the bounded preamble
 // scan gave up). head holds the accumulated preamble bytes — the caller
 // re-writes them through the stream filter, which independently locates
-// and suppresses the tag line within the same bounded region. tag is the parsed §5.1.2 tag if one was located
-// anywhere in the scanned preamble. ended==true signals EOF arrived before
-// the scan resolved — head holds whatever bytes did arrive.
+// and suppresses the tag line within the same bounded region. tag is the
+// parsed topic tag if one was located anywhere in the scanned preamble.
+// ended==true signals EOF arrived before the scan resolved — head holds
+// whatever bytes did arrive.
 //
 // readPreamble + classifyPreamble are split so the unit tests can
 // exercise the classification in isolation from the StreamReader pump.
 type preambleResult struct {
 	head  []byte           // accumulated preamble bytes (re-fed to the filter)
-	tag   *prompt.TopicTag // non-nil iff a §5.1.2 topic tag was located in head
+	tag   *prompt.TopicTag // non-nil iff a topic tag was located in head
 	ended bool             // true when EOF arrived before the scan resolved
 }
 
@@ -54,7 +55,7 @@ type preambleResult struct {
 // reached), or the stream ends — whichever comes first. This generalizes
 // the prior "read to the first newline" behavior so a tag that follows a
 // `<think>…</think>` reasoning block or conversational filler (real-model
-// shapes the mock never produced) is still detected, driving the §5.5
+// shapes the mock never produced) is still detected, driving the
 // mid-turn fetch decision. The scan is bounded (prompt.PreambleScanLineCap
 // / PreambleScanByteCap) so streaming latency stays bounded: the worst-case
 // hold before bytes flow downstream is one of those caps.
@@ -83,12 +84,12 @@ func readPreamble(sr model.StreamReader) (preambleResult, error) {
 	}
 }
 
-// classifyPreamble locates a §5.1.2 topic tag anywhere within the bounded
+// classifyPreamble locates a topic tag anywhere within the bounded
 // preamble head and, if found, parses it (requiring a non-empty thread
-// list per §5.1.2). ended is passed through unchanged. The located tag
-// line is fed to prompt.Parse so the parsed TopicTag (threads + anchors)
-// matches what the full-body parse would yield, keeping the §5.5 fetch
-// decision and the engagement parse consistent.
+// list). ended is passed through unchanged. The located tag line is fed
+// to prompt.Parse so the parsed TopicTag (threads + anchors) matches what
+// the full-body parse would yield, keeping the mid-turn fetch decision
+// and the engagement parse consistent.
 func classifyPreamble(head []byte, ended bool) preambleResult {
 	res := preambleResult{head: head, ended: ended}
 	if len(head) == 0 {
@@ -117,10 +118,10 @@ func classifyPreamble(head []byte, ended bool) preambleResult {
 }
 
 // preambleLacksTag reports whether a streamed response conclusively lacks
-// a leading §5.1.2 topic tag — the D6 missing-tag re-prompt trigger. The
-// bounded preamble scan is the runtime's operational definition of
-// "response start" (the same authority behind the §5.5 fetch decision and
-// the stream-filter tag suppression), so a tag buried past the scan bound
+// a leading topic tag — the missing-tag re-prompt trigger. The bounded
+// preamble scan is the runtime's operational definition of "response
+// start" (the same authority behind the mid-turn fetch decision and the
+// stream-filter tag suppression), so a tag buried past the scan bound
 // (PreambleScanLineCap lines / PreambleScanByteCap bytes) counts as
 // missing here.
 //
@@ -154,10 +155,9 @@ func preambleLacksTag(pre preambleResult) bool {
 }
 
 // preambleIsEmpty reports whether a streamed response conclusively carries
-// ZERO visible content — the D6 empty-response re-prompt trigger (spec
-// §3.3, cause=empty-response; the reasoning-burn signature from the
-// 2026-07-15 probe: finish=stop with the whole budget spent on hidden
-// reasoning). Conclusive means the stream already ended (pre.ended): an
+// ZERO visible content — the empty-response re-prompt trigger
+// (cause=empty-response; the reasoning-burn signature: finish=stop with
+// the whole budget spent on hidden reasoning). Conclusive means the stream already ended (pre.ended): an
 // empty or all-whitespace response never resolves the bounded preamble
 // scan, so it always reaches EOF with the entire response in pre.head —
 // the check is exact, not a truncated view. A response whose scan resolved

@@ -9,11 +9,10 @@ import (
 	"mempro/internal/store"
 )
 
-// Tests for the op=archival / op=sleep marker scopes (#94, Wave R3):
-// ArchiveThreads runs under its own typed marker (set before the first
-// destructive mutation, cleared after the stamp commit) and refuses to
-// run inside another operation's scope; Consolidate brackets the gc the
-// same way.
+// Tests for the op=archival / op=sleep marker scopes: ArchiveThreads runs
+// under its own typed marker (set before the first destructive mutation,
+// cleared after the stamp commit) and refuses to run inside another
+// operation's scope; Consolidate brackets the gc the same way.
 
 // TestArchiveThreads_MarkerScope drives the batch to the armed
 // archival.postMarker crashpoint (marker just written, nothing destroyed

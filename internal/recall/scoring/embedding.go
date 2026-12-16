@@ -6,7 +6,7 @@ import (
 )
 
 // DefaultCosineThreshold is the minimum cosine similarity for an
-// embedding-recall candidate to be surfaced (spec §3.4 layer 2). The
+// embedding-recall candidate to be surfaced (recall layer 2). The
 // embedding calibration sweep over the Wikipedia corpus put a
 // balanced operating point around 0.55 for nomic-style embeddings;
 // this is the provisional default until directive-driven calibration
@@ -42,12 +42,12 @@ type EmbeddingOptions struct {
 	Exclude map[string]struct{}
 
 	// Counter, when non-nil, tallies the cosine comparisons this scan
-	// performs — the MEASURED recall_query_cosine_ops instrument (design
-	// §7.2). nil on the production hot path. See CosineCounter.
+	// performs — the MEASURED recall_query_cosine_ops instrument. nil on
+	// the production hot path. See CosineCounter.
 	Counter *CosineCounter
 }
 
-// ProposeEmbedding is the §3.4 layer-2 matcher: it ranks thread
+// ProposeEmbedding is the recall layer-2 matcher: it ranks thread
 // embedding vectors by cosine similarity to the query embedding and
 // returns the candidates at or above the threshold, top-Limit.
 //

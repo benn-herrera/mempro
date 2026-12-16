@@ -6,11 +6,11 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// This is the #117 SEMANTIC-EXACT tier internal test. It reaches the private
+// This is the SEMANTIC-EXACT tier internal test. It reaches the private
 // exhaustiveIntraScan seam and the private indexSnapshot directly (the
 // external _test package cannot), driving the scan with a hand-built query
 // vector and synthetic fine vectors — fully deterministic, no live embedder
-// — exactly as the #111 intra_tree_internal_test drives intraChunks.
+// — exactly as intra_tree_internal_test drives intraChunks.
 //
 // The headline assertion: the exhaustive scan returns STRICTLY MORE chunks
 // than the truncated top-Kf path the normal recall path uses, every one at

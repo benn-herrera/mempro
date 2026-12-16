@@ -258,8 +258,8 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 	}
 }
 
-// TestVecCache_Sweep is the §6.4 hook: a .vec for an absent thread is
-// dropped on SweepCache; a live thread's .vec is retained.
+// TestVecCache_Sweep covers the Consolidate sweep hook: a .vec for an absent
+// thread is dropped on SweepCache; a live thread's .vec is retained.
 func TestVecCache_Sweep(t *testing.T) {
 	paths, ops := newRecallHome(t)
 	seedThread(t, paths, "thr_live", []string{"l"}, "## Turn 1\nquasar redshift\n")

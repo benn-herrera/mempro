@@ -48,7 +48,7 @@ func TestCoalesceIgnoresEmpty(t *testing.T) {
 	}
 }
 
-// TestCoalesceDominantSource exercises the §2.7.3 precedence:
+// TestCoalesceDominantSource exercises the source precedence:
 // curator > user > model > deterministic. Within one turn, when a
 // normalized symbol is contributed by multiple sources, the dominant
 // source wins regardless of insertion order.

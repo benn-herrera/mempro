@@ -1,21 +1,20 @@
-// Package measure is the application-side §3.4 recall stack — the
+// Package measure is the application-side recall stack — the
 // substrate-coupled glue that the experience layer uses to drive
 // recall during a turn.
 //
 // It depends on the memops.MemoryOps port for substrate access (thread
 // listing, body loading, log writes) and on the substrate-free
 // scoring primitives in recall/scoring for the actual Jaccard and
-// cosine math. The split is the architectural boundary called out in
-// the MAD architecture-and-standards review: scoring is pure / testable
-// without any substrate; measure is the substrate-aware composition.
+// cosine math. scoring is pure / testable without any substrate; measure
+// is the substrate-aware composition.
 //
-// The embedding index is a hierarchical coarse→fine structure (design
-// intra-thread-recall-design.md): a coarse one-vector-per-thread tier
-// for thread selection, over a fine per-turn-excerpt chunk-vector tier
-// for intra-thread content retrieval. The live index is an immutable
-// indexSnapshot published via an atomic.Pointer; one indexer goroutine
-// rebuilds snapshots off to the side and swaps the pointer (I1 lock-free
-// reads, I2 monotonic per-thread updates via a dispatch watermark).
+// The embedding index is a hierarchical coarse→fine structure: a coarse
+// one-vector-per-thread tier for thread selection, over a fine
+// per-turn-excerpt chunk-vector tier for intra-thread content retrieval.
+// The live index is an immutable indexSnapshot published via an
+// atomic.Pointer; one indexer goroutine rebuilds snapshots off to the side
+// and swaps the pointer (lock-free reads, monotonic per-thread updates via
+// a dispatch watermark).
 package measure
 
 import (
@@ -41,12 +40,12 @@ const maxEmbedChars = 28000
 // Kc is the coarse top-K: the number of threads the coarse pass selects
 // for the fine pass. Ten captures essentially all genuine
 // thread matches (corpus calibration: true topic in top-10 by cosine) while bounding
-// the fine-pass fan-out. A §9 calibration window, not a frozen constant.
+// the fine-pass fan-out. A calibration window, not a frozen constant.
 const Kc = 10
 
 // Kf is the fine top-K: the number of chunks the fine pass keeps per
 // selected thread. Three surfaces the relevant passage
-// plus immediate neighbours without flooding the merge. A §9 calibration
+// plus immediate neighbours without flooding the merge. A calibration
 // window. It is the SAME constant as the pure scoring layer's default
 // chunk limit — scoring.DefaultChunkLimit is the single source, referenced
 // here rather than mirrored (one edit renames both).
@@ -64,33 +63,33 @@ type indexSnapshot struct {
 
 	// fineHash carries the per-chunk content-hash staleness keys parallel to
 	// fine: fineHash[threadID][i] is the chunk_hash of fine[threadID][i] (the
-	// same SHA-256 of the excerpt text the .vec stores, §5.3). It is the leaf
-	// bottom-out of the summary-tree childrenHash (#111 Inc C): a tree is
-	// usable iff the composed hash of the CURRENT leaves' chunk hashes matches
-	// the hash the tree was built against (treeHash). Reusing the existing
+	// same SHA-256 of the excerpt text the .vec stores). It is the leaf
+	// bottom-out of the summary-tree childrenHash: a tree is usable iff the
+	// composed hash of the CURRENT leaves' chunk hashes matches the hash the
+	// tree was built against (treeHash). Reusing the existing
 	// chunk_hash here is the DRY childrenHash leaf key — no new leaf hash is
 	// introduced. Parallel to fine and carried through every swap/reconcile so
 	// the read path can compose the staleness key with no canonical re-read.
 	fineHash map[string][]string
 
-	// tree is the per-thread summary-hierarchy index (#111 / design
-	// within-thread-summary-hierarchy.md §9.2): one root SummaryNode per
-	// thread whose leaves are exactly that thread's fine[threadID] chunk
+	// tree is the per-thread summary-hierarchy index: one root SummaryNode
+	// per thread whose leaves are exactly that thread's fine[threadID] chunk
 	// vectors, used by the engaged-thread intra-pass to descend in O(log n)
-	// instead of flat-scanning all of fine[engaged] (the §0 decay fix).
-	// It is part of the immutable published index (same I1 atomic-swap
-	// discipline as coarse/fine). nil/absent for a thread with no built tree.
-	// The sleep-cycle builder (RebuildTrees) populates it; Prepare/Reconcile
-	// loads persisted trees from the .tree sidecars (Inc C). A nil/absent tree
-	// is the W8 signal: the intra-pass falls back to the flat scan.
+	// instead of flat-scanning all of fine[engaged], so intra-thread recall
+	// cost does not grow linearly with thread length. It is part of the
+	// immutable published index (same atomic-swap discipline as coarse/fine).
+	// nil/absent for a thread with no built tree. The sleep-cycle builder
+	// (RebuildTrees) populates it; Prepare/Reconcile loads persisted trees
+	// from the .tree sidecars. A nil/absent tree is the signal for the
+	// intra-pass to fall back to the flat scan.
 	tree map[string]*scoring.SummaryNode
 
 	// treeHash[threadID] is the composed childrenHash of the leaf set tree[
-	// threadID] was built against — the staleness key (#111 Inc C §6). A tree
-	// is usable iff treeHash[threadID] equals the hash composed from the
-	// thread's CURRENT fineHash leaves (composeLeafHash): trimming/adding a
-	// leaf moves the composed hash, marking the tree stale → flat fallback
-	// (W8) until the next consolidation rebuilds and re-stamps it.
+	// threadID] was built against — the staleness key. A tree is usable iff
+	// treeHash[threadID] equals the hash composed from the thread's CURRENT
+	// fineHash leaves (composeLeafHash): trimming/adding a leaf moves the
+	// composed hash, marking the tree stale → flat fallback until the next
+	// consolidation rebuilds and re-stamps it.
 	treeHash map[string]string
 }
 
@@ -117,36 +116,36 @@ type indexJob struct {
 	dispatchTurncount int
 }
 
-// vectorCache is the §5 persisted derived-vector cache. A nil handle is a
-// no-op (no embedder → no cache, I7); when present it is the veccache in
+// vectorCache is the persisted derived-vector cache. A nil handle is a
+// no-op (no embedder → no cache); when present it is the veccache in
 // veccache.go. The interface is the seam Prepare and the swap point hook
 // into; the concrete cache reads canonical via the port and reads/writes
 // .recall-cache/ via plain file I/O (operational state, never canonical —
-// I5; it never writes into the git-tracked tree and never parses git).
+// it never writes into the git-tracked tree and never parses git).
 type vectorCache interface {
-	// Reconcile is the §5.3 O(changed) startup. It loads the manifest +
+	// Reconcile is the O(changed) startup. It loads the manifest +
 	// .vec files, content-hashes each live thread's current canonical
 	// body/chunks against the cache, and returns the fully built initial
-	// snapshot: unchanged threads loaded verbatim (zero embed calls — AC4),
+	// snapshot: unchanged threads loaded verbatim (zero embed calls),
 	// changed threads re-embedded for only the changed chunks (+coarse if
 	// the body moved), and brand-new threads embedded from scratch. The
 	// snapshot is warm on return, so Prepare publishes a usable index with
 	// no async cold window.
 	Reconcile(ctx context.Context) (*indexSnapshot, error)
 	// Write persists one thread's freshly embedded vectors (write-through
-	// at the swap point, §6.3). bodyHash keys the coarse vector's
+	// at the swap point). bodyHash keys the coarse vector's
 	// staleness; chunkHashes[i] keys chunks[i].
 	Write(ctx context.Context, e cacheEntry) error
 	// Sweep drops .vec AND .tree files for threads no longer on the spine
 	// (archived / removed) and compacts the manifest to the live set (the
-	// §6.4 Consolidate sleep-cycle hook). Lazy-safe: startup Reconcile also
+	// Consolidate sleep-cycle hook). Lazy-safe: startup Reconcile also
 	// ignores stale entries, so a missed Sweep only wastes disk, never
 	// correctness.
 	Sweep(ctx context.Context, liveThreadIDs []string) error
 
-	// WriteTree persists one thread's summary tree to its .tree sidecar
-	// (#111 Inc C §6) — the write-through the sleep-cycle RebuildTrees calls
-	// after publishing a rebuilt tree. rootHash is the composed childrenHash
+	// WriteTree persists one thread's summary tree to its .tree sidecar —
+	// the write-through the sleep-cycle RebuildTrees calls after publishing
+	// a rebuilt tree. rootHash is the composed childrenHash
 	// the tree was built against (the staleness key on reload); leafHashByTurn
 	// maps each leaf turn number to its chunk_hash (the existing .vec key,
 	// DRY) so the writer can compose every node's childrenHash. Leaf vectors
@@ -188,7 +187,7 @@ type IntraThreadHit struct {
 	Score float64
 }
 
-// Recaller is the §3.4 recall stack behind one contract. Experience-
+// Recaller is the recall stack behind one contract. Experience-
 // layer code (the recall UI surface) depends only on this interface
 // and the Result type; the substrate port, the embedding model, and
 // the embedding index are held inside the implementation and never
@@ -227,13 +226,13 @@ type Request struct {
 	// Engaged is the thread the user is currently in. When set and an
 	// embedder is configured, its fine-tier (scrolled-out) chunks are
 	// scanned unconditionally — bypassing the coarse gate — to surface
-	// early content of the long-running thread (the #109 intra-thread
-	// case). Empty → no intra-thread pass.
+	// early content of the long-running thread. Empty → no intra-thread
+	// pass.
 	Engaged string
-	// EngagedDebtWindow bounds the §3.4 recall-completeness lexical pass
-	// (#123): the maximum number of the engaged thread's most-recent
-	// scrolled-out excerpts that may be awaiting their fine-tier embedding
-	// flush — the runtime's §6.5 debt CAP, not the instantaneous debt depth.
+	// EngagedDebtWindow bounds the recall-completeness lexical pass: the
+	// maximum number of the engaged thread's most-recent scrolled-out
+	// excerpts that may be awaiting their fine-tier embedding flush — the
+	// runtime's debt CAP, not the instantaneous debt depth.
 	// When > 0, the intra-thread pass adds a BOUNDED lexical scan over up to
 	// that many recent scrolled-out excerpts (loaded on demand) so durable
 	// content not yet embedded stays findable — the completeness floor that
@@ -290,18 +289,18 @@ func (r Result) Layers() []string {
 	return out
 }
 
-// Service is the default Recaller. It composes §3.4 layer 1 (symbolic
+// Service is the default Recaller. It composes recall layer 1 (symbolic
 // Jaccard, via the MemoryOps port) and layer 2 (embedding cosine, over
 // a hierarchical coarse→fine index it owns and builds). Layer 3 (model
 // judgment) will slot in here later with no interface change.
 type Service struct {
 	ops      memops.MemoryOps
 	embedder model.Embedder // nil → symbolic-only recall, no indexer goroutine
-	cache    vectorCache    // §5 persisted cache; nil → no cache
+	cache    vectorCache    // persisted vector cache; nil → no cache
 
-	// cur is the live index snapshot, read lock-free by Recall (I1). It is
-	// always non-nil after construction. There are TWO CAS publishers since
-	// Inc C/D: the indexer goroutine (processJob → swap, owning the
+	// cur is the live index snapshot, read lock-free by Recall. It is
+	// always non-nil after construction. There are TWO CAS publishers:
+	// the indexer goroutine (processJob → swap, owning the
 	// coarse/fine/fineHash/watermark tiers) and the sleep-cycle RebuildTrees
 	// (owning the tree/treeHash tiers). Both publish only via CompareAndSwap,
 	// so a reader never observes a torn swap; the CAS-retry loop in each
@@ -317,7 +316,7 @@ type Service struct {
 	// jobs feeds the single indexer goroutine. nil when no embedder (the
 	// goroutine is never started). EnqueueFlush is a no-op while nil. It is
 	// NEVER closed — shutdown is signalled via stop, so a send can never race
-	// a close-of-channel panic (the send-on-closed hazard the burn-down flagged).
+	// a close-of-channel panic (the send-on-closed hazard).
 	jobs chan indexJob
 
 	// stop is closed by Close to signal the indexer to exit and to make
@@ -330,22 +329,20 @@ type Service struct {
 	indexerDone chan struct{}
 
 	// cosineOps / recallQueries are the MEASURED recall_query_cosine_ops
-	// instrument (design within-thread-summary-hierarchy.md §7.2): the
-	// run-total count of cosine comparisons the embedding recall path
-	// actually performed, and the number of embedding-recall queries that
-	// performed them. The per-query average (cosineOps/recallQueries) is the
-	// headline perf-bend metric — empirical (counted at the scoring call
-	// sites via scoring.CosineCounter), NOT a formula. Bumped once per Recall
-	// query that runs the embedding pass; read by the harness via CosineOps /
-	// RecallQueries. Atomic because Recall may be called concurrently in
-	// principle (the read path takes no lock, I1) even though the sim drives
-	// it one turn at a time.
+	// instrument: the run-total count of cosine comparisons the embedding
+	// recall path actually performed, and the number of embedding-recall
+	// queries that performed them. The per-query average
+	// (cosineOps/recallQueries) is the headline perf-bend metric — empirical
+	// (counted at the scoring call sites via scoring.CosineCounter), NOT a
+	// formula. Bumped once per Recall query that runs the embedding pass;
+	// read by the harness via CosineOps / RecallQueries. Atomic because
+	// Recall may be called concurrently in principle (the read path takes no
+	// lock) even though the sim drives it one turn at a time.
 	cosineOps     atomic.Int64
 	recallQueries atomic.Int64
 
 	// w1DiagStrictMiss / w1DiagTie / w1DiagTreeMismatch are the
-	// PER-INSTANCE classification tally of W1 descent-vs-flat divergences
-	// (the #111 diagnostic — design within-thread-summary-hierarchy.md §7.1).
+	// PER-INSTANCE classification tally of W1 descent-vs-flat divergences.
 	// Each divergent probe (descent top-Kf != flat top-Kf) is classified once
 	// and bumps exactly one of these (see classifyW1Divergence). They are
 	// pure observation: never gate, never alter recall. On the mock run no
@@ -359,15 +356,16 @@ type Service struct {
 	// authoritative run-total W1 classification is accumulated by the harness
 	// at the per-probe call site (recall_intra_w1_* counters), in lockstep with
 	// recall_intra_descent_divergence, from the class IntraThreadDivergence
-	// returns. Do NOT re-add a post-run accessor that reads these as a run
-	// total — that two-instance mismatch was the #111 bug.
+	// returns. Do NOT add a post-run accessor that reads these as a run
+	// total: they cover only the last session's Service, so such a total
+	// disagrees with the harness's per-probe tally.
 	w1DiagStrictMiss   atomic.Int64
 	w1DiagTie          atomic.Int64
 	w1DiagTreeMismatch atomic.Int64
 
 	// pendingFlush counts, per thread, flush jobs enqueued but not yet
 	// FINISHED by the indexer. It is the in-flight-window signal the
-	// §3.4 lexical completeness floor widens by: after a cap-flush fires, the
+	// lexical completeness floor widens by: after a cap-flush fires, the
 	// runtime resets its per-thread debt counter while the flush job is still
 	// unpublished, so new scroll-outs accrue ON TOP of the in-flight batch and
 	// the truly-unflushed scrolled-out depth can exceed one debt cap (up to
@@ -413,14 +411,13 @@ func (s *Service) pendingFlushDepth(threadID string) int {
 
 // recallCacheLocator is the optional interface a MemoryOps adapter
 // satisfies to expose the operational directory the persisted vector cache
-// lives in (§5.1, $MEMPRO_HOME/.recall-cache/). The adapter owns paths —
-// they are its secret — so the cache directory is surfaced through this
-// narrow type-assertion rather than a port method or a MemproPaths in a
-// signature (the §5/§11.6 negative constraint: the cache is operational
-// state, not a port concept). The file adapter implements it; a port mock
-// that does not is simply run without a persisted cache (Prepare falls back
-// to the from-scratch coarse build), which keeps tests and alternate
-// adapters working unchanged.
+// lives in ($MEMPRO_HOME/.recall-cache/). The adapter owns paths — they are
+// its secret — so the cache directory is surfaced through this narrow
+// type-assertion rather than a port method or a MemproPaths in a signature:
+// the cache is operational state, not a port concept. The file adapter
+// implements it; a port mock that does not is simply run without a
+// persisted cache (Prepare falls back to the from-scratch coarse build),
+// which keeps tests and alternate adapters working unchanged.
 type recallCacheLocator interface {
 	RecallCacheDir() string
 }
@@ -430,7 +427,7 @@ type recallCacheLocator interface {
 // the indexer goroutine is never started and no cache is created (I7).
 //
 // When the embedder is non-nil and ops exposes a recall-cache directory
-// (recallCacheLocator), the §5 persisted vector cache is wired in so
+// (recallCacheLocator), the persisted vector cache is wired in so
 // Prepare runs the O(changed) reconcile and the indexer write-through
 // persists vectors. A port that does not expose the directory runs without
 // a cache — correct, just no startup-cost savings.
@@ -448,9 +445,9 @@ func NewService(ops memops.MemoryOps, embedder model.Embedder) *Service {
 // Prepare warms the index and starts the single indexer goroutine. A
 // no-op when no embedder is configured (I7).
 //
-// With a persisted cache (s.cache != nil) it runs the §5.3 O(changed)
+// With a persisted cache (s.cache != nil) it runs the O(changed)
 // startup: Reconcile loads cached vectors for unchanged threads (zero
-// embed calls — AC4), re-embeds only the changed chunks of partial-miss
+// embed calls), re-embeds only the changed chunks of partial-miss
 // threads, and returns full-miss threads as indexJobs. Without a cache
 // (a port that does not expose a cache dir, or a test) it falls back to
 // the from-scratch coarse build (embed every thread's body). Either way
@@ -463,7 +460,7 @@ func (s *Service) Prepare(ctx context.Context) error {
 
 	// Build the initial snapshot synchronously so the index is warm on
 	// return (a Recall right after Prepare sees the full coarse+fine tier,
-	// not an empty one). With a cache this is the §5.3 O(changed) reconcile;
+	// not an empty one). With a cache this is the O(changed) reconcile;
 	// without one it is the from-scratch coarse build.
 	var snap *indexSnapshot
 	if s.cache != nil {
@@ -471,12 +468,12 @@ func (s *Service) Prepare(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("recall: cache reconcile: %w", err)
 		}
-		// Load the persisted summary trees beside the reconciled leaves
-		// (#111 Inc C): a .tree whose root childrenHash matches its (cache-
-		// loaded) leaves is usable immediately — descent is active from
-		// session start with no rebuild. A stale/absent tree is omitted, so
-		// the thread flat-falls-back (W8) until the next sleep-cycle
-		// RebuildTrees rebuilds and re-persists it. The reconciled snapshot
+		// Load the persisted summary trees beside the reconciled leaves: a
+		// .tree whose root childrenHash matches its (cache-loaded) leaves is
+		// usable immediately — descent is active from session start with no
+		// rebuild. A stale/absent tree is omitted, so the thread flat-falls-
+		// back until the next sleep-cycle RebuildTrees rebuilds and
+		// re-persists it. The reconciled snapshot
 		// is not yet published, so attaching the trees here is race-free.
 		reconciled.tree, reconciled.treeHash = s.cache.LoadTrees(ctx, reconciled.fine)
 		snap = reconciled
@@ -543,7 +540,7 @@ const jobQueueDepth = 256
 // EnqueueFlush emits a flush-backlog log line (backlog forensic). In the
 // steady state pending is 0-1; a depth past a handful means the indexer is
 // falling behind the flush triggers (slow embedder, stalled endpoint) — the
-// widened §3.4 lexical band keeps completeness intact, but the backlog is a
+// widened lexical band keeps completeness intact, but the backlog is a
 // cost/latency signal worth a greppable trace before it reaches the
 // jobQueueDepth+2 worst case. Cheap: one comparison per enqueue.
 const pendingFlushWarnThreshold = 8
@@ -576,9 +573,9 @@ func (s *Service) AddThread(ctx context.Context, threadID string) error {
 // configured or before Prepare started the indexer. dispatchTurncount is the
 // thread's turncount at dispatch — the monotonicity watermark (I2).
 //
-// Blocking vs. drop (burn-down Wave 3, decided): while the indexer is running
-// the send BLOCKS when the jobQueueDepth (256) buffer is full — deliberate
-// backpressure, not a drop. A flush carries content the §3.4 completeness
+// Blocking vs. drop: while the indexer is running the send BLOCKS when the
+// jobQueueDepth (256) buffer is full — deliberate backpressure, not a drop.
+// A flush carries content the recall completeness
 // invariant must keep findable; dropping one on a full queue would leave that
 // batch covered only by the lexical floor while the thread stays engaged, then
 // fall into a dead zone once it scrolls past the debt band. Latency (the turn
@@ -599,7 +596,7 @@ func (s *Service) EnqueueFlush(threadID string, dispatchTurncount int) {
 		return
 	}
 	// Refuse an enqueue after Close BEFORE touching pendingFlush, so a dropped
-	// job never widens the §3.4 lexical band (a decrement-free drop keeps the
+	// job never widens the lexical band (a decrement-free drop keeps the
 	// accounting exact).
 	select {
 	case <-s.stop:
@@ -607,7 +604,7 @@ func (s *Service) EnqueueFlush(threadID string, dispatchTurncount int) {
 	default:
 	}
 	// Count the job as pending BEFORE it is visible to the indexer, so the
-	// §3.4 lexical floor is already widened by the time the job could race a
+	// lexical floor is already widened by the time the job could race a
 	// concurrent Recall. The matching decrement is processJob's defer.
 	if n := s.addPendingFlush(threadID, 1); n > pendingFlushWarnThreshold {
 		_ = s.ops.Log(context.Background(), memops.LogCategoryRecall, "flush-backlog",
@@ -625,7 +622,7 @@ func (s *Service) EnqueueFlush(threadID string, dispatchTurncount int) {
 }
 
 // SweepCache drops persisted .vec files for threads no longer on the spine
-// and compacts the manifest to the live set — the §6.4 sleep-cycle hook,
+// and compacts the manifest to the live set — the sleep-cycle hook,
 // meant to be called from the same owner that calls MemoryOps.Consolidate
 // (the cache is operational state the adapter's Consolidate cannot reach,
 // so the seam is on the Service the owner already holds). A no-op when no
@@ -654,7 +651,7 @@ func (s *Service) SweepCache(ctx context.Context) error {
 // and safe to call when Prepare never ran (no goroutine, no channel).
 func (s *Service) Close() error {
 	s.closeOnce.Do(func() {
-		// Per-run W1 diagnostic tally (#111 §7.1) — the headline. Emitted
+		// Per-run W1 diagnostic tally — the headline. Emitted
 		// once, only when at least one divergence was classified, so the mock
 		// run (no embedder, no divergence) writes nothing. Greppable in logs/
 		// as recall.W1-diag-tally beside the per-probe recall.W1-diag lines.
@@ -675,14 +672,14 @@ func (s *Service) Close() error {
 	return nil
 }
 
-// runIndexer is the single index-maintenance goroutine (I1/I2, design
-// §6.3). It is the indexer half of the two CAS publishers of s.cur (see the
-// cur field doc; RebuildTrees is the other, tree-only, sleep-cycle half). It
-// exits when Close closes s.stop, signalling via s.indexerDone so Close can
-// join it. On stop it drains any already-buffered jobs first — EnqueueFlush
-// refuses new sends once stop is closed, so the buffer is bounded and no
-// longer growing — then exits, so a graceful close still persists the flushes
-// already enqueued.
+// runIndexer is the single index-maintenance goroutine (lock-free reads,
+// monotonic per-thread updates). It is the indexer half of the two CAS
+// publishers of s.cur (see the cur field doc; RebuildTrees is the other,
+// tree-only, sleep-cycle half). It exits when Close closes s.stop,
+// signalling via s.indexerDone so Close can join it. On stop it drains any
+// already-buffered jobs first — EnqueueFlush refuses new sends once stop is
+// closed, so the buffer is bounded and no longer growing — then exits, so a
+// graceful close still persists the flushes already enqueued.
 func (s *Service) runIndexer() {
 	defer close(s.indexerDone)
 	ctx := context.Background()
@@ -888,7 +885,7 @@ func (s *Service) swap(threadID string, dispatchTurncount int, coarse scoring.Th
 		// before loading the next), so its content is a fresh superset and
 		// publishing it is strictly fresher. Dropping it on equality lost
 		// that delta and decremented pendingFlush without publishing —
-		// shrinking the §3.4 lexical band over an unpublished batch that, on
+		// shrinking the lexical band over an unpublished batch that, on
 		// a dormant thread, nothing else covered. Note freshness here is
 		// decided by FIFO load order, not by which clock stamped the
 		// watermark, so the pre-existing AddThread rec.TurnCount vs
@@ -996,7 +993,7 @@ func (s *Service) Recall(ctx context.Context, req Request) ([]Result, error) {
 	merged := map[string]*Result{}
 
 	// Capture the engaged thread's in-flight flush depth BEFORE the
-	// index snapshot is loaded below, and widen the §3.4 lexical floor by it
+	// index snapshot is loaded below, and widen the lexical floor by it
 	// (bound derivation at debtWindowTurns). The ordering is load-bearing: a
 	// flush that completes between these two reads is covered either way —
 	// still counted here (widened lexical band) or already published into the
@@ -1054,7 +1051,7 @@ func (s *Service) Recall(ctx context.Context, req Request) ([]Result, error) {
 			r.Score = c.Score // embedding score dominates the unified rank
 		}
 
-		// netCapHits is the #111 Finding A backstop signal: the relevance-
+		// netCapHits is the relevance-net backstop signal: the relevance-
 		// sized net (top-Kf OR all clearly-related leaves) is normally bounded
 		// by genuine relevance density, but a pathological dense cluster could
 		// blow past scoring.NetCap; when that truncation drops a clearly-
@@ -1084,8 +1081,8 @@ func (s *Service) Recall(ctx context.Context, req Request) ([]Result, error) {
 		s.recallQueries.Add(1)
 	}
 
-	// §3.4 recall-completeness floor (#123). The fine embedding tier lags
-	// scroll-out by up to the §6.5 debt cap: durable content scrolled out of
+	// Recall-completeness floor. The fine embedding tier lags scroll-out by
+	// up to the debt cap: durable content scrolled out of
 	// the assembly window but not yet flushed to the fine tier is invisible to
 	// the embedding intra-pass above (it has no vector yet) — a dead-zone the
 	// invariant forbids. Close it with a BOUNDED, embedder-independent LEXICAL
@@ -1170,7 +1167,7 @@ func (s *Service) embedQuery(ctx context.Context, queryText string) []float64 {
 	return vecs[0]
 }
 
-// coarseFine runs the §4.1 coarse pass (thread selection, top-Kc) then,
+// coarseFine runs the coarse pass (thread selection, top-Kc) then,
 // for each selected thread, the fine pass over its chunks. The returned
 // candidates are thread-level embedding hits scored by the best chunk
 // when the thread has fine chunks, else by the coarse cosine — so a
@@ -1197,7 +1194,7 @@ func (s *Service) coarseFine(q []float64, snap *indexSnapshot, exclude map[strin
 	return out
 }
 
-// ExhaustiveIntraScan is the §3.4 SEMANTIC-EXACT tier (#117): a full,
+// ExhaustiveIntraScan is the SEMANTIC-EXACT recall tier: a full,
 // UNBOUNDED flat cosine scan over EVERY indexed chunk of one thread. It is
 // the exhaustive counterpart to the approximate within-thread summary-tree
 // descent — it answers "find EVERYTHING we discussed about X" where X
@@ -1249,7 +1246,7 @@ func exhaustiveIntraScan(q []float64, snap *indexSnapshot, threadID string, thre
 	return scoring.ScanChunks(q, leaves, threshold, nil)
 }
 
-// intraThread runs the §4.1 step-3 engaged-thread pass: directly over the
+// intraThread runs the engaged-thread pass: directly over the
 // engaged thread's scrolled-out chunks, bypassing the coarse gate. Returns
 // nil when no engaged thread, no fine chunks for it, or no chunk clears the
 // threshold. The engaged thread's live FIFO-window excerpts are not in
@@ -1276,7 +1273,7 @@ func (s *Service) intraThread(q []float64, snap *indexSnapshot, engaged string, 
 	return &IntraThreadHit{Turns: turns, Score: chunks[0].Score}
 }
 
-// debtWindowTurns is the §3.4 recall-completeness floor (#123): a BOUNDED
+// debtWindowTurns is the recall-completeness floor: a BOUNDED
 // LEXICAL pass over the engaged thread's embedding-debt window — the recent
 // scrolled-out excerpts not yet flushed to the fine embedding tier — returning
 // the turn numbers whose text lexically matches any query symbol. The union of
@@ -1284,22 +1281,22 @@ func (s *Service) intraThread(q []float64, snap *indexSnapshot, engaged string, 
 // even during the async-flush lag, with no dead zone (completeness is
 // continuous, not eventual).
 //
-// IN-FLIGHT WIDENING. window is the §6.5 debt cap ALREADY widened by
+// IN-FLIGHT WIDENING. window is the debt cap ALREADY widened by
 // Recall to (1 + pending flushes) × cap — the plain cap covers only the
 // accrual since the last flush enqueue, NOT a flush that has fired but not
 // yet published: the runtime resets its debt counter at enqueue, so new
 // scroll-outs accrue on top of the in-flight batch and push its oldest
 // excerpts below the newest-cap band — unembedded AND unscanned, the
-// transient dead zone §3.4 forbids. The widened bound covers the whole
-// unflushed tail because (a) between two consecutive flush enqueues for a
-// thread at most cap excerpts scroll out (the cap trigger fires AT cap; a
-// dormancy flush fires with ≤ cap debt), so P pending jobs plus the live
-// accrual span at most (P+1)×cap excerpts, and (b) everything older than
-// the oldest pending job's enqueue was published by the last COMPLETED
-// flush (a flush embeds the thread's full retained excerpt set as of its
-// load time) and is findable through the fine tier. The widening lives in
-// Recall, not here, because it must be read BEFORE the index snapshot load
-// (see the ordering comment there).
+// transient dead zone recall completeness forbids. The widened bound covers
+// the whole unflushed tail because (a) between two consecutive flush
+// enqueues for a thread at most cap excerpts scroll out (the cap trigger
+// fires AT cap; a dormancy flush fires with ≤ cap debt), so P pending jobs
+// plus the live accrual span at most (P+1)×cap excerpts, and (b) everything
+// older than the oldest pending job's enqueue was published by the last
+// COMPLETED flush (a flush embeds the thread's full retained excerpt set as
+// of its load time) and is findable through the fine tier. The widening
+// lives in Recall, not here, because it must be read BEFORE the index
+// snapshot load (see the ordering comment there).
 //
 // Still bounded by construction: it loads at most (P+1)×window excerpts via
 // LoadDebtWindowExcerpts — P is 0 in the steady state (identical cost and
@@ -1375,20 +1372,19 @@ func unionIntraTurns(prior *IntraThreadHit, lexicalTurns []int) *IntraThreadHit 
 // production take" without duplicating the rule.
 //
 // Descent is taken iff the tree is present AND the thread has at least
-// scoring.TreeBuildThreshold leaves AND the tree is not stale (W8: a short
+// scoring.TreeBuildThreshold leaves AND the tree is not stale (a short
 // thread, an absent tree, or a stale tree all fall back to the flat scan —
 // a tree is an optimization layered over a still-correct flat path). Tree
-// staleness is the leaf-count mismatch check (treeUsable): a fuller
-// childrenHash reconcile is Inc C's, but a tree whose leaf count no longer
-// matches snap.fine[engaged] cannot be apples-to-apples with the flat scan,
-// so it falls back.
+// staleness is the childrenHash check (treeUsable): a tree whose leaf set
+// no longer matches snap.fine[engaged] cannot be apples-to-apples with the
+// flat scan, so it falls back.
 //
-// Trees ARE populated at runtime since Inc C/D: Prepare's LoadTrees rehydrates
-// any usable persisted .tree at session start, and the sleep-cycle RebuildTrees
-// (re)builds them offline. So the descent branch is live whenever a usable tree
-// exists for the engaged thread; a thread with no tree, a short thread, or a
-// stale tree flat-falls-back (treeUsable / W8) — a still-correct path the tree
-// merely accelerates.
+// Trees are populated at runtime: Prepare's LoadTrees rehydrates any usable
+// persisted .tree at session start, and the sleep-cycle RebuildTrees
+// (re)builds them offline. So the descent branch is live whenever a usable
+// tree exists for the engaged thread; a thread with no tree, a short thread,
+// or a stale tree flat-falls-back (treeUsable) — a still-correct path the
+// tree merely accelerates.
 func (s *Service) intraChunks(q []float64, snap *indexSnapshot, engaged string, counter *scoring.CosineCounter, netCapHits *int) []scoring.ChunkCandidate {
 	leaves := snap.fine[engaged]
 	if snap.treeUsable(engaged) {
@@ -1404,12 +1400,11 @@ func (s *Service) intraChunks(q []float64, snap *indexSnapshot, engaged string, 
 //   - no tree built for the thread (nil entry);
 //   - a thread below scoring.TreeBuildThreshold leaves (a short thread the
 //     flat scan handles cheaply, a tree is pure overhead);
-//   - a STALE tree (#111 Inc C §6 childrenHash key): the tree's stored
-//     treeHash — the composed childrenHash of the leaf set it was built
-//     against — no longer equals the hash composed from the thread's CURRENT
-//     leaf chunk hashes. Adding, trimming, or changing a leaf moves the
-//     composed hash, so the tree is stale until the next consolidation rebuilds
-//     and re-stamps it (G8).
+//   - a STALE tree (childrenHash key): the tree's stored treeHash — the
+//     composed childrenHash of the leaf set it was built against — no longer
+//     equals the hash composed from the thread's CURRENT leaf chunk hashes.
+//     Adding, trimming, or changing a leaf moves the composed hash, so the
+//     tree is stale until the next consolidation rebuilds and re-stamps it.
 //
 // The staleness key reuses the existing per-chunk chunk_hash as the leaf
 // bottom-out (composeLeafHash), composing it into one root hash — the DRY
@@ -1423,7 +1418,7 @@ func (s *indexSnapshot) treeUsable(threadID string) bool {
 }
 
 // composeLeafHash composes a thread's leaf chunk hashes into the root
-// childrenHash staleness key (#111 Inc C §6). The leaf bottom-out is the
+// childrenHash staleness key. The leaf bottom-out is the
 // existing chunk_hash (DRY — the .vec/snapshot already carry it, no new leaf
 // hash); the root key is the SHA-256 of the chunk hashes joined in their
 // canonical turn order (fineHash is parallel to fine, which is turn-ordered).
@@ -1439,7 +1434,7 @@ func composeLeafHash(leafHashes []string) string {
 }
 
 // composeNodeHash hashes an ordered list of child hashes into one parent
-// childrenHash (#111 Inc C §6). A length prefix per child makes the
+// childrenHash. A length prefix per child makes the
 // composition unambiguous (no two child splits collide). An empty list
 // hashes the empty input — a stable, distinct key for a childless node.
 func composeNodeHash(childHashes []string) string {
@@ -1450,13 +1445,13 @@ func composeNodeHash(childHashes []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// intraThreadDivergence is the W1 recall-preservation differential (design
-// §7.1, the §7 gate mechanism). It runs BOTH the tree descent and the flat
-// scan over the SAME engaged-thread leaves and returns the size of the
-// symmetric set difference between their top-Kf turn sets — the metric
-// recall_intra_descent_divergence the sim/harness REPORTS as an
-// approximation-drift quality measure (#119; the within-thread tree is an
-// approximate O(log n) heuristic, not the exact-recall tier #117).
+// intraThreadDivergence is the W1 recall-preservation differential. It runs
+// BOTH the tree descent and the flat scan over the SAME engaged-thread
+// leaves and returns the size of the symmetric set difference between their
+// top-Kf turn sets — the metric recall_intra_descent_divergence the
+// sim/harness REPORTS as an approximation-drift quality measure (the
+// within-thread tree is an approximate O(log n) heuristic, not the
+// exact-recall tier).
 //
 // This is a measurement-only seam: production recall (intraChunks, called
 // from Recall) runs only the single chosen path and never pays the double
@@ -1472,7 +1467,8 @@ func composeNodeHash(childHashes []string) string {
 // approximation-drift signal: the heuristic substituted a within-Kf
 // leaf. A strict_miss is a real ranking defect worth raising the beam for; a
 // tie/tree_mismatch is a sub-perceptible boundary effect. Exact/exhaustive
-// recall is the separate #117 tier, not this approximate path.
+// recall is the separate exact tier (ExhaustiveIntraScan), not this
+// approximate path.
 // It returns the divergence size and, when div>0, the per-probe
 // classification (one of W1StrictMiss / W1Tie / W1TreeMismatch); div==0
 // returns the empty class. The class is surfaced — not just bumped on the
@@ -1495,7 +1491,7 @@ func (s *Service) intraThreadDivergence(ctx context.Context, q []float64, snap *
 	if div == 0 {
 		return 0, ""
 	}
-	// DIAGNOSTIC ONLY (#111 §7.1): classify and log the per-probe detail
+	// DIAGNOSTIC ONLY: classify and log the per-probe detail
 	// so a live run's divergences can be read out of logs/. Pure
 	// observation — it does not touch div, the gate, or recall. emitW1Diag
 	// returns the class so the caller can accumulate it without reclassifying.
@@ -1504,7 +1500,7 @@ func (s *Service) intraThreadDivergence(ctx context.Context, q []float64, snap *
 }
 
 // w1Epsilon is the cosine-equality tolerance for the W1 divergence
-// classification (#111 §7.1 diagnostic). Two leaf cosines within this of
+// classification (diagnostic only). Two leaf cosines within this of
 // each other are treated as EQUAL — a tie-boundary substitution, not a
 // recall loss. nomic embeddings are float64 and cosine arithmetic carries
 // rounding noise well below this; 1e-9 is loose enough to absorb that noise
@@ -1512,8 +1508,8 @@ func (s *Service) intraThreadDivergence(ctx context.Context, q []float64, snap *
 // a tie. It classifies a measurement, never gates.
 const w1Epsilon = 1e-9
 
-// W1Class is the diagnostic classification of one W1 divergence (#111
-// §7.1). It says whether the divergence is a genuine recall loss or a
+// W1Class is the diagnostic classification of one W1 divergence. It says
+// whether the divergence is a genuine recall loss or a
 // benign equal-cosine substitution — the empirical question the
 // instrumentation settles.
 //
@@ -1583,7 +1579,7 @@ func bestScore(cands []scoring.ChunkCandidate) float64 {
 }
 
 // emitW1Diag computes the per-divergence detail, writes ONE greppable
-// recall.W1-diag line to the substrate log (#111 §7.1 diagnostic), bumps the
+// recall.W1-diag line to the substrate log (diagnostic only), bumps the
 // run tally on the Service atomic (classifyW1Divergence's verdict), and
 // RETURNS the class so the caller can accumulate the run-total at the harness
 // call site (the instance-churn-proof reader; see intraThreadDivergence).
@@ -1591,23 +1587,15 @@ func bestScore(cands []scoring.ChunkCandidate) float64 {
 // channel is the same memops.LogCategoryRecall the embed-error line uses, so
 // logs/ can be grepped for `recall.W1-diag` after a live run.
 //
-// CONSISTENCY CONTRACT (#119 regression fix). The forensic LINE and the
-// COUNT must never diverge: on a 1-month live rung the run tally reported
-// strict_miss=1 but NO per-probe recall.W1-diag line reached logs/, so the
-// missed-leaf cosines were unreadable — a real ranking defect could not be
-// told from a sub-perceptible boundary tie. Root cause: the tally was bumped
-// (and the class returned to the harness counter) BEFORE the log emission,
-// which sat on a separate code path — skipped when s.ops == nil and silently
-// `_`-swallowing any Log error. That is the mirror image of the d8e32b3
-// tally-instance bug: that fix made the tally survive instance churn but left
-// the line droppable. The fix here makes the LINE the gating action: it is
-// built and emitted FIRST, and only on a successful emission (or the unit-test
-// s.ops == nil path, which has no substrate by construction) is the tally
-// bumped. A Log failure on a live Service is surfaced on the index-error
-// channel, never swallowed, and leaves the count un-incremented so the tally
-// and the readable forensics stay one-for-one. Tally and line now emit at one
-// site, the structural-consistency approach the d8e32b3 fix used for the
-// counter pair.
+// CONSISTENCY CONTRACT. The forensic LINE and the COUNT must never diverge:
+// a counted divergence without its per-probe recall.W1-diag line leaves the
+// missed-leaf cosines unreadable, so a real ranking defect cannot be told
+// from a sub-perceptible boundary tie. The LINE is therefore the gating
+// action: it is built and emitted FIRST, and only on a successful emission
+// (or the unit-test s.ops == nil path, which has no substrate by
+// construction) is the tally bumped. A Log failure on a live Service is
+// surfaced on the index-error channel, never swallowed, and leaves the count
+// un-incremented so the tally and the readable forensics stay one-for-one.
 func (s *Service) emitW1Diag(ctx context.Context, tree *scoring.SummaryNode, descent, flat []scoring.ChunkCandidate) W1Class {
 	descSet := turnSet(descent)
 	flatSet := turnSet(flat)
@@ -1728,7 +1716,7 @@ func turnSetDifference(a, b []scoring.ChunkCandidate) int {
 // query, load the live index snapshot, and return the descent-vs-flat
 // top-Kf set difference for the engaged thread. The sim REPORTS
 // recall_intra_descent_divergence as an approximation-drift quality measure
-// (#119; it is not gated to 0 — exact recall is the #117 tier).
+// (it is not gated to 0 — exact recall is the ExhaustiveIntraScan tier).
 //
 // It mirrors Recall's read path — one atomic snapshot load (I1), the same
 // query embedding — so the differential is measured against the exact index
@@ -1766,7 +1754,7 @@ func (s *Service) IntraThreadDivergence(ctx context.Context, queryText, engaged 
 // scan the engaged term tracks C_main; with a usable descent tree it collapses
 // to ~k·B·log_B(n). The harness reads these post-run via the cosineOpsReporter
 // optional interface and emits the average as recall_query_cosine_ops, so the
-// §0 O(C_main)→O(log) bend is counted, not modeled.
+// O(C_main)→O(log) bend is counted, not modeled.
 func (s *Service) CosineOps() int64 { return s.cosineOps.Load() }
 
 // RecallQueries returns the number of embedding-recall queries counted into

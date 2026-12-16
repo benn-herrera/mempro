@@ -34,8 +34,8 @@ const (
 	// accretes at most this many distinct topical slots over its life, so
 	// its retained-symbol set stays bounded (≈ wanderMaxHops×~5 tags + 1
 	// salt ≈ 21) and well under the 40-symbol eviction cap — the
-	// no-eviction precondition the oracle's coherence rests on (§4.3,
-	// criterion (e)).
+	// no-eviction precondition the oracle's coherence rests on (criterion
+	// (e)).
 	wanderMaxHops = 4
 
 	// wanderProbeEvery is the emitted-step cadence at which buildStep
@@ -49,8 +49,7 @@ const (
 	// generator state), so it is part of the canonical stream and the
 	// determinism guard stays byte-identical.
 	//
-	// DOCUMENTED CHOICE (the design left probe cadence open, §6/risks): a
-	// modest cadence (every ~12 emitted steps) yields a few hundred probe
+	// A modest cadence (every ~12 emitted steps) yields a few hundred probe
 	// observations across the rungs — enough to populate every hop bucket
 	// (1..wanderMaxHops-1) without materially shifting the action mix or
 	// the core recall-fidelity statistics, which the probe is interleaved
@@ -58,7 +57,7 @@ const (
 	wanderProbeEvery = 12
 )
 
-// Synthesis-thread tuning (§2.7.3, #47/#42). A fraction of new-thread
+// Synthesis-thread tuning. A fraction of new-thread
 // creations are SYNTHESIS threads: a fresh framing that borrows a
 // bounded sample of salient tags from ≥2 prior threads, modelling "new
 // thread as synthesis of multiple prior threads." The borrowed tags
@@ -77,8 +76,8 @@ const (
 	synthesisSelector = 100
 
 	// synthesisParents is K, the number of prior threads a synthesis
-	// borrows from. Fixed at 2 for now (the minimal "multiple" the #47
-	// realism element names); the synthesis_parents histogram records it
+	// borrows from. Fixed at 2 for now (the minimal "multiple"); the
+	// synthesis_parents histogram records it
 	// per event so a future distribution is visible without a code
 	// change. Eligibility requires at least this many candidate parents
 	// in the dormant/materialized/non-carrier pool.
@@ -142,7 +141,7 @@ func nextWanderSlot(thr thread, slots []CorpusSlot) int {
 	return dest
 }
 
-// maybeWander applies the §3.2 wander schedule to the engaged thread on
+// maybeWander applies the wander schedule to the engaged thread on
 // the current turn. The eligibility gate is !isNew && !recallOpp &&
 // engagementCount >= wanderMinDwell && trajectory not yet at the hop cap.
 // The rng draw is made UNCONDITIONALLY INSIDE the gate (same discipline
@@ -153,7 +152,7 @@ func nextWanderSlot(thr thread, slots []CorpusSlot) int {
 // On a true draw the thread appends nextWanderSlot to its trajectory and
 // advances cur, so its subsequent emissions ride the new topic's tags and
 // its earlier topics fall out of the active projection into
-// superseded-retained (the campaign drift mechanic, §3.3) — no new
+// superseded-retained (the campaign drift mechanic) — no new
 // runtime behavior. The wander decision precedes emission in buildStep,
 // so the very turn a thread wanders already emits its new current slot.
 func (g *generator) maybeWander(idx int, isNew, recallOpp bool) {
@@ -227,8 +226,8 @@ func (g *generator) maybeSynthesize(newIdx int) {
 	g.synthesisBorrowedSymbols += len(borrowed)
 	// A synthesis is a material structural change beyond the bare creation
 	// createThread already counted: it folds ≥2 prior threads' framings
-	// into a new spine record (#42 reads it as a distinct commit-worthy
-	// event). Tallied into the same per-day accumulator.
+	// into a new spine record, a distinct commit-worthy event. Tallied into
+	// the same per-day accumulator.
 	g.dayStructuralChanges++
 }
 
@@ -249,7 +248,7 @@ func (g *generator) salientParentTags(parentIdx int) []string {
 
 // probeTarget returns a WANDERING DORMANT thread to probe — one with a
 // multi-topic trajectory (len(traj) >= 2) not currently in Layer B, so
-// the §3.4 recall scan can surface it. It ROUND-ROBINS across all eligible
+// the recall scan can surface it. It ROUND-ROBINS across all eligible
 // threads (probeTargetCursor) rather than always returning the lowest
 // order, so the probe samples shallow AND deep trajectories: a fixed
 // lowest-order pick biases toward the deepest thread (most engagements →
@@ -278,8 +277,8 @@ func (g *generator) probeTarget() *thread {
 	return &g.threads[pick]
 }
 
-// buildWanderProbeStep constructs one abandoned-topic probe (§3.2,
-// criterion (b)) if an eligible wandering dormant thread exists; ok=false
+// buildWanderProbeStep constructs one abandoned-topic probe (criterion
+// (b)) if an eligible wandering dormant thread exists; ok=false
 // skips it. It is rng-FREE — every choice (target, hop distance, query) is
 // a pure function of generator state — so it is part of the canonical
 // stream and the determinism guard stays byte-identical.
@@ -289,13 +288,13 @@ func (g *generator) probeTarget() *thread {
 // thread's trajectory slots, declaring the probed thread the expected
 // match. The carrier — not the target — absorbs the query #-tags'
 // permanent accretion, so the measurement never inflates a genuine
-// recall-candidate's retained set past the eviction cap (the #96 inc-2
-// invariant). The hop distance is (last traj index − queried traj index):
-// hop 0 is the CURRENT topic (the wander_current_recall control, which
-// must surface ≥~0.95); hop >=1 is an ABANDONED earlier topic, expected to
-// DECAY with distance as later topics inflate the retained union past the
-// §3.4 Jaccard threshold (the deliverable curve). The probed hop
-// round-robins (probeHopCursor) so every bucket fills.
+// recall-candidate's retained set past the eviction cap. The hop distance
+// is (last traj index − queried traj index): hop 0 is the CURRENT topic
+// (the wander_current_recall control, which must surface ≥~0.95); hop >=1
+// is an ABANDONED earlier topic, expected to DECAY with distance as later
+// topics inflate the retained union past the recall Jaccard threshold (the
+// deliverable curve). The probed hop round-robins (probeHopCursor) so every
+// bucket fills.
 //
 // The oracle's prediction (simJaccard(Q, retained) >= threshold) is
 // recorded on the probe so the next Next()'s feedback can detect

@@ -1,7 +1,7 @@
 package scenarios
 
-// #94 Wave R4 — the crash-injection matrix's mechanical coverage gate and
-// its integration-grade W-TURN / morning-init arming scenarios.
+// The crash-injection matrix's mechanical coverage gate and its
+// integration-grade W-TURN / morning-init arming scenarios.
 //
 // The matrix is split by grade, on purpose:
 //
@@ -16,7 +16,7 @@ package scenarios
 //     the turn/journal/commit crashpoints are correctly PLACED — that a real
 //     kill at point X leaves the on-disk state the recovery cells assume —
 //     plus the ≤1-turn-loss-vs-oracle and recall-completeness dimensions the
-//     unit walks omit; and the two R4-deferred morning-init points.
+//     unit walks omit; and the two morning-init points.
 //
 // crashScenarioCoverage below is the greppable registry the coverage gate
 // enforces: every crashpoint.Register'd name MUST map to the scenario that

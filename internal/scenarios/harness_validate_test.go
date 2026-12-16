@@ -7,7 +7,7 @@ import (
 	"mempro/internal/model"
 )
 
-// TestScenarioValidate covers the #9 run-start config gate: each contradictory
+// TestScenarioValidate covers the run-start config gate: each contradictory
 // or no-op-inducing field combination must fail loud, and the valid shapes the
 // real scenarios use (handwritten Steps; the sim's StepSource + cadence +
 // day-close + paired live client/model) must pass. validate() is exercised

@@ -16,8 +16,8 @@ import (
 )
 
 // cancelOnConsult cancels the turn's context at the moment the model
-// round-trip begins, which is exactly the shape of a §4.3.3 Esc abort:
-// the `user.prompt` delta has already run through the §3.0 chain, and the
+// round-trip begins, which is exactly the shape of an Esc abort:
+// the `user.prompt` delta has already run through the hook chain, and the
 // turn then dies inside the PRE-CANONICAL window.
 type cancelOnConsult struct {
 	model.Client
@@ -54,10 +54,10 @@ func stageSymbolTurn(t *testing.T, stagedPath string) *State {
 	return state
 }
 
-// TestPreCanonicalAbort_NoSessionResidue is the §4.3.3 retraction
-// invariant: a turn the user abandons must leave the session EXACTLY as
-// it found it. The mechanism under test is the one that can silently
-// violate it — the `user.prompt` delta fires at step 1 of the §3.0 chain,
+// TestPreCanonicalAbort_NoSessionResidue is the retraction invariant: a
+// turn the user abandons must leave the session EXACTLY as it found it.
+// The mechanism under test is the one that can silently violate it —
+// the `user.prompt` delta fires at step 1 of the hook chain,
 // long before the model call, and citing a staged task-class symbol
 // PROMOTES it out of the cross-turn staging buffer into the turn-scoped
 // coalesce buffer, which is then discarded. Without a rollback, a

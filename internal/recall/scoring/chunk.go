@@ -3,16 +3,16 @@ package scoring
 import "sort"
 
 // DefaultChunkLimit caps the chunk candidates ProposeChunks returns per
-// fine pass — the §4.2 Kf default. Three is enough to surface the
+// fine pass — the Kf default. Three is enough to surface the
 // relevant passage plus its immediate neighbours without flooding the
-// merge; it is a §9 calibration window, not a frozen constant. The
+// merge; it is a calibration window, not a frozen constant. The
 // cosine threshold reuses DefaultCosineThreshold (the fine pass is the
 // same cosine operating point as the coarse pass).
 const DefaultChunkLimit = 3
 
 // ChunkVector pairs a turn-excerpt's number with its content embedding —
-// one entry of the fine tier (spec §3.4). One chunk
-// vector per scrolled-out turn-excerpt of a thread.
+// one entry of the fine tier. One chunk vector per scrolled-out
+// turn-excerpt of a thread.
 type ChunkVector struct {
 	TurnNumber int
 	Vector     []float64
@@ -36,7 +36,7 @@ type ChunkOptions struct {
 	Threshold float64
 
 	// Limit caps the returned candidates — the MINIMUM floor of the
-	// relevance-sized net (#111 Finding A), not a hard cap. ProposeChunks
+	// relevance-sized net, not a hard cap. ProposeChunks
 	// returns the top-Limit candidates PLUS every additional candidate at or
 	// above ClearlyRelated (the cast net), bounded only by NetCap. 0 →
 	// DefaultChunkLimit; negative → unbounded (Limit alone governs; the
@@ -44,22 +44,22 @@ type ChunkOptions struct {
 	Limit int
 
 	// Counter, when non-nil, tallies the cosine comparisons this scan
-	// performs — the MEASURED recall_query_cosine_ops instrument (design
-	// §7.2). nil on the production hot path. See CosineCounter.
+	// performs — the MEASURED recall_query_cosine_ops instrument. nil on
+	// the production hot path. See CosineCounter.
 	Counter *CosineCounter
 
 	// NetCapHits, when non-nil, is incremented once if the NetCap backstop
 	// truncated the returned set BELOW the clearly-related candidates it
 	// would otherwise have kept (a pathological-density tail, never the
-	// normal path; #111 Finding A). The caller logs the recall.net-cap-hit
+	// normal path). The caller logs the recall.net-cap-hit
 	// line — scoring stays pure and does not reach the logger. nil on the
 	// production hot path (the cap still applies; only the signal is dropped).
 	NetCapHits *int
 }
 
-// ProposeChunks is the §4 fine-pass matcher: it ranks a thread's chunk
+// ProposeChunks is the fine-pass matcher: it ranks a thread's chunk
 // vectors by cosine similarity to the query embedding and returns a
-// RELEVANCE-SIZED net (#111 Finding A) — the top-Limit candidates (the
+// RELEVANCE-SIZED net — the top-Limit candidates (the
 // minimum floor) PLUS every additional candidate whose cosine is at or
 // above ClearlyRelated (the cast net), bounded by NetCap. A fixed top-Limit
 // arbitrarily drops clearly-related candidates that tie or barely trail the
@@ -87,9 +87,9 @@ func ProposeChunks(query []float64, chunks []ChunkVector, opts ChunkOptions) []C
 // ProposeChunks: it cosine-scores EVERY chunk against the query, filters to
 // those at or above threshold, and returns them sorted score-desc / turn-asc
 // — the FULL candidate set, with NO relevance-net cap (capNet/NetCap) applied.
-// This is the exact-semantic tier's primitive (#117 ExhaustiveIntraScan):
-// every chunk ≥ threshold, nothing dropped. ProposeChunks layers the
-// approximate-recall net policy on top of this; the exact tier calls
+// This is the exact-semantic tier's primitive (measure.ExhaustiveIntraScan
+// calls it): every chunk ≥ threshold, nothing dropped. ProposeChunks layers
+// the approximate-recall net policy on top of this; the exact tier calls
 // ScanChunks directly so capNet/NetCap never truncates an exhaustive result.
 //
 // threshold == 0 → DefaultCosineThreshold (the same fine-pass operating
@@ -124,7 +124,7 @@ func ScanChunks(query []float64, chunks []ChunkVector, threshold float64, counte
 	return out
 }
 
-// capNet applies the relevance-sized net cut (#111 Finding A) to a
+// capNet applies the relevance-sized net cut to a
 // score-descending candidate slice: keep the top-limit (the minimum floor)
 // PLUS every further candidate at or above ClearlyRelated (the cast net),
 // then bound the whole set at NetCap. With limit <= 0 (unbounded) the slice
@@ -156,9 +156,9 @@ func capNet(sorted []ChunkCandidate, limit int, netCapHits *int) []ChunkCandidat
 	return sorted[:keep]
 }
 
-// netCapKeep is the shared relevance-sized-net cut count (#111 Finding A),
-// used by BOTH the terminal leaf rank (capNet) and the per-level beam step
-// (descend.go topKByCosine): the kept count is the larger of the floor
+// netCapKeep is the shared relevance-sized-net cut count, used by BOTH the
+// terminal leaf rank (capNet) and the per-level beam step (descend.go
+// topKByCosine): the kept count is the larger of the floor
 // (min-k / Limit) and the clearlyRelated count (the cast net), clamped to the
 // candidate total and bounded by NetCap. Because the input is score-desc in
 // both callers, the kept set is always a prefix, so a single count governs the

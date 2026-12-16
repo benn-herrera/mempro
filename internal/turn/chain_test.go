@@ -93,19 +93,19 @@ func TestChainTopicTagAbsentIsNonFatal(t *testing.T) {
 
 // TestBudgetCheckIsExplicitNoOpV01 is a TRIPWIRE, not an endorsement.
 //
-// SPEC §3.0.2 step 4 (budget check) is a deliberate no-op in v0.1: no
-// turn-time eviction or truncation fires when a delta lands. This test
-// documents that contract by driving an oversized delta — one whose
+// The hook chain's step 4 (budget check) is a deliberate no-op in v0.1:
+// no turn-time eviction or truncation fires when a delta lands. This
+// test documents that contract by driving an oversized delta — one whose
 // content dwarfs any plausible layer byte budget — through the chain and
 // asserting the chain did NOT react with eviction/truncation: the spine
 // is untouched and no eviction/truncation event is logged at the Step-4
 // stage.
 //
-// If someone later wires real §3.1 budget enforcement into the chain
-// without making that a deliberate decision, this test fails and forces
-// the conversation (sim-vs-reality MAD T0-2 / finding B7). When the
-// budget check is intentionally implemented, delete or invert this test
-// as part of that change — its failure is the signal, not a bug.
+// If someone later wires real working-set budget enforcement into the
+// chain without making that a deliberate decision, this test fails and
+// forces the conversation. When the budget check is intentionally
+// implemented, delete or invert this test as part of that change — its
+// failure is the signal, not a bug.
 func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 	paths, meta := newChainHome(t)
 	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
@@ -116,7 +116,7 @@ func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 	}
 
 	// A delta whose content is far larger than context.byte-budget
-	// (65536, SPEC §2.6.1). If Step 4 ever enforces budgets, an
+	// (default 65536). If Step 4 ever enforces budgets, an
 	// oversized delta is exactly what would trigger eviction.
 	oversized := strings.Repeat("oversized-delta-payload ", 8192) // ~192 KB
 	if err := onContextDelta(context.Background(), state, Delta{

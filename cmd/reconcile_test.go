@@ -13,10 +13,9 @@ import (
 	"mempro/internal/store"
 )
 
-// CLI reconcile wiring (#94, Wave R3 — the R2 verbs-bypass-Reconcile
-// carry): substrate-reading verbs open through reconciledOps, so an
-// unclean-shutdown home is repaired before the verb reads it, and a home
-// recovery cannot repair refuses the verb.
+// CLI reconcile wiring: substrate-reading verbs open through
+// reconciledOps, so an unclean-shutdown home is repaired before the verb
+// reads it, and a home recovery cannot repair refuses the verb.
 
 // TestVerifyReconcilesUncleanHome: a home left with an in-flight turn
 // scope — a non-empty journal, the op=turn signal (the mid-model-call

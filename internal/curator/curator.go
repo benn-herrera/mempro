@@ -1,6 +1,5 @@
-// Package curator drafts the closing summary for a retiring thread
-// (spec §3.5 / §5.2): a short faithful gist of the thread's operational
-// content.
+// Package curator drafts the closing summary for a retiring thread: a
+// short faithful gist of the thread's operational content.
 //
 // The package mirrors internal/recall's shape — an interface the
 // experience layer depends on, plus a concrete model-backed
@@ -20,7 +19,7 @@ import (
 )
 
 // Curator drafts the closing summary for a retiring thread: a 100–150
-// char gist of its operational content (spec §5.2).
+// char gist of its operational content.
 type Curator interface {
 	DraftClosure(ctx context.Context, thread memops.Thread) (string, error)
 }
@@ -39,7 +38,7 @@ func NewHTTPCurator(client model.Client, model string) Curator {
 	return &HTTPCurator{client: client, model: model}
 }
 
-// curatorPrompt is the §5.2 instruction: produce a short gist faithful
+// curatorPrompt is the summarizer instruction: produce a short gist faithful
 // to the thread's operational body. The model receives the body as the
 // user message; this is the system framing.
 const curatorPrompt = `You are summarizing a now-idle work thread for archival.

@@ -13,7 +13,7 @@ import (
 // TestRunWithInfoSurfacesPromptTokens drives one turn through a mock model
 // client whose response carries a known Usage.PromptTokens and asserts
 // RunWithInfo surfaces exactly that value in TurnInfo.PromptTokens. This is
-// the §2.1 plumbing contract: the provider's prompt-token count for the
+// the plumbing contract: the provider's prompt-token count for the
 // fully-assembled request must reach the caller without re-derivation. The
 // value flows through honestly — no special-casing of the mock path.
 func TestRunWithInfoSurfacesPromptTokens(t *testing.T) {
