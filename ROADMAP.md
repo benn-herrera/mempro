@@ -65,12 +65,6 @@ rule. Yes or no; adopt into CONVENTIONS if yes.
 Runner-target done-lines are written when each item is planned. A8, A9, A10 and A12 wait on the
 decisions named in them.
 
-### A2. Carry over the probe code worth keeping.
-Bring the baseline comparator
-(`sim-baseline`, `sim-fidelity`, the committed baselines) from `probe-path`, and decide whether
-to keep `model.MockServer` (the mock served as an OpenAI-compatible endpoint; if kept, add it to
-SPEC §9.2). Needed before A3, whose done-line uses the comparator. (SPEC §9.1–§9.2.)
-
 ### A3. Real runtime inversion.
 Turn the runtime into the phase entry points opencode's hooks
 trigger (prompt, context, tool deltas, turn close), exporting what `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §8
@@ -166,16 +160,23 @@ against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day
 ### A12. Install and config.
 `mempro init` writes the opencode-side
 settings (`compaction.auto: false`, the plugin entry) in opencode's own format, and the
-`~/.config/mempro/config.toml` template once A12a fixes what `[embedding] model` names; the
+`~/.config/mempro/config.toml` template, whose `[embedding] model` is an opencode model ref (A12a); the
 store directory holds no settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
 lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
 "One inspection location".)
 
 ### A12a. Embeddings through opencode.
 Recall's embedding index (SPEC §3.4) needs an
-embedding endpoint, and mempro has no inference path of its own (**U5**). Establish opencode's
-route for embeddings; if it has none, fork opencode to add one. No mempro-side endpoint
-configuration.
+embedding endpoint, and mempro has no inference path of its own (**U5**). Released opencode
+(through v2.5.1) offers plugins no embedding route: `experimental.generate` has no `embed`,
+though opencode's `packages/ai` carries the embedding clients. A local opencode build adding
+`experimental.generate.embed` is the route until upstream adopts one (opencode issue #62794).
+`[embedding] model` names an opencode model ref; no mempro-side endpoint configuration. Facts
+the plugin and service must meet (A5):
+- The OpenAI-compatible embeddings protocol drops the query/document purpose, so a model that
+  wants a query instruction (Qwen3-Embedding) gets it from mempro, in the query text.
+- A plugin's `setup` runs before opencode loads configured providers; the first embed waits
+  until the embedding model is listed.
 
 ## Part B: after the first usable build
 
