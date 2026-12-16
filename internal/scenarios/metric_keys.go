@@ -50,9 +50,10 @@ const (
 	// Crash-stability cost histograms, one sample per turn:
 	// MetricTurnJournalMs is the turn's two fsynced journal appends;
 	// MetricTurnGCMs is the post-commit pressure-gc check (MaybeGC), timed
-	// outside turn_commit_ms, non-zero even on turns where the check returns
-	// early. MetricPressureGCRuns counts the pressure gcs that actually ran,
-	// one per `consolidate.sleep-cycle reason=loose-objects=` event line.
+	// outside turn_commit_ms; a sample is zero or a few microseconds on turns
+	// where the check returns early. MetricPressureGCRuns counts the
+	// pressure gcs that actually ran, one per
+	// `consolidate.sleep-cycle reason=loose-objects=` event line.
 	MetricTurnJournalMs  = "turn_journal_ms"
 	MetricTurnGCMs       = "turn_gc_ms"
 	MetricPressureGCRuns = "pressure_gc_runs"

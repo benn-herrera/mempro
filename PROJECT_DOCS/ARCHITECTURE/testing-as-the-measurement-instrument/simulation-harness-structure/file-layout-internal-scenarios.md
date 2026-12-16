@@ -12,7 +12,7 @@
 | `sim/workload.go` | On-demand workload generator (`generator`, `GenerateWorkload`, `runWorkDay`/`runSession`/`runDayOff`). |
 | `sim/campaign.go`, `sim/wander.go`, `sim/intra.go` | Specialized step-sequence builders for the campaign, within-thread wander, and intra-thread recall workload variants. |
 | `sim/telemetry.go` | Per-day snapshot emission and the sim daily-record schema. |
-| `sim/sim_test.go`, `sim/sim_rung_test.go` | `TestSim` (entry point of the acceptance ladder, SPEC §9.1) and span-by-span regression guards. |
+| `sim/sim_test.go`, `sim/sim_rung_test.go` | `TestSim` (entry point of the acceptance ladder, SPEC §9.1), span-by-span regression guards, and the baseline flags `-sim.baseline-write` and `-sim.baseline-check` (see "Acceptance-run mechanics"). |
 | `opencode/` | the prototype's opencode driver and executor (on `probe-path`; see "opencode-in-loop harness"). |
 
 **State-ownership map — single source for every mutable harness value**

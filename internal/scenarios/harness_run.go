@@ -331,8 +331,9 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	h.Metrics.Record(MetricTurnJournalMs, float64(info.JournalDuration.Microseconds())/1000.0)
 	// The post-commit loose-object pressure gc (MaybeGC), measured by the
 	// runtime OUTSIDE the CommitDuration window (TurnInfo.GCDuration) so it
-	// no longer inflates turn_commit_ms. Zero on turns where the throttled
-	// check does not fire; a spike marks a turn that carried a repack.
+	// no longer inflates turn_commit_ms. Zero or a few microseconds on turns
+	// where the throttled check returns early, since the sample truncates to
+	// whole microseconds; a spike marks a turn that carried a repack.
 	h.Metrics.Record(MetricTurnGCMs, float64(info.GCDuration.Microseconds())/1000.0)
 	// Day-barrier gauges (#94 R3b §6.3): the PRE-TURN poll inside
 	// turn.RunWithInfo is where a sim's day boundary usually seals (the

@@ -3,11 +3,11 @@
 In every Plugin route leaf, present tense states the production
 design. Facts about the prototype, the throwaway implementation built to test this route, are marked
 "the prototype"; the production service and plugin are not built. The prototype lives on branch
-`probe-path` and is not on the build branch: every path, recipe and executor this document names as
+`probe-path` and is not in the code these documents describe: every path, recipe and executor this document names as
 the prototype's (`opencode-plugin/index.ts`, `internal/opencodehook/`,
 `internal/turn/probe_phases.go`, `internal/scenarios/opencode/`, the `phases` and `opencode` sim
 executors, `sim-opencode`, `probe-smoke`, `probe-resume`, `probe-deps`) resolves there (probe
-results §§6–7). The baseline comparator (the `sim-baseline` and `sim-fidelity` recipes and the committed baselines) is on the build branch; rebuilding the prototype's turn phases, service and plugin is ROADMAP A3 and A5.
+results §§6–7). Rebuilding the prototype's turn phases, service and plugin is ROADMAP A3 and A5.
 
 An **Open:** line marks a decision not yet made, and a tag such as U7 names it (CONVENTIONS "Document conventions"); ROADMAP "Pending decisions" lists the U-tags, and ids such as A3 or B9 are ROADMAP items.
 

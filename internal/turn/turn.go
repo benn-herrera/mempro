@@ -489,8 +489,9 @@ var ErrMarkerRetained = errors.New("turn recovery marker retained")
 // GCDuration is the wall-clock cost of the post-commit loose-object
 // pressure gc (MemoryOps.MaybeGC, #94 R3-addendum item 4) — measured
 // OUTSIDE the CommitDuration window so a repack never contaminates
-// turn_commit_ms (the harness records it into turn_gc_ms). It is zero on
-// the common turn where the throttled check does not fire.
+// turn_commit_ms (the harness records it into turn_gc_ms). On the common
+// turn the throttled check returns early and it is a few microseconds or
+// less.
 type TurnInfo struct {
 	PromptTokens    int
 	TurnID          string

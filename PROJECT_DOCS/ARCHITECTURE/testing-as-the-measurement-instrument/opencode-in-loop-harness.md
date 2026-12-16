@@ -1,6 +1,8 @@
 ### opencode-in-loop harness
 
-The prototype extends the existing harness; it does not build a second one. One Go test process hosts
+This whole leaf, its `oc_*` metric keys included, describes the prototype's harness on `probe-path`.
+
+It extends the existing harness; it does not build a second one. One Go test process hosts
 the workload generator, the driver, the mock model endpoint and the memory service, and spawns one
 opencode server; the plugin, loaded by opencode, calls back into the test process.
 
@@ -13,13 +15,12 @@ Because the memory service runs inside the test process, the harness keeps direc
 event log and the memory store; invariants, recall-fidelity scraping and metrics run as they do for
 the in-process turn.
 
-- **Turn executor.** In the prototype, `-sim.turn-executor` selects `runwithinfo` (default, the
-  in-process turn), `phases` (`RunTurnInProcess`, the prototype phases) or `opencode`
-  (`internal/scenarios/opencode`, which replaces only the turn-execution step of `runStep`); the
-  prototype's `just sim-fidelity EXECUTOR=phases` proves its phases reproduce its baselines, and
+- **Turn executor.** `-sim.turn-executor` selects `runwithinfo` (default, the in-process turn),
+  `phases` (`RunTurnInProcess`, the turn split into phases) or `opencode`
+  (`internal/scenarios/opencode`, which replaces only the turn-execution step of `runStep`);
+  `just sim-fidelity EXECUTOR=phases` proves the phases reproduce the baselines, and
   `just sim-opencode` drives every turn through the installed opencode and is not part of
-  `just test`. On the build branch `sim-fidelity` takes no executor: it compares the in-process
-  sim's run against `sim-<DURATION>.json`.
+  `just test`. The baseline comparator in this repository: see "Acceptance-run mechanics".
 - **Mock model endpoint.** `model.MockServer` reports usage so opencode's token accounting sees
   real numbers.
 - **Isolation.** The driver points `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and
@@ -39,10 +40,7 @@ the in-process turn.
 - **Prototype targets.** `just probe-smoke` runs one handwritten turn; `just probe-resume` stops or
   kills opencode and the service mid-session and resumes (resume probe).
 
-`model.MockServer` (the mock served as an OpenAI-compatible endpoint), the opencode driver and the
-`opencode` executor are the prototype's, on `probe-path`. The baseline comparator (`sim-baseline`,
-`sim-fidelity`, the committed baselines) is on the build branch.
-
-**Open:** whether the §9.1 acceptance criterion needs an opencode-in-loop run configuration.
+Whether the acceptance ladder needs an opencode-in-loop rung is open: see
+[SPEC §9.1 "The acceptance ladder"](../../SPEC/9-measurement-and-validation-regime/9.1-the-four-month-simulation-the-v0-5-0-acceptance-criterion/the-acceptance-ladder.md).
 
 ---

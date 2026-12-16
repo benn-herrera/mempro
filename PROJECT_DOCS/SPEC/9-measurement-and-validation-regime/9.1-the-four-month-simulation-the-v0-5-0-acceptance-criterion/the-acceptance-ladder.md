@@ -12,3 +12,5 @@ symbolic-signal precision/F1 declines and the unresolved-episode rate rises whil
 the fixed sim vocabulary lets dormant non-sibling threads (threads outside the true match's simulated topic family) clear the Jaccard threshold alongside the
 true match. The decline is bounded; F1 settles. Spans past ~30d partly re-measure this floor.
 
+**Open:** A4 — whether the ladder needs a rung with opencode in the loop.
+
