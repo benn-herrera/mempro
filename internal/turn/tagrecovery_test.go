@@ -102,13 +102,6 @@ func TestRunTagRepromptRecoversBinding(t *testing.T) {
 	}
 }
 
-// TestRunOwnerDefaultBindsMostRecentlyEngaged — recovery stage 2 with a
-// populated working window. Two prior turns engage thr_42 then thr_43; the
-// third turn buffers fs.write and both its responses are tag-less. The
-// owner-default must bind the turn to thr_43 — the most recently engaged
-// valid Layer-B thread (highest LastEngagedTurn) — write
-// the excerpt there, bind the edits there, and emit thread.tag-defaulted
-// with reprompted=yes.
 func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 	paths, meta := newTestHome(t)
 	seedThreadAndSpine(t, paths, meta.ID, "thr_42")

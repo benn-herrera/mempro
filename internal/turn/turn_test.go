@@ -1447,16 +1447,6 @@ func TestRunFileEditStoreErrorLoggedOnce(t *testing.T) {
 	}
 }
 
-// TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread — D6 recovery
-// terminal with an EMPTY working window. fs.write is buffered, the model
-// never emits a tag (the single-slot mock re-serves the same tag-less
-// response to the re-prompt), and Layer B holds no candidate — so the
-// owner-default falls through to new-thread creation: the turn completes,
-// the new thread owns it (excerpt, TurnCount 1), both edits bind to its
-// tracked-file store, and the thread.tag-defaulted line names the created thread with
-// reprompted=yes. This replaces the retracted fail-loud abort
-// (ErrFileEditWithoutTopicTag, MAD B2 / T1-3): the 1d live run proved a
-// real model omits the tag intermittently, so the turn is never refused.
 func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 	paths, meta := newTestHome(t)
 
@@ -1512,13 +1502,6 @@ func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 	}
 }
 
-// TestRunFileEditWithTopicTagSucceeds — companion to the fail-loud
-// path above. With a valid topic tag in the same turn as an fs.write,
-// the turn must succeed and the tracked-file store must absorb the edit.
-// This is the baseline that TestRunBuffersFileEditsIntoThreadStore
-// already exercises end-to-end; we re-assert the contract here in the
-// vocabulary of the MAD B2 fix (error nil, store populated) so a
-// regression on the fail-loud branch cannot silently flip this case.
 func TestRunFileEditWithTopicTagSucceeds(t *testing.T) {
 	paths, meta := newTestHome(t)
 	seedThreadAndSpine(t, paths, meta.ID, "thr_42")

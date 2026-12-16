@@ -39,18 +39,15 @@ func frontmatterFromSpine(rec memops.SpineRecord) ThreadMeta {
 }
 
 // mergeHistorySymbols folds the per-turn coalesced symbol set into an
-// existing history_symbols list and enforces the cap (default 40).
+// existing history_symbols list.
 //
 // For each per-turn symbol:
 //   - if its normalized form already appears: increment count, upgrade
 //     source by source dominance.
 //   - else: append a new entry with first_seen_turn = currentTurn.
 //
-// Eviction policy when the merged list exceeds the cap: lowest count
-// first; ties broken by lowest first_seen_turn (oldest among lowest).
-// The precise weight formula is deferred to v0.1.1; v0.1 uses count
-// alone. Order of return is stable: existing entries
-// retain insertion order, new entries append in the input order.
+// Order of return is stable: existing entries retain insertion order, new
+// entries append in the input order.
 func mergeHistorySymbols(existing []memops.HistorySymbol, turnSymbols []coalescedSymbol, currentTurn int) []memops.HistorySymbol {
 	// Index existing by normalized for O(1) lookup.
 	idx := make(map[string]int, len(existing))
