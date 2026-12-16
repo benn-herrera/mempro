@@ -7,9 +7,9 @@ design. Facts about the prototype, the throwaway implementation built to test th
 the prototype's (`opencode-plugin/index.ts`, `internal/opencodehook/`,
 `internal/turn/probe_phases.go`, `internal/scenarios/opencode/`, the `phases` and `opencode` sim
 executors, `sim-opencode`, `probe-smoke`, `probe-resume`, `probe-deps`) resolves there (probe
-results §§6–7). Carrying the baseline comparator (the `sim-baseline` and `sim-fidelity` recipes and the committed baselines) to the build branch is ROADMAP A2; rebuilding the rest is A3 and A5.
+results §§6–7). The baseline comparator (the `sim-baseline` and `sim-fidelity` recipes and the committed baselines) is on the build branch; rebuilding the prototype's turn phases, service and plugin is ROADMAP A3 and A5.
 
-An **Open:** line marks a decision not yet made, and a tag such as U7 names it (CONVENTIONS "Document conventions"); ROADMAP "Pending decisions" lists the U-tags, and ids such as A2 or B9 are ROADMAP items.
+An **Open:** line marks a decision not yet made, and a tag such as U7 names it (CONVENTIONS "Document conventions"); ROADMAP "Pending decisions" lists the U-tags, and ids such as A3 or B9 are ROADMAP items.
 
 mempro runs under unmodified opencode as two pieces:
 

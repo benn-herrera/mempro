@@ -13,11 +13,13 @@ Because the memory service runs inside the test process, the harness keeps direc
 event log and the memory store; invariants, recall-fidelity scraping and metrics run as they do for
 the in-process turn.
 
-- **Turn executor.** `-sim.turn-executor` selects `runwithinfo` (default, the in-process turn),
-  `phases` (`RunTurnInProcess`, the prototype phases) or `opencode` (`internal/scenarios/opencode`,
-  which replaces only the turn-execution step of `runStep`). `just sim-fidelity EXECUTOR=phases`
-  proves the phases reproduce the committed baselines; `just sim-opencode` drives every turn
-  through the installed opencode and is not part of `just test`.
+- **Turn executor.** In the prototype, `-sim.turn-executor` selects `runwithinfo` (default, the
+  in-process turn), `phases` (`RunTurnInProcess`, the prototype phases) or `opencode`
+  (`internal/scenarios/opencode`, which replaces only the turn-execution step of `runStep`); the
+  prototype's `just sim-fidelity EXECUTOR=phases` proves its phases reproduce its baselines, and
+  `just sim-opencode` drives every turn through the installed opencode and is not part of
+  `just test`. On the build branch `sim-fidelity` takes no executor: it compares the in-process
+  sim's run against `sim-<DURATION>.json`.
 - **Mock model endpoint.** `model.MockServer` reports usage so opencode's token accounting sees
   real numbers.
 - **Isolation.** The driver points `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and
@@ -37,10 +39,9 @@ the in-process turn.
 - **Prototype targets.** `just probe-smoke` runs one handwritten turn; `just probe-resume` stops or
   kills opencode and the service mid-session and resumes (resume probe).
 
-**Open:** prototype-code retention — whether `model.MockServer` (the mock served as an
-OpenAI-compatible endpoint) stays on the main line, as a run with opencode in the loop requires
-(SPEC §9.2). The baseline comparator (`sim-baseline`, `sim-fidelity`, the committed baselines) is
-named for keeping; the rest of the opencode driver and executor is undecided.
+`model.MockServer` (the mock served as an OpenAI-compatible endpoint), the opencode driver and the
+`opencode` executor are the prototype's, on `probe-path`. The baseline comparator (`sim-baseline`,
+`sim-fidelity`, the committed baselines) is on the build branch.
 
 **Open:** whether the §9.1 acceptance criterion needs an opencode-in-loop run configuration.
 

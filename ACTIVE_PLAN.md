@@ -127,6 +127,10 @@ Package order: P1, then P2, then P3.
   - Neither takes `EXECUTOR`. The recipe comments show the override form
     `just DURATION=1d sim-fidelity`.
 - Record the baselines: `just DURATION=1d sim-baseline`, then `just DURATION=1w sim-baseline`.
+- `roadmap-check` in `justfile`: its shape-check line calls `just docdicer check-roadmap`, a recipe
+  no imported snippet defines. Replace that call with a call to the imported snippet's wrapper,
+  `.opencode/plugins/devpro/tools/devpro.sh check-roadmap '{{ ROADMAP_FILE }}'`, so the
+  `ROADMAP_FILE` override still reaches it.
 - Documents. Each item names what the edited text must leave true; the wording is the leaf's own
   voice. Write "the build branch", never "this branch", in a document.
   - `9.2-mock-llm-client.md:12-13`: the **Open:** line is deleted. SPEC gains no text about the

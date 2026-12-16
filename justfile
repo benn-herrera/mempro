@@ -423,6 +423,7 @@ SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "
 DURATION := env_var_or_default("DURATION", "1w")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
+SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/sim-" + DURATION + ".json"
 
 # The simulation rung walk — TestSim at -sim.duration. By DEFAULT (both live
 # toggles false) this is the MOCK, deterministic acceptance gate: symbolic-
@@ -449,6 +450,28 @@ LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
 sim: build recall-madlibs
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
+
+# Runs TestSim alone, live toggles off, and writes its metrics blob to
+# SIM_BASELINE (testdata/baselines/sim-<DURATION>.json). Overrides go before
+# the recipe name:
+#   just DURATION=1d sim-baseline
+#
+# Record the mock-sim metrics blob as the committed baseline for DURATION.
+sim-baseline: build recall-madlibs
+    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
+      -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
+      -sim.baseline-write={{ SIM_BASELINE }}
+
+# Fails on any memory-state metric that differs from the recorded baseline;
+# only wall-clock keys and git storage byte sizes are skipped. Overrides go
+# before the recipe name:
+#   just DURATION=1d sim-fidelity
+#
+# Re-run the mock sim and compare it against the committed baseline for DURATION.
+sim-fidelity: build recall-madlibs
+    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
+      -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
+      -sim.baseline-check={{ SIM_BASELINE }}
 
 # A CPU profile covers the whole run. To see one late span alone, profile
 # two durations and diff them: the mock run is deterministic per seed, so
@@ -514,7 +537,7 @@ ROADMAP_FILE := "ROADMAP.md"
 # Check ROADMAP.md's shape: no bold or bullet item outside a ticket, no checked-off item.
 roadmap-check:
     @[[ -f '{{ ROADMAP_FILE }}' ]] || { echo "roadmap-check: no such file: {{ ROADMAP_FILE }}" >&2; exit 1; }
-    just docdicer check-roadmap '{{ ROADMAP_FILE }}'
+    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-roadmap '{{ ROADMAP_FILE }}'
     awk '/^[[:space:]]*(```|~~~)/ { f = !f } \
          !f && /^##?[^#]/ { t = 0 } \
          !f && /^###[^#]/ { t = 1 } \

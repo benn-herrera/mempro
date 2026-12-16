@@ -75,7 +75,8 @@ lists. The in-process sim reproduces its baselines unchanged. The probe counterp
 ### A4. Decide whether acceptance needs an opencode-in-loop rung.
 The SPEC §9.1 gate is the
 in-process four-month simulation; nothing written says whether it also needs a rung with opencode
-in the loop. Decide when A3 lands; a yes adds a rung to the ladder.
+in the loop. Decide when A3 lands; a yes adds a rung to the ladder, brings `model.MockServer`
+(`probe-path:internal/model/mockserver.go`) to the build branch and describes it in SPEC §9.2.
 
 ### A5. Production memory service and plugin.
 The Go service as single writer and the

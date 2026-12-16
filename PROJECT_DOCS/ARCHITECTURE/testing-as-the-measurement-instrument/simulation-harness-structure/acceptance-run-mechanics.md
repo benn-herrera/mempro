@@ -4,10 +4,10 @@
   corpus workload); `just sim DURATION=<N>d` runs a chosen span (aliases `1d`/`1w`, Go duration
   forms such as `168h`) and `just test` runs the default `1d` span. Metrics come from
   `internal/metrics`; scenario steps carry `ExpectedRecallMatches` ground truth scored in
-  `RecallStrict` or `RecallMeasureOnly` mode. The baseline comparator — committed baselines under
-  `testdata/baselines/<scenario>.json`, `just sim-baseline` (records one for a duration) and
-  `just sim-fidelity` (re-runs the mock sim under a chosen executor and compares) — is the
-  prototype's, on `probe-path` (ROADMAP A2).
+  `RecallStrict` or `RecallMeasureOnly` mode. The baseline comparator is on the build branch:
+  committed baselines under `testdata/baselines/sim-<DURATION>.json`, `just sim-baseline` (records
+  one for a duration) and `just sim-fidelity` (re-runs the mock `TestSim` and compares it against
+  the committed baseline; it takes no executor).
 - The mock runs (`just sim`, and the sim package under `just test`) run with a nil embedder, so the fine level and the
   completeness floor do not execute there; `just sim-completeness-rung` is the
   embedder-enabled run configuration that asserts every measurement probe in the flush-lag gap in
