@@ -28,7 +28,7 @@ const urlTrailingPunct = `.,;:!?'"`
 // to coalesce (§3.0 transient-data lifecycle).
 //
 // Order is irrelevant — coalesce dedups by normalized form and the
-// dominance rule (§2.7.3) ensures a higher-source emission for the
+// dominance rule ensures a higher-source emission for the
 // same key still wins when this pass runs alongside source-specific
 // extractors. Efficiency is not yet a concern: regex passes are
 // bounded by content size which is bounded by §6.5's per-delta cap.

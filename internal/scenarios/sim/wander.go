@@ -8,7 +8,7 @@ import (
 	"mempro/internal/scenarios"
 )
 
-// Within-thread wander tuning (§3.2). A fraction of normal threads
+// Within-thread wander tuning. A fraction of normal threads
 // carry a multi-topic trajectory, generalizing the campaign drift
 // mechanic: on each eligible engagement a thread may wander to a
 // different-topic slot, superseding its earlier topics. These are seed
@@ -17,20 +17,20 @@ import (
 const (
 	// wanderPct / wanderSelector set the per-eligible-engagement wander
 	// probability: g.rng.Intn(wanderSelector) < wanderPct fires the
-	// wander. 18/100 ≈ the campaign drift cadence (§3.2). The draw is made
+	// wander. 18/100 ≈ the campaign drift cadence. The draw is made
 	// UNCONDITIONALLY inside the eligibility gate (maybeWander) so the rng
 	// order stays input-determined — same discipline as maybeUserDictated.
 	wanderPct      = 8
 	wanderSelector = 100
 
 	// wanderMinDwell is the minimum engagement count a thread must reach on
-	// a topic before it may wander (§3.2). It protects the family-pair
+	// a topic before it may wander. It protects the family-pair
 	// recall window (design risk #5): the dormant sibling's recall
 	// opportunity fires on early turns before either family member has
 	// dwelt long enough to wander off its birth slot.
 	wanderMinDwell = 3
 
-	// wanderMaxHops caps a thread's trajectory length (§3.2): a thread
+	// wanderMaxHops caps a thread's trajectory length: a thread
 	// accretes at most this many distinct topical slots over its life, so
 	// its retained-symbol set stays bounded (≈ wanderMaxHops×~5 tags + 1
 	// salt ≈ 21) and well under the 40-symbol eviction cap — the
@@ -88,7 +88,7 @@ const (
 	// borrows from EACH parent's current slot. Bounded so the synthesis
 	// thread's emitted set stays well under the 40-symbol eviction cap
 	// (freshSlot ≈5 + K×sample + salt = 5 + 2×2 + 1 = 10 ≪ 40), the
-	// no-eviction precondition the oracle's coherence rests on (§4.3).
+	// no-eviction precondition the oracle's coherence rests on.
 	// Bounded also keeps any single-parent query's Jaccard against the
 	// synthesis set modest (intersection ≤ sample against the ~10-symbol
 	// union → ≈0.15 ≪ the 0.4 threshold), so the borrow DILUTES without
@@ -108,7 +108,7 @@ type wanderProbe struct {
 }
 
 // nextWanderSlot returns the corpus slot a wandering thread moves to
-// next (§3.2). It is PURE and deterministic — derived only from the
+// next. It is PURE and deterministic — derived only from the
 // thread's creation order and its current trajectory length, never from
 // rng — so the wander destinations are a fixed per-thread sequence and
 // the canonical step stream stays a pure function of (Seed, Duration,
@@ -193,7 +193,7 @@ func (g *generator) eligibleSynthesisParents(newIdx int) []int {
 }
 
 // maybeSynthesize converts the just-created new thread newIdx into a
-// SYNTHESIS thread (§2.7.3, #47): a fresh framing that borrows a bounded
+// SYNTHESIS thread: a fresh framing that borrows a bounded
 // sample of salient tags from synthesisParents prior threads. The gate
 // draw is consumed UNCONDITIONALLY on every actNew (the caller's
 // discipline), so the rng draw ordering is input-determined; the borrow
@@ -237,7 +237,7 @@ func (g *generator) maybeSynthesize(newIdx int) {
 // — the same set the parent emits as its own anchors (nonLooseTags), so a
 // synthesis genuinely carries forward the parent's live framing. Bounded so
 // the synthesis thread's emitted set stays well under the eviction cap and
-// the borrow dilutes without manufacturing a false recall match (§4.3).
+// the borrow dilutes without manufacturing a false recall match.
 // Deterministic (no rng).
 func (g *generator) salientParentTags(parentIdx int) []string {
 	tags := nonLooseTags(g.model.slots[g.threads[parentIdx].cur])
@@ -324,7 +324,7 @@ func (g *generator) buildWanderProbeStep() (bufStep, bool) {
 	// does not emit the probed thread's salt, and the probed thread's own
 	// salt sits only in its retained union, inflating the denominator). The
 	// oracle scores the SAME Q against the probed thread's shadow retained
-	// set with the SAME threshold — coherent by construction (§4.2).
+	// set with the SAME threshold — coherent by construction.
 	Q := nonLooseTags(queriedSlot)
 	predictHit := simJaccard(Q, g.shadowRetainedSet(target.order)) >= simRecallThreshold
 

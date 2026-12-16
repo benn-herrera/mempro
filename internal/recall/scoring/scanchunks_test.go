@@ -44,7 +44,7 @@ func gradedBandVecs(n int) []ChunkVector {
 // threshold with NO NetCap truncation — the exhaustive primitive. With more
 // than NetCap chunks above threshold, ProposeChunks (even Limit<0) caps at
 // NetCap while ScanChunks returns the full set. This is the behavior the
-// exact-recall tier (#117) depends on.
+// exact-recall tier depends on.
 func TestScanChunks_ExhaustiveNoCap(t *testing.T) {
 	const n = NetCap + 100
 	chunks := highCosineVecs(n)

@@ -74,7 +74,7 @@ var (
 	cpBarrierPreTags       = crashpoint.Register("barrier.postDayCommitPreTags")
 )
 
-// MaybeDayBarrier is the new-day poll (§2.1). Detection: the barrier
+// MaybeDayBarrier is the new-day poll. Detection: the barrier
 // fires when the current clock day (the single-clock day index) exceeds
 // HEADDAY — the Mempro-Day trailer of primary HEAD. The poll seals
 // only COMPLETED days; its target is the most recent completed day
@@ -96,7 +96,7 @@ var (
 // written is the "first completed day" the design fires for. No daily
 // (first-ever open, pre-Reconcile) → no fire; Reconcile's morning-init
 // always precedes this poll in the open sequence.
-// Detection vs. idempotence guard — deliberately NOT conflated (§4):
+// Detection vs. idempotence guard — deliberately NOT conflated:
 // detection reads the Mempro-Day trailer off HEAD regardless of
 // commit shape; the no-re-fire GUARD is the stricter day-commit-shape
 // predicate for the target day. A trailered-but-non-day-shape HEAD (an
@@ -143,7 +143,7 @@ func (a *FileAdapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierRes
 		}
 	}
 
-	// The no-in-flight-scope check runs BEFORE B0 (§2.2): the barrier is
+	// The no-in-flight-scope check runs BEFORE B0: the barrier is
 	// a between-turns batch op and never overlaps another scope.
 	if err := a.checkNoInFlightScope(); err != nil {
 		return res, fmt.Errorf("fileadapter: day barrier: %w", err)
@@ -414,7 +414,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 // The gate runs on the STAGED worktree BEFORE the mint — byte-for-byte
 // the tree the commit would capture, so it gates exactly what a
 // post-flag would, with the stronger consequence that a spine-broken
-// day-commit can NEVER land: "primary HEAD is always spine-good" (§2.7)
+// day-commit can NEVER land: "primary HEAD is always spine-good"
 // holds for B2 too, which makes HEAD the universal scoped-restore
 // source and keeps exactly-one-day-commit true even across a
 // §2.7 repair (F1: the one mint happens only after the worktree is

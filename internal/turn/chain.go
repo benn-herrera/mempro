@@ -15,7 +15,7 @@ import (
 )
 
 // Delta is an alias for memops.Delta — the canonical context-
-// modification event type lives at the port (§3.0.1). The alias keeps
+// modification event type lives at the port. The alias keeps
 // existing turn-package call sites (and tests) using turn.Delta while
 // eliminating the parallel struct declaration. Field semantics: Source
 // is the dotted §3.0.1 event name, Content is the raw delta text, Meta
@@ -78,7 +78,7 @@ func onContextDelta(ctx context.Context, state *State, delta Delta) error {
 	//   noteEngagementOwed(state, delta) is implicit: extractSymbols put
 	//   the source's threads into state.coalesce.threads.
 	// Step 3: §3.9 dedup decision — buffer file-edit events. The turn's
-	// engaged thread is not known until close (§3.0.4), so a file-edit
+	// engaged thread is not known until close, so a file-edit
 	// delta is buffered here and applied to the primary engaged thread's
 	// tracked-file store at turn close. fs.read and fs.write both map to
 	// a write-buffer entry: the store's RecordWrite no-op guard makes an
@@ -89,8 +89,8 @@ func onContextDelta(ctx context.Context, state *State, delta Delta) error {
 	// Step 4: budget check — DOCUMENTED NO-OP in v0.1 (SPEC §3.0.2 step 4).
 	//   Turn-time budget enforcement is deliberately deferred past v0.1: no
 	//   eviction fires here. The only v0.1 budget protections are the FIFO
-	//   turn-pair cap (§2.3) and blind render-time truncation in
-	//   workset.Compose (§3.1) — neither acts at delta time. Attaching a
+	//   turn-pair cap and blind render-time truncation in
+	//   workset.Compose — neither acts at delta time. Attaching a
 	//   verbose real LLM risks silently starving Layer B/C (sim-vs-reality
 	//   MAD finding B7/T0-2). TestBudgetCheckIsExplicitNoOpV01 is a tripwire
 	//   that fails if this no-op is half-enabled without a deliberate

@@ -56,7 +56,7 @@ func ParseTurnTrailer(message string) string {
 // outside the per-turn CommitTurn path (init, checkpoints, archival,
 // pre-upgrade histories). Under the dual-repo scheme turns commit to
 // Daily, so recovery reads HEADTURN there; Primary commits never carry
-// the turn trailer (§4).
+// the turn trailer.
 func HeadTurn(ctx context.Context, paths store.MemproPaths, which Repo) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("autogit.HeadTurn: %w", err)

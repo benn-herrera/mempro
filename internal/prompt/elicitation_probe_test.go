@@ -1,4 +1,4 @@
-// Live A/B probe for topic-tag elicitation (SPEC §5.1).
+// Live A/B probe for topic-tag elicitation.
 //
 // Question (D4 live-run finding): is gemma-4-main's ~34% topic-tag
 // omission rate a prompting artifact? Five prompt-placement variants are

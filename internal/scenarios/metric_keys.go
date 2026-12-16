@@ -69,7 +69,7 @@ const (
 	MetricDedupExpansionsLiteral = "dedup_expansions_literal"
 	MetricDedupExpansionsDiff    = "dedup_expansions_diff"
 
-	// Sleep-cycle keys (#108). MetricSleepCycles counts sleep/consolidation
+	// Sleep-cycle keys. MetricSleepCycles counts sleep/consolidation
 	// passes (one per day-off); the GitDirBytes trio are the substrate .git
 	// footprint before/after the gc plus the total reclaimed across cycles —
 	// the gc-reclamation proof.
@@ -86,7 +86,7 @@ const (
 	// triggers pay (§6.2/§9.2). MetricRecallIndexFlushCalls is the run-total
 	// number of flushes the runtime fired; MetricRecallIndexFlushChunks the
 	// total turn-excerpts those flushes carried into the fine tier. OBSERVED,
-	// not modeled (#126): the harness folds each session's
+	// not modeled: the harness folds each session's
 	// turn.State.FlushCalls/FlushChunks into these run-totals (a restart rebuilds
 	// State, so the per-session counts are drained before the State is discarded),
 	// rather than dividing scrolled-out chunks by a mirror of
@@ -159,7 +159,7 @@ const (
 	MetricRecallFidelityAdversarialRecall    = "recall_fidelity_adversarial_recall"
 	MetricRecallFidelityAdversarialF1        = "recall_fidelity_adversarial_f1"
 
-	// Embedding head-to-head recall-fidelity series (#98) written by
+	// Embedding head-to-head recall-fidelity series written by
 	// recordEmbedRecallFidelity (recall_fidelity.go) and read by the embedding
 	// rung/summary (sim_embed_test.go/sim_rung_test.go). The unmeasured-steps
 	// counter is written but never read across the seam, so it stays a local

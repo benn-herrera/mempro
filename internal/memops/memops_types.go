@@ -229,7 +229,7 @@ type WorksetLayers struct {
 }
 
 // FileExpansionReport lists the file-content expansions one composition
-// rendered (SPEC §3.9.2). A size note in place of content is not an
+// rendered. A size note in place of content is not an
 // expansion and has no record.
 type FileExpansionReport struct {
 	// LiteralMax is the byte size at or above which a file is never
@@ -258,7 +258,7 @@ type FileExpansion struct {
 // ceiling plus the derived per-layer *byte* allocations that drive
 // truncation.
 //
-// Token vs byte split (#127):
+// Token vs byte split:
 //   - TokenCeiling is the I1 gate — the fully-assembled request
 //     (system prompt + history + current user input + injected fetches)
 //     must not exceed it in tokens. It is checked post-flight against
@@ -319,7 +319,7 @@ type Budget struct {
 	PerProjectDigestBytes int
 }
 
-// DefaultTokenCeiling is the v0.1 whole-request token ceiling (#127): the
+// DefaultTokenCeiling is the v0.1 whole-request token ceiling: the
 // I1 gate value. ~200K bakes in headroom below the 256K gemma-4 window
 // for response reserve (DefaultResponseReserveTokens) and attention
 // attenuation. Exposed to the directive layer as `context.token-budget`
@@ -366,7 +366,7 @@ const (
 	defaultPctLayerB = 55
 	// defaultPctLayerA1 is the fixed portion of the high tier; A2 is the
 	// residue (defaultPctHighA − defaultPctLayerA1). 10/8 is a
-	// calibration starting point (§9.4).
+	// calibration starting point.
 	defaultPctLayerA1 = 10
 	defaultPctLayerA2 = defaultPctHighA - defaultPctLayerA1
 

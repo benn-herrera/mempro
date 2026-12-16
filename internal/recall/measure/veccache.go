@@ -72,7 +72,7 @@ func newVecCache(ops memops.MemoryOps, embedder model.Embedder, dir string) *vec
 }
 
 // vecFile is one thread's persisted vectors plus the content-hash staleness
-// keys (§5.2). Field tags are explicit so the on-disk JSON stays stable if
+// keys. Field tags are explicit so the on-disk JSON stays stable if
 // the Go field names ever change.
 type vecFile struct {
 	ThreadID  string         `json:"thread_id"`
@@ -85,7 +85,7 @@ type vecFile struct {
 // vecFileChunk is one fine-tier chunk: its turn number, its content-hash
 // staleness key, and its vector. chunk_hash is the hash of the turn-excerpt
 // bytes; a turn-excerpt is immutable once written (retained, never
-// rewritten), so chunk_hash is stable for the chunk's life (§5.3).
+// rewritten), so chunk_hash is stable for the chunk's life.
 type vecFileChunk struct {
 	TurnNumber int       `json:"turn_number"`
 	ChunkHash  string    `json:"chunk_hash"`
@@ -93,7 +93,7 @@ type vecFileChunk struct {
 }
 
 // manifestEntry is the per-thread roll-up the startup reconcile reads
-// instead of opening every .vec (§5.2).
+// instead of opening every .vec.
 type manifestEntry struct {
 	Watermark  int    `json:"dispatch_watermark"`
 	BodyHash   string `json:"body_hash"`
@@ -315,7 +315,7 @@ func (c *vecCache) reconcileThread(ctx context.Context, rec memops.SpineRecord, 
 }
 
 // Write persists one thread's freshly embedded vectors and updates the
-// manifest — the write-through called at the indexer swap point (§6.3) and
+// manifest — the write-through called at the indexer swap point and
 // on the Reconcile partial-miss refresh path.
 func (c *vecCache) Write(ctx context.Context, e cacheEntry) error {
 	if err := ctx.Err(); err != nil {

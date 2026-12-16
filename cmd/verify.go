@@ -24,7 +24,7 @@ Output ordering is stable: errors first, warnings second, drift third,
 followed by a one-line summary. Exits 1 if any error or drift entry is
 reported, 0 otherwise.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Reconcile-first (#94): verifying an unreconciled home reports
+		// Reconcile-first: verifying an unreconciled home reports
 		// crash debris as phantom schema/cross-ref errors. Reconcile may
 		// repair (marker-gated rollback, log-tail heal) before the
 		// read-only report runs — the one deliberate exception to this

@@ -79,7 +79,7 @@ var (
 // It is the classification predicate shared with the extractor's pattern
 // set (URLProseRE / FilePathProseRE / HexIDProseRE), re-derived from the
 // symbol's persisted Raw rather than its Source: Source is provenance and
-// is upgraded toward higher authority by DominantSource (§2.7.3), so a
+// is upgraded toward higher authority by DominantSource, so a
 // discriminative path the model also anchored becomes SourceModel and the
 // specificity signal is erased. Authority is not specificity; the surface
 // form is the durable signal.

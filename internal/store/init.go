@@ -100,7 +100,7 @@ func Init(paths MemproPaths, opts InitOptions) error {
 		}
 	}
 
-	// Home on-disk format stamp (§9.1): TOUCH-IF-MISSING, deliberately NOT
+	// Home on-disk format stamp: TOUCH-IF-MISSING, deliberately NOT
 	// the rewriteFiles treatment below. Init rewrites install-shipped
 	// templates on every run so they match the binary, but the format stamp
 	// is not a template — it is the home's own record of which layout its

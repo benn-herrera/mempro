@@ -151,7 +151,7 @@ func loadCorpusColumns(t *testing.T) map[string][][]string {
 }
 
 // simDayDuration is the simulated wall span the 1-day rung covers — one
-// re-anchored calendar day (SPEC §9.4). Each day is exactly 24h wide, so
+// re-anchored calendar day. Each day is exactly 24h wide, so
 // Duration/24h is the day count and 24h is exactly one work day: two ~6 h
 // sessions split by a ~1 h break (~13 h of work), with the remaining ~11 h
 // overnight emergent from the (absent, on a 1-day run) next re-anchor.
@@ -274,7 +274,7 @@ func TestParseSimDuration(t *testing.T) {
 	}
 }
 
-// TestSim is the ONE configurable simulation entry point (#98). It
+// TestSim is the ONE configurable simulation entry point. It
 // generates a deterministic workload of the span chosen by -sim.duration
 // (default 1d), drives it through the scenario harness, and logs a summary
 // plus the extrapolated 6-month runtime. RunScenario already asserts no
@@ -309,7 +309,7 @@ func TestSim(t *testing.T) {
 			*simDuration, err)
 	}
 
-	// Live-vs-stand-in selection (#98). Both off → the mock acceptance gate
+	// Live-vs-stand-in selection. Both off → the mock acceptance gate
 	// below runs with a nil recaller, the scripted mock client, oracleBlind
 	// false, and no config/endpoint touch. setupLiveElements returns those
 	// zero values when neither toggle is set, so the gate path is unchanged.
@@ -354,7 +354,7 @@ func TestSim(t *testing.T) {
 	// weighting the mean span is ~(6*RapidGap + 1*WorkGap)/7 = (6*42s +
 	// 252s)/7 = 72 s (the deliberate ~72 s/turn center), so 12 h / 72 s
 	// ≈ 600 NATURAL turns; ±30% jitter and weighting variance widen that to
-	// ~[450, 750]. The Candidate-A main thread (#109) then injects one EXTRA
+	// ~[450, 750]. The Candidate-A main thread then injects one EXTRA
 	// rng-free engagement every mainThreadEngageEvery natural turns (plus a
 	// handful of intra-thread probes once the main thread scrolls past the
 	// assembly window), so the OBSERVED turn count is ~natural × (1 +
@@ -401,7 +401,7 @@ func withRunTimestampSuffix(name string) string {
 // ≥1 consolidation.
 const sleepCycleDayOffPeriod = 7
 
-// reportSleepCycles logs the sleep-cycle (#108) summary — count fired and
+// reportSleepCycles logs the sleep-cycle summary — count fired and
 // the .git footprint reclaimed by substrate gc — and, when the run spanned
 // at least one day-off, hard-asserts that ≥1 cycle ran with its pre/post
 // .git-size gauges populated. A run too short to reach a day-off records 0
@@ -490,7 +490,7 @@ func recordLifecycleMetrics(t *testing.T, h *scenarios.Harness, gen *generator) 
 	// superseded_precision = mean global adversarial precision (already
 	// recorded per RecallMeasureOnly step by the harness). Read from the live
 	// in-memory histogram, not a blob round-trip: this runs inside the single
-	// materialize-then-read fold (#6), and h.Metrics already holds the series
+	// materialize-then-read fold, and h.Metrics already holds the series
 	// RunScenario recorded.
 	h.Metrics.Set("superseded_precision",
 		mean(h.Metrics.HistogramSnapshot(scenarios.MetricRecallFidelityAdversarialPrecision)))
@@ -616,7 +616,7 @@ const cadenceDayStartThreshold = 5 * time.Hour
 
 // dayBoundary is one re-anchored day's first step: its absolute simulated
 // instant expressed as an offset from SimClockStart (Step.At − SimClockStart)
-// and whether that step is the no-turn SleepCycle day-off marker (#108) rather
+// and whether that step is the no-turn SleepCycle day-off marker rather
 // than a work turn. The kind matters to the no-precession guard: the original
 // guard ran only 7 days and so never reached a WORK boundary AFTER a day-off,
 // the exact slot a phase-shifting day-off would corrupt.
@@ -663,7 +663,7 @@ func dayStartBoundaries(steps []scenarios.Step) []dayBoundary {
 // residual — a ~11 h jump observed in a live run), and that shift only shows up
 // at boundary 7+, past where the 7-day run ended. The day-off is a CLEAN
 // 24h-preserving grid slot — its own dayIndex slot, on the base+N*24h grid —
-// so work resumes the next day at the SAME phase (SPEC §9.4.1).
+// so work resumes the next day at the SAME phase.
 func TestCadence_DayStartsNoPrecession(t *testing.T) {
 	corpus := loadCorpusSlots(t)
 	// 9 calendar days: 6 work + 1 day off + 2 more work days — long enough to
@@ -796,7 +796,7 @@ func signedGridDrift(instant time.Duration) time.Duration {
 
 // TestCadence_SessionSpansAndBreak asserts the within-day structure: each of
 // the two daily sessions covers ~6 h of turn-active time, and the break
-// between them is ~1 h (SPEC §9.4). It walks ONE work day's natural turns
+// between them is ~1 h. It walks ONE work day's natural turns
 // (drained from a 1-day run, skipping zero-delta injected steps) and finds the
 // single large in-day gap (the inter-session break); the spans before and
 // after it are the two session active windows.
@@ -873,7 +873,7 @@ func jitterLo(base time.Duration) time.Duration { return time.Duration(float64(b
 func jitterHi(base time.Duration) time.Duration { return time.Duration(float64(base) * 1.3) }
 
 // TestCadence_PerTurnCenterAndTurnsPerDay asserts the two headline cadence
-// numbers (SPEC §9.4): the blended per-turn clock advance centers at ~72 s,
+// numbers: the blended per-turn clock advance centers at ~72 s,
 // and a work day yields ~600 NATURAL turns. It measures the per-turn span as
 // the mean of the small (per-turn) TimeDeltas — excluding the day-start and
 // inter-session-break gaps and the zero-delta injected steps — over a 1-day run.
@@ -929,7 +929,7 @@ func TestCadence_PerTurnCenterAndTurnsPerDay(t *testing.T) {
 	t.Logf("measured natural turns/day: %d", naturalTurns)
 }
 
-// TestDayStartWithinBucket is the generator-level airtightness guard (§3.3):
+// TestDayStartWithinBucket is the generator-level airtightness guard:
 // dayStart(N) must land within [N·dayLength + workdayStart − jitter,
 // + jitter] — 8h into the midnight bucket, ±15min — so the work day never
 // spills into an adjacent bucket and the derived day index is unambiguous.
@@ -1380,7 +1380,7 @@ func maxOf(xs []float64) float64 {
 }
 
 // recordInterleaveMetrics folds the generator's within-session
-// interleaving telemetry (SPEC §9.1) into the run's metrics blob: one
+// interleaving telemetry into the run's metrics blob: one
 // sample per session for distinct slots/threads and turns, one sample per
 // maximal same-thread dwell run for run-length. The generator owns the
 // raw slices (no rng, pure post-emission bookkeeping); this keeps the
@@ -1422,7 +1422,7 @@ func recordWanderMetrics(h *scenarios.Harness, gen *generator) {
 	for i := range gen.threads {
 		if gen.isCarrier(i) || gen.isMainThread(i) {
 			// A measurement carrier is not a genuine user thread; the
-			// Candidate-A main thread (#109) has an UNBOUNDED trajectory by
+			// Candidate-A main thread has an UNBOUNDED trajectory by
 			// design and would dominate the topics-distinct / wander-hops
 			// histograms, which characterize ordinary within-thread wander
 			// (capped at wanderMaxHops). Its trajectory shape is the intra-thread
@@ -1485,7 +1485,7 @@ func recordWanderMetrics(h *scenarios.Harness, gen *generator) {
 //     blended in — sim-side observability for the derived_from realism
 //     element (NOT a production stamp; see the metric doc).
 //   - metricMaterialStructuralChangesPerDay (histogram): one sample per
-//     sim-day, composing thread-creations + synthesis events (#42).
+//     sim-day, composing thread-creations + synthesis events.
 //
 // The generator owns the raw counters (no rng, pure measurement
 // bookkeeping); this keeps the generator metrics-package-free, mirroring
@@ -1523,7 +1523,7 @@ func recordSynthesisMetrics(h *scenarios.Harness, gen *generator) {
 // generator (no runtime index read, F6); the generator stays
 // metrics-package-free at the seam, mirroring recordWanderMetrics.
 func recordIntraThreadMetrics(h *scenarios.Harness, gen *generator, liveThreads int, p50, p95, p99 float64) {
-	// MEASURED recall_query_cosine_ops (§7.2): read the recaller's actual cosine
+	// MEASURED recall_query_cosine_ops: read the recaller's actual cosine
 	// comparison tally (counted at the scoring call sites — coarse + the engaged
 	// flat-scan OR descent), divided by the queries that performed them. This
 	// REPLACES the prior modeled formula: the O(C_main)→O(log n) perf bend is now
@@ -1553,7 +1553,7 @@ func recordIntraThreadMetrics(h *scenarios.Harness, gen *generator, liveThreads 
 
 	// Every remaining gauge is a pure function of the generator shadow state +
 	// (liveThreads, p50/p95/p99); compute them once and Set them, so the daily
-	// run-to-date snapshot (#120) can call the SAME pure function mid-run without
+	// run-to-date snapshot can call the SAME pure function mid-run without
 	// re-deriving the math or mutating the final gauges. The end-of-run numbers
 	// are byte-for-byte what computeIntraThreadGauges returns here.
 	for k, v := range computeIntraThreadGauges(gen, liveThreads, p50, p95, p99) {
@@ -1725,7 +1725,7 @@ func TestSaltSymbolNotHighSpecificity(t *testing.T) {
 // TestSimJaccardMatchesScorer pins the shadow-set oracle's scoring rule
 // to the runtime scorer's plain set Jaccard (scoring.go: |matched| /
 // (|q|+|threadSet|-|matched|)) at the default superseded-weight. It also
-// pins the family-sibling coherence case (§2.3): a query of the slot's
+// pins the family-sibling coherence case: a query of the slot's
 // tags against a sibling carrying {nonLooseTags} ∪ {salt} clears the
 // threshold, while a non-sibling sharing no symbols does not.
 func TestSimJaccardMatchesScorer(t *testing.T) {

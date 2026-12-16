@@ -2,7 +2,7 @@ package memops
 
 import "errors"
 
-// Crash-stability port types (#94, SPEC §4.5.8): the turn-content
+// Crash-stability port types: the turn-content
 // journal kinds and the RecoveryReport that Reconcile returns. Kept in
 // their own file as a self-contained concern, like the archival types.
 //

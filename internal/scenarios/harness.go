@@ -3,8 +3,8 @@
 //
 // Each Scenario is a named end-to-end story driven through the real
 // turn.Run path with a scripted mock LLM. After every step (and once
-// at the end) the harness runs invariant validators (§9.4) and
-// accumulates per-scenario metrics (§9.4) into a stable JSON blob the
+// at the end) the harness runs invariant validators and
+// accumulates per-scenario metrics into a stable JSON blob the
 // acceptance simulation harness will consume verbatim.
 //
 // The shape — Step → Scenario, with default + custom invariants — is
@@ -574,7 +574,7 @@ type Scenario struct {
 	// install. When nil the State keeps turn.NewState's symbolic-only default,
 	// so every existing scenario is unaffected.
 	//
-	// This is the embedding-in-loop seam (#98): the live-sim path passes a
+	// This is the embedding-in-loop seam: the live-sim path passes a
 	// factory that builds measure.NewService(ops, embedder). A recaller that
 	// also satisfies the threadIndexer interface (measure.Service does) gets
 	// per-thread-creation index upkeep wired automatically — see runStep.

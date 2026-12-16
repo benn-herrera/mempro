@@ -12,7 +12,7 @@ import (
 	"mempro/internal/version"
 )
 
-// Versioning CLI surface (SPEC §9.1): `--version` / `version`, and the
+// Versioning CLI surface: `--version` / `version`, and the
 // un-bypassable home on-disk format gate with its --allow-newer-home
 // override.
 

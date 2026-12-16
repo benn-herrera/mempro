@@ -753,7 +753,7 @@ func TestArchive_DanglingDerivedFromOriginTolerated(t *testing.T) {
 	assertDerivedFromEqual(t, wantZ, gotZ.HistorySymbols)
 }
 
-// TestArchiveThenRecover_GitignoreAndMode is the F3 regression guard (#101).
+// TestArchiveThenRecover_GitignoreAndMode is the F3 regression guard.
 // Before the fix the integrity token was computed via WorktreeTreeHash (hashes
 // every on-disk file, ignoring .gitignore; derives mode from os.Stat) while the
 // capture commit honored .gitignore and CheckoutTree restored at hardcoded

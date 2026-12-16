@@ -7,7 +7,7 @@ import (
 	"mempro/internal/store"
 )
 
-// Home on-disk format stamp (SPEC §9.1). The file substrate keeps it in
+// Home on-disk format stamp. The file substrate keeps it in
 // <home>/version.toml — canonical, git-tracked, one `format = N` key.
 //
 // Deliberately absent from the per-turn write scope (touchTurnScope):

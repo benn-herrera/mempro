@@ -2,7 +2,7 @@
 //
 // One Run holds the metrics collected during a single test or production
 // session. The schema written to disk is stable across versions so
-// cross-run comparison (§9.4) works without per-version migration.
+// cross-run comparison works without per-version migration.
 package metrics
 
 import (
@@ -75,7 +75,7 @@ func (r *Run) Set(name string, value float64) {
 }
 
 // Counter reads the current value of a named counter (0 if unseen). The
-// daily run-to-date snapshot (#120) reads cumulative counters live mid-run.
+// daily run-to-date snapshot reads cumulative counters live mid-run.
 func (r *Run) CounterValue(name string) int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()

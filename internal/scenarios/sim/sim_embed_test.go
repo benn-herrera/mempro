@@ -1,6 +1,6 @@
 package sim
 
-// Embedding-in-loop head-to-head machinery test (#98). This is the
+// Embedding-in-loop head-to-head machinery test. This is the
 // UNTAGGED, network-free proof that the symbolic-vs-embedding head-to-head
 // plumbing computes and emits its metrics correctly — it runs under
 // `just test` and gates CI. It uses model.MockEmbedder (deterministic

@@ -167,7 +167,7 @@ func runStep(t *testing.T, h *Harness, idx int, step Step) StepFeedback {
 		label = fmt.Sprintf("step %d", idx+1)
 	}
 
-	// Sleep-cycle steps (#108) carry no turn: route them off the turn path
+	// Sleep-cycle steps carry no turn: route them off the turn path
 	// entirely. The harness owns h.Ops, so the substrate consolidation runs
 	// here (the generator is a stateless StepSource that cannot reach Ops).
 	// Returns a zero-but-indexed feedback so downstream bucketing treats it
@@ -244,7 +244,7 @@ func stepSetup(t *testing.T, h *Harness, idx int, label string, step Step) {
 
 	// Install this step's mock response. Every consult during the turn —
 	// including a §5.5 mid-turn re-prompt — re-serves this one response.
-	// Under inference-in-loop (#98) the live client is installed instead, so
+	// Under inference-in-loop the live client is installed instead, so
 	// the canned response is neither served nor relevant — skip it.
 	if h.liveClient == nil {
 		h.Mock.SetResponse(step.MockResponse)
@@ -364,7 +364,7 @@ const (
 	metricGitLooseObjectsFinal = "final_git_loose_objects"
 )
 
-// stepUpdateEmbeddingIndex keeps the embedding index current (#98): a thread
+// stepUpdateEmbeddingIndex keeps the embedding index current: a thread
 // created this turn must be embedded and added to the layer-2 index, or it is
 // structurally unrecallable by embedding for the rest of the run (the
 // session-start Prepare embedded only the threads that existed then). Drives
@@ -420,8 +420,8 @@ type stepRecall struct {
 // stepMeasureRecall scores every recall layer for this step: the symbolic
 // Jaccard layer (recall_fidelity_*, the gate), the embedding head-to-head
 // (#98), the intra-thread fine tier (#109), and the W1 descent-vs-flat
-// quality measure (#111). livePost is the in-scope live-spine ID set, passed
-// to the recall-fidelity scorer to avoid a redundant ReadSpine (#11).
+// quality measure. livePost is the in-scope live-spine ID set, passed
+// to the recall-fidelity scorer to avoid a redundant ReadSpine.
 func stepMeasureRecall(t *testing.T, h *Harness, idx int, label string, step Step, stepLines []string, livePost map[string]struct{}) stepRecall {
 	t.Helper()
 	matchFires := matchFireSet(stepLines)
@@ -435,7 +435,7 @@ func stepMeasureRecall(t *testing.T, h *Harness, idx int, label string, step Ste
 		keptExpected, expectedForgiven = recordRecallFidelity(t, h, idx, label, step.RecallMode, step.ExpectedRecallMatches, matchFires, livePost)
 	}
 
-	// Embedding-in-loop head-to-head (#98): when an embedder is installed the
+	// Embedding-in-loop head-to-head: when an embedder is installed the
 	// turn-close path logs spine.embed-match-fire alongside spine.match-fire,
 	// so parse the embedding match set and score it against the SAME forgiven
 	// expected set the symbolic path scored (keptExpected), into the parallel
@@ -452,7 +452,7 @@ func stepMeasureRecall(t *testing.T, h *Harness, idx int, label string, step Ste
 		}
 	}
 
-	// Intra-thread (#109) fine-tier match set: which engaged threads the
+	// Intra-thread fine-tier match set: which engaged threads the
 	// runtime surfaced via spine.intra-match-fire this turn. Parsed
 	// unconditionally (cheap); threaded back ONLY on an embedding-in-loop run
 	// (h.indexer != nil), per the field contract ("non-nil only on an
@@ -575,7 +575,7 @@ func stepCloseDays(h *Harness) {
 // stepRecoverable builds the archival-recoverability predicate for a
 // StepSource that measures recall against a target it did NOT declare as an
 // expected match (the #96 abandoned-topic probe). It applies the shared
-// classifyRecoverability rule (#7) so it can never drift from
+// classifyRecoverability rule so it can never drift from
 // recordRecallFidelity's expected-set filter: a target on the live spine is
 // recoverable; one absent AND archived is off the LIVE recall surface
 // (excluded — preserved + recoverable via explicit fetch, not lost); one
@@ -584,7 +584,7 @@ func stepCloseDays(h *Harness) {
 // VerifyThreadAccounting) and conservatively treated as a real miss
 // (returns true).
 //
-// recall_unexplained_absence is a HARD ==0 gate in the sim (#100): the oracle
+// recall_unexplained_absence is a HARD ==0 gate in the sim: the oracle
 // no longer manufactures false positives here. Previously a long-sim
 // refinement burst could name an expected thread the instant before its spine
 // record materialized (the day-ahead generation buffer creates the thread in
@@ -629,7 +629,7 @@ func linesShowTagMiss(lines []string) bool {
 // (h.RunHome + tagmiss/, 1-based turn number), for post-run decomposition
 // of the live tag-omission rate.
 //
-// Live-only, mirroring the liveClient gating precedent (#98): on the mock
+// Live-only, mirroring the liveClient gating precedent: on the mock
 // path body is a canned plan response, not a real model emission, so
 // capturing it would retain noise — a mock/symbolic rung never captures.
 //
@@ -692,7 +692,7 @@ func restartSession(t *testing.T, h *Harness, idx int, label string) {
 	before := h.State
 
 	// Rebuild against the client the run is driving: the live chat client under
-	// inference-in-loop (#98), else the scripted mock. A relaunched real runtime
+	// inference-in-loop, else the scripted mock. A relaunched real runtime
 	// would re-resolve its live client too, so the model name is re-applied
 	// below — a provider names no models, so LoadSession's State carries
 	// none and the harness must restore the one it was running under.
@@ -721,7 +721,7 @@ func restartSession(t *testing.T, h *Harness, idx int, label string) {
 	h.installRecaller(t, rebuilt)
 
 	// Drain the pre-shutdown session's §6.5 flush cost into the run-total
-	// counter BEFORE the State is discarded (#126): a relaunch rebuilds a fresh
+	// counter BEFORE the State is discarded: a relaunch rebuilds a fresh
 	// State whose flush counters reset to 0, so the count this ended session
 	// accrued would be lost otherwise. The new session resumes counting from 0;
 	// the LIVE read (flushCostRunToDate) adds the current session's not-yet-
@@ -952,7 +952,7 @@ func packedBytes(home string) int64 {
 }
 
 // foldEndedSessionFlushCost drains a NOW-ENDING session's OBSERVED §6.5 flush
-// cost (turn.State.FlushCalls/FlushChunks) into the run-total counters (#126).
+// cost (turn.State.FlushCalls/FlushChunks) into the run-total counters.
 // It is called at every RestartSession, just before the pre-shutdown State is
 // discarded, so the ended session's count is preserved across the per-session
 // State churn a relaunch causes. The live (current) session is NOT drained
@@ -1153,7 +1153,7 @@ func gitHead(dir string) string {
 
 // newSpineIDs returns the thread IDs present in post but not in pre — the
 // threads a step created. Used to drive the incremental embedding-index
-// upkeep (#98). O(pre+post); the sets are small per step.
+// upkeep. O(pre+post); the sets are small per step.
 func newSpineIDs(pre, post []memops.SpineRecord) []string {
 	had := make(map[string]struct{}, len(pre))
 	for _, r := range pre {

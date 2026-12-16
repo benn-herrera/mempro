@@ -49,7 +49,7 @@ const largeInputRungEveryN = 3
 //     gate compares the SYMBOLIC shadow-chunk oracle against the runtime's intra
 //     fine tier. That comparison is only valid when both sides are symbolic; on a
 //     live-embedding run the intra tier fires real embeddings, which legitimately
-//     diverge from the symbolic oracle (#96), so the gate is report-only there and
+//     diverge from the symbolic oracle, so the gate is report-only there and
 //     a hard ==0 gate on the mock run.
 type gatePolicy struct {
 	oracleBlind   bool
@@ -133,7 +133,7 @@ type rungReport struct {
 // build, and returns the post-run *Harness for any rung-specific
 // follow-up assertions.
 //
-// runSimRung's recaller argument is the embedding-in-loop seam (#98): the
+// runSimRung's recaller argument is the embedding-in-loop seam: the
 // mock acceptance path (TestSim with both toggles off) passes nil → the
 // harness keeps the symbolic-only default recaller, and the run is
 // byte-for-byte the pre-#98 mock rung. The live-embedding path (TestSim under
@@ -225,7 +225,7 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	// refinement episodes — the harness sees them as ordinary steps.
 	gen := sc.StepSource.(*generator)
 
-	// Per-sim-day-close stats series (#120): at the close of every sim-day the
+	// Per-sim-day-close stats series: at the close of every sim-day the
 	// harness fires this handler, which appends one run-to-date stats record to
 	// daily.jsonl in the scenario directory. The acceptance-ladder rung points
 	// (15/30/60/120d) and every intermediate day are then just READ from the
@@ -274,7 +274,7 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	// scalars from that single read (the write-once-read-many lifecycle, #6).
 	rep := materializeRungMetrics(t, h, gen, wall)
 
-	// Per-sim-day series final record (#120): emit the LAST daily.jsonl record
+	// Per-sim-day series final record: emit the LAST daily.jsonl record
 	// now that the end-of-run summary inputs (finalPopulation = liveThreads, the
 	// turn-latency percentiles) are computed, using those EXACT values. The
 	// interior ticks (days 1..N-1) already fired via sc.OnSimDayClose; this is
@@ -425,7 +425,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 		t.Logf("symbolic-only recall (Jaccard):  no measured steps this run")
 	}
 
-	// Embedding-vs-symbolic head-to-head (#98). Present only on an
+	// Embedding-vs-symbolic head-to-head. Present only on an
 	// embedding-in-loop run (embed_recall_fidelity_steps > 0); the mock
 	// acceptance run never installs an embedder, so the series is absent and this
 	// block is skipped — keeping the mock summary unchanged.
@@ -474,7 +474,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 	t.Logf("vague-new became-matchable turn: mean %.2f over %d campaigns (unmatchable before accretion)",
 		m.Gauges["vague_match_turn_mean"], int(m.Gauges["vague_match_campaigns"]))
 
-	// Within-session interleaving (SPEC §9.1). Low mean dwell + high
+	// Within-session interleaving. Low mean dwell + high
 	// distinct-slots ⇒ highly interleaved; high dwell + low distinct ⇒
 	// coherent/clustered. Measures the concern instead of asserting it.
 	slots := m.Histograms[metricSessionDistinctSlots]
@@ -512,7 +512,7 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 			continue
 		}
 		if embedHeadToHead {
-			// Gap-closure view (#98): symbolic vs embedding per-hop recall on one
+			// Gap-closure view: symbolic vs embedding per-hop recall on one
 			// denominator. Embedding "closes the gap" iff embed_recall stays high
 			// at hops where symbolic origin_recall has decayed.
 			t.Logf("  hop %d: symbolic_recall=%.3f embed_recall=%.3f coherence=%.3f (%d obs)",
@@ -703,11 +703,11 @@ func logRungSummary(t *testing.T, label string, rep rungReport, gen *generator) 
 // rung summary is logRungSummary's job — so a gate and its summary line cannot
 // silently drift apart.
 //
-// The gates: closure-flow liveness (§3.5); wander coherence-divergence band
+// The gates: closure-flow liveness; wander coherence-divergence band
 // (criterion b, §4.3); intra-thread coherence-divergence tripwire (#109,
-// mock-only); criterion (e) no-eviction precondition (§4.3); the R6 history-cap
+// mock-only); criterion (e) no-eviction precondition; the R6 history-cap
 // design signal (substrate-invariant, always hard); and the
-// recall_unexplained_absence genuine-loss canary (#100).
+// recall_unexplained_absence genuine-loss canary.
 func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, policy gatePolicy) {
 	t.Helper()
 	m := rep.m
@@ -796,7 +796,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 	// (#109/#111 Finding B): the comparison (symbolic shadow-chunk oracle vs the
 	// runtime's intra fine-tier match-fire) is valid only when both sides are
 	// symbolic. On a live-embedding run the intra tier fires real embeddings,
-	// which legitimately diverge from a symbolic oracle (#96), so it is report-only
+	// which legitimately diverge from a symbolic oracle, so it is report-only
 	// there; under live inference the oracle is blind. Hard ==0 gate on the mock.
 	embeddingRun := gen.embeddingRun
 	intraProbeObs := 0
@@ -805,7 +805,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 	}
 	intraDivergence := int(m.Gauges[metricRecallIntraCoherenceDivergence])
 	if policy.liveEmbedding {
-		// Live-embedding run: report only — see the scoping rationale above (#96).
+		// Live-embedding run: report only — see the scoping rationale above.
 		t.Logf("intra-thread coherence divergence %d over %d probe obs (live-embedding: symbolic oracle vs embedding runtime — "+
 			"NOT asserted; the head-to-head curve is the live deliverable, not coherence==0)",
 			intraDivergence, intraProbeObs)
@@ -827,7 +827,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 			// campaign-recall query pollution by design (#96 inc 2); they are
 			// excluded from the recall oracle on both sides, so their bloated shadow
 			// set is not a no-eviction-coherence hazard and is not counted against
-			// the cap. The Candidate-A main thread (#109) is likewise excluded: its
+			// the cap. The Candidate-A main thread is likewise excluded: its
 			// retained set is UNBOUNDED by design — its multi-year trajectory is the
 			// intra-thread fine tier's reason to exist, scored by the intra-thread
 			// probe, not by symbolic whole-thread Jaccard.
@@ -857,7 +857,7 @@ func evalRungGates(t *testing.T, label string, rep rungReport, gen *generator, p
 			"history is growing unbounded; investigate before tuning away", maxHist, historyCapForReport)
 	}
 
-	// Genuine-loss canary (#100): recall_unexplained_absence counts every recall
+	// Genuine-loss canary: recall_unexplained_absence counts every recall
 	// expectation whose thread is OFF the live spine AND NOT in the
 	// archive.archived log — a thread that is neither recall-live nor
 	// recoverable-via-fetch. The oracle no longer manufactures these, so any
@@ -906,7 +906,7 @@ func assertTokenCeiling(t *testing.T, label string, m metricsBlob, policy gatePo
 	// the ceiling, never a definer: it only MEASURES whether the assembled request
 	// stays within it. Reading the exported const directly keeps it grep-visible
 	// and a single source of truth — no scattered 200000 literal to drift.
-	// TODO(#127): read a State-constructor-overridden ceiling once that config
+	// TODO: read a State-constructor-overridden ceiling once that config
 	// field is plumbed to the gate; until then the memops default is the source.
 	samples := m.Histograms[scenarios.MetricRequestPromptTokens]
 	if len(samples) > 0 {
@@ -946,7 +946,7 @@ func checkTokenCeiling(samples []float64) string {
 // the flush-lag dead-zone tally (recall_completeness_deadzone_total / _hit) the
 // generator accumulated: probes whose oracle-predicted target chunk landed in
 // the band where the embedding fine tier has no vector yet, so ONLY the bounded
-// lexical floor (#123) can surface it. It asserts (a) NON-VACUITY — at least one
+// lexical floor can surface it. It asserts (a) NON-VACUITY — at least one
 // dead-zone probe was observed (else the rung cannot prove §3.4, design
 // invariant 3), and (b) the floor FIRED — every dead-zone probe was surfaced.
 //

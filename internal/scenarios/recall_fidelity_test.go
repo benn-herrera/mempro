@@ -107,7 +107,7 @@ func TestArchivedSet_IndexDerived_DroppedLogLine(t *testing.T) {
 
 	// A step that expected to recall thr_2 (now archived) must forgive it as
 	// archived-recoverable, NOT count it as an unexplained absence. liveSpine
-	// is the in-scope set runStep would have read (#11): thr_1 only.
+	// is the in-scope set runStep would have read: thr_1 only.
 	recs, err := store.ReadSpine(h.Paths.Spine)
 	if err != nil {
 		t.Fatalf("live spine: %v", err)

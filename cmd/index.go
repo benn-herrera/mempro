@@ -31,7 +31,7 @@ var indexRebuildCmd = &cobra.Command{
 digest.json files atomically. Idempotent: a rebuild after a clean
 rebuild produces no changes.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Reconcile-first (#94): rebuilding derived files from a torn
+		// Reconcile-first: rebuilding derived files from a torn
 		// canonical tree would bake crash debris into symbols.jsonl.
 		ops, err := reconciledOps()
 		if err != nil {
@@ -53,7 +53,7 @@ disk. Prints any drift to stdout. Exits 0 when all derived files match
 the rebuild output; exits 1 when drift is detected. Never writes
 anything.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Reconcile-first (#94): drift measured against torn canonical
+		// Reconcile-first: drift measured against torn canonical
 		// state is noise, not signal.
 		ops, err := reconciledOps()
 		if err != nil {

@@ -58,7 +58,7 @@ func IsInputExceedsBudget(err error) bool {
 // the others), mirroring how the memory layers split the system-prompt
 // budget. userInput gets the largest share (it carries the turn's
 // intent); the history tail and task-result deltas get the remainder.
-// These are calibration starting points (§9.4), not load-bearing
+// These are calibration starting points, not load-bearing
 // constants — only their sum (= LiveTurnReserve) is the I2 guarantee.
 const (
 	liveTurnPctUserInput   = 50

@@ -554,7 +554,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 	if entry.CommitHash == "" {
 		// The stamp commit never landed (crash window §ArchiveThreads). The
 		// bytes are still reachable by git log, but this entry cannot resolve
-		// its parent without reconcile (#94). Surface, don't guess.
+		// its parent without reconcile. Surface, don't guess.
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: archive entry has no commit hash (un-stamped)", thrID)
 	}
 

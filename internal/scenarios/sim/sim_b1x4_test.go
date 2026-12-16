@@ -126,7 +126,7 @@ func TestGatePolicyPredicates(t *testing.T) {
 // covers. This is the band where ONLY the lexical floor can hit (the embedding fine
 // tier has no vector yet) — the exact subset the B1 completeness gate targets. Both
 // bounds read the runtime's exported constants directly, so there is a single
-// source of truth and no mirror to drift (#126).
+// source of truth and no mirror to drift.
 func TestInDebtWindowDepth(t *testing.T) {
 	w := store.ThreadTurnWindow
 	dcap := turn.EmbeddingDebtCap

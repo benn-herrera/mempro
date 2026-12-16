@@ -110,7 +110,7 @@ func InitDaily(ctx context.Context, paths store.MemproPaths) error {
 // NukeDaily removes the daily git-dir entirely (barrier B4 / the
 // half-created recreate rows). Idempotent: removing an absent dir is a
 // no-op. It NEVER touches the worktree or primary — the daily DB is
-// disposable scaffolding (§9).
+// disposable scaffolding.
 func NukeDaily(paths store.MemproPaths) error {
 	if paths.GitDaily == "" {
 		return errors.New("autogit.NukeDaily: MemproPaths.GitDaily is empty")

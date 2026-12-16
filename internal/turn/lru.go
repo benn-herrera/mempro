@@ -252,7 +252,7 @@ func touchActiveLRU(state *State, thrID string) {
 		state.DormantThreads = append([]string{demoted}, state.DormantThreads...)
 		flushOnDormancy(state, demoted)
 	}
-	// DormantThreads is not count-capped (#127): Layer C's byte budget
+	// DormantThreads is not count-capped: Layer C's byte budget
 	// truncates the rendered dormant set at workset.Compose time, which is
 	// the real bound and avoids the m3 silent-drop of the count cap.
 }

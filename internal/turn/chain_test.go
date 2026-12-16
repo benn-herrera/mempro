@@ -41,7 +41,7 @@ func TestChainExtractsUserHashTags(t *testing.T) {
 		t.Fatalf("onContextDelta: %v", err)
 	}
 	got := state.coalesce.symbols
-	// Tag normalization (§2.7.2) strips punctuation other than `-`, so
+	// Tag normalization strips punctuation other than `-`, so
 	// `foo_2` becomes `foo2`.
 	for _, want := range []string{"alpha-beta", "foo2"} {
 		if _, ok := got[want]; !ok {

@@ -486,7 +486,7 @@ func VerifyArchiveResolvable(h *Harness) error {
 // The same compose's file-expansion report is checked against its Layer B
 // by verifyFileExpansions, which also counts its literals and diffs.
 //
-// Per D1 (SPEC §9.1): the X4 whole-request TOKEN ceiling is the NORMATIVE
+// Per D1: the X4 whole-request TOKEN ceiling is the NORMATIVE
 // zero-overflow gate. This per-layer BYTE check is a cheap belt-and-suspenders
 // on MOCK rungs; on a live-inference rung the token ceiling governs the
 // assembled request and this deterministic byte check is not the load-bearing
@@ -536,7 +536,7 @@ func VerifyNoBudgetOverflow(h *Harness) error {
 }
 
 // VerifyActiveSetInActiveProject checks that every active-set thread belongs
-// to the active project (SPEC §3.2): composition renders the active set
+// to the active project: composition renders the active set
 // unfiltered, so a foreign id there is another project's content in the
 // request. It reads one thread meta file per active id, bounded by BTopK.
 func VerifyActiveSetInActiveProject(h *Harness) error {

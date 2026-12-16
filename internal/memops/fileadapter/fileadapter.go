@@ -270,7 +270,7 @@ func (a *FileAdapter) LoadThreadExcerpts(ctx context.Context, threadID string) (
 
 // LoadDebtWindowExcerpts returns the bounded embedding-debt window (the
 // scrolled-out-but-recent tail, at most maxN excerpts) — the recall-
-// completeness floor (§3.4). Delegates to store.ReadDebtWindowExcerpts, which
+// completeness floor. Delegates to store.ReadDebtWindowExcerpts, which
 // reads only the maxN files below the assembly window.
 func (a *FileAdapter) LoadDebtWindowExcerpts(ctx context.Context, threadID string, maxN int) ([]memops.ThreadExcerpt, error) {
 	if err := ctx.Err(); err != nil {

@@ -21,7 +21,7 @@ func symSet(norms ...string) map[string]struct{} {
 
 // TestPopulateDerivedFrom_SingleAndMultiOrigin — a symbol coinciding with
 // one surfaced thread acquires that thread's id; coinciding with two
-// acquires both, sorted (§2.7.3).
+// acquires both, sorted.
 func TestPopulateDerivedFrom_SingleAndMultiOrigin(t *testing.T) {
 	merged := []memops.HistorySymbol{
 		{Normalized: "alpha"}, // in thr_X only

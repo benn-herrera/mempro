@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Derived watermark primitive (#94, SPEC §4.5.8). The watermark file
+// Derived watermark primitive. The watermark file
 // holds the commit hash the derived state (symbols.jsonl + project
 // digests) was last regenerated against. Recovery's clean-open path
 // compares it to HEAD: equal (with a clean worktree) means derived

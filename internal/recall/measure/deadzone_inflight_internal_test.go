@@ -72,7 +72,7 @@ func seedDeadZoneThread(t *testing.T, paths store.MemproPaths, threadID string, 
 }
 
 // TestRecall_CompletenessContinuousAcrossInFlightFlush is the in-flight
-// flush dead-zone proof. INVARIANT UNDER TEST (SPEC §3.4): recall completeness
+// flush dead-zone proof. INVARIANT UNDER TEST: recall completeness
 // holds CONTINUOUSLY — durable on-disk content must be findable at every
 // instant, including while an asynchronous fine-tier flush is in flight.
 //

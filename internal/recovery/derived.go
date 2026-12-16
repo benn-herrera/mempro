@@ -19,7 +19,7 @@ import (
 // built against commit X") impossible to forge by a code path that
 // rebuilt nothing.
 //
-// R3b re-anchoring (§3): the stamped hash is DAILY HEAD — derived
+// R3b re-anchoring: the stamped hash is DAILY HEAD — derived
 // artifacts track per-turn canonical content, which lives at daily's
 // granularity. Stamping primary HEAD (the R2 habit) would read
 // stale-by-up-to-a-day and force a spurious full rebuild on every

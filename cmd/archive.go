@@ -30,7 +30,7 @@ var archiveListCmd = &cobra.Command{
 Recovered topics RETAIN their entry and are marked RECOVERED.
 Read-only — never writes a file.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Reconcile-first (#94): the index may hold an unstamped entry a
+		// Reconcile-first: the index may hold an unstamped entry a
 		// crash left behind; Reconcile's stamp-repair pass fixes it before
 		// the listing reads it.
 		ops, err := reconciledOps()
@@ -61,7 +61,7 @@ match.`,
 	SilenceErrors: false,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		thrID := args[0]
-		// Reconcile-first (#94): recovery from the archive commits to an
+		// Reconcile-first: recovery from the archive commits to an
 		// unreconciled worktree otherwise, and an unstamped entry must be
 		// stamp-repaired before RecoverThread can resolve it.
 		ops, err := reconciledOps()

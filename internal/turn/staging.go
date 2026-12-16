@@ -22,7 +22,7 @@ type stagedSymbol struct {
 	// promotion can reflect the user-facing spelling.
 	Raw string
 
-	// Source is the provenance (§2.7.3).
+	// Source is the provenance.
 	Source memops.SymbolSource
 
 	// StagedAt is the State.TurnNumber when this symbol entered

@@ -4,7 +4,7 @@
 // Phase 2.e-A populates all five layers (E directives + conventions,
 // A1 current-project spine, A2 cross-project digests, B active thread
 // bodies, C dormant thread summaries) with byte-budget-driven
-// truncation. v0.1 uses byte counts as a token proxy (§6.5).
+// truncation. v0.1 uses byte counts as a token proxy.
 //
 // # Substrate-free
 //

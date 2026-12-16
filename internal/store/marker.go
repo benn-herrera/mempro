@@ -9,7 +9,7 @@ import (
 
 // OpKind is the operation class of an in-flight crash-recovery scope.
 // The in-flight signal — whichever artifact carries it — is exactly what
-// authorizes recovery's reset --hard (SPEC §4.5.8): a signal-less-dirty
+// authorizes recovery's reset --hard: a signal-less-dirty
 // tree is a legitimate hand-edit and is never reset.
 //
 // Two carriers (#94 R3-addendum):
@@ -24,7 +24,7 @@ type OpKind string
 
 const (
 	OpTurn       OpKind = "turn"       // a turn is mid-flight (journal→commit window)
-	OpArchival   OpKind = "archival"   // deep-cold archival between turns (§3.8)
+	OpArchival   OpKind = "archival"   // deep-cold archival between turns
 	OpSleep      OpKind = "sleep"      // sleep-cycle consolidation (RebuildTrees, gc)
 	OpRecovery   OpKind = "recovery"   // recovery itself is running (re-entrancy guard)
 	OpBarrier    OpKind = "barrier"    // the day barrier B0-B6 (#94 R3b); Day carries the target day

@@ -13,7 +13,7 @@ import (
 
 // DecayTurns / decayTime are the spec §2.6.1 default thresholds for
 // engagement decay. A thread idle past EITHER threshold (OR semantics)
-// is decay-eligible. Directive-file plumbing (§2.6.1) arrives later;
+// is decay-eligible. Directive-file plumbing arrives later;
 // until then they are plain constants.
 //
 // DecayTurns is EXPORTED as a public contract value (like EmbeddingDebtCap):
@@ -298,7 +298,7 @@ func closeThreadResolved(ctx context.Context, state *State, threadID string, sum
 	}
 	// §3.11: a closure write is a structural change. Count it; the
 	// turn-close cadence check commits once per turn regardless of how many
-	// threads a closure-storm (#82) resolved.
+	// threads a closure-storm resolved.
 	state.structuralRetires++
 
 	evictThread(state, threadID)

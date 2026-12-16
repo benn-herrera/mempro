@@ -428,7 +428,7 @@ func TestCrashMatrix_MorningInit(t *testing.T) {
 			// Init births daily alongside a fresh primary, so a first Reconcile
 			// is clean, not a morning-init. Settle (Init + Reconcile stamps the
 			// watermark), then delete daily: absent-marker + missing-daily +
-			// present-watermark is the benign-morning row (§2.5), whose recovery
+			// present-watermark is the benign-morning row, whose recovery
 			// action IS morning-init — the window we want to crash in.
 			if err := fileadapter.NewFileAdapter(paths).Init(ctx, memops.InitOptions{Quiet: true}); err != nil {
 				t.Fatalf("Init greenfield home: %v", err)

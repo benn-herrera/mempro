@@ -80,7 +80,7 @@ func TestClassifyNearMiss(t *testing.T) {
 			wantReason: NearMissMarkdownMangled,
 		},
 		{
-			// The bare new-topic alias (§5.1.2) makes this shape a VALID
+			// The bare new-topic alias makes this shape a VALID
 			// tag — it must never be double-counted as an attempted-but-
 			// invalid near-miss.
 			name:   "valid bare new-topic alias is not a near-miss",

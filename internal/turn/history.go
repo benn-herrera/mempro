@@ -271,7 +271,7 @@ func capHistorySymbols(syms []memops.HistorySymbol) []memops.HistorySymbol {
 // degrade gracefully — evicting lowest-Count SUPERSEDED entries first (an
 // abandoned premise yields the cap before a still-protected active one),
 // then by the same Count/FirstSeenTurn rule: the cap is a hard storage
-// bound (§2.3) and is never exceeded.
+// bound and is never exceeded.
 //
 // A symbol is NEVER evicted while EverCentral so long as the protected set
 // fits the cap; under the degradation branch the superseded-first rule

@@ -7,7 +7,7 @@ import (
 	"mempro/internal/version"
 )
 
-// Home on-disk format gating (SPEC §9.1).
+// Home on-disk format gating.
 //
 // The home's format revision is a plain integer: the layout on disk is
 // either one this binary understands or it is not. GateHomeFormat is the

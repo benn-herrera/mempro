@@ -22,7 +22,7 @@ type DayBarrierResult struct {
 	// archival drains removed from the live spine — the caller evicts
 	// them from any in-memory working set (the P2-1 phantom guard).
 	ArchivedThreads []string
-	// Duration gauges (§6.3), summed across the sealed barriers.
+	// Duration gauges, summed across the sealed barriers.
 	BarrierDuration     time.Duration // B0→B6 wall time
 	DayCommitDuration   time.Duration // B2 portion
 	MorningInitDuration time.Duration // B5+B6 daily re-init portion
@@ -38,7 +38,7 @@ type DayBarrierResult struct {
 	DailyIndexEntries int
 }
 
-// Archival cardinality-pressure watermarks (§3.8). When the total spine
+// Archival cardinality-pressure watermarks. When the total spine
 // record count exceeds ArchiveHighWater, the coldest retired threads
 // are drained (at the day barrier's B1) until the count drops to
 // ArchiveLowWater. SEED values, to be calibrated on the rung walk.

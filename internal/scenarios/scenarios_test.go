@@ -529,7 +529,7 @@ func TestScenario_LongHaulHistorySymbolsEvict(t *testing.T) {
 
 // TestScenarioMetricsBlobShapeIsStable spot-checks the metrics-blob
 // JSON shape against the §9.4-derived schema. Cross-version
-// comparison (§9.4) depends on this layout being stable, so the
+// comparison depends on this layout being stable, so the
 // shape contract is exercised explicitly. A single short scenario
 // is sufficient — the schema is the same for every scenario.
 func TestScenarioMetricsBlobShapeIsStable(t *testing.T) {
@@ -869,7 +869,7 @@ func TestScenario_TransientDataPollutionPrevention(t *testing.T) {
 //   - Layer-B/C eviction under budget pressure is a Phase 2.e
 //     deliverable; without it, the "evicts cleanly" assertion has
 //     nothing to validate.
-//   - Working-set dedup (§3.9) is v0.2; the
+//   - Working-set dedup is v0.2; the
 //     content-addressed-identifier replacement isn't testable until
 //     that work lands.
 //

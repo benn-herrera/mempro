@@ -26,7 +26,7 @@ const harnessMockModel = "harness-mock"
 func newHarness(t *testing.T, sc Scenario) *Harness {
 	t.Helper()
 
-	// Fail loud at run start on contradictory / no-op-inducing config (#9)
+	// Fail loud at run start on contradictory / no-op-inducing config
 	// before building anything, so a misconfigured scenario stops here with a
 	// precise message instead of producing a misleading green run.
 	if err := sc.validate(); err != nil {
@@ -70,7 +70,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	run := metrics.New(map[string]string{"scenario": sc.Name})
 	run.Counter(MetricPressureGCRuns, 0)
 
-	// Pin the simulated clock to the Monday-midnight anchor (§3.1). It is
+	// Pin the simulated clock to the Monday-midnight anchor. It is
 	// the one clock primitive; a Step.At (sim path) or the sliceSource
 	// shim (handwritten path) advances it, and SimDayIndex(pinnedClock)
 	// drives the derived day-close tick. The prior 2026-05-01 12:00 anchor

@@ -8,7 +8,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Home on-disk format stamp (SPEC §9.1). <home>/version.toml is the
+// Home on-disk format stamp. <home>/version.toml is the
 // CANONICAL record of which layout revision this home was written in. It
 // holds exactly one key:
 //

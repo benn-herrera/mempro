@@ -57,7 +57,7 @@ func TestSet(t *testing.T) {
 	}
 }
 
-// TestReadAccessors covers the mid-run read API (#120): CounterValue,
+// TestReadAccessors covers the mid-run read API: CounterValue,
 // GaugeValue, and HistogramSnapshot read current state, and the histogram
 // snapshot is a defensive copy a later Record cannot mutate.
 func TestReadAccessors(t *testing.T) {

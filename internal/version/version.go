@@ -2,7 +2,7 @@
 // semver line, the home's on-disk format revision, and the build stamp
 // Go's toolchain embeds.
 //
-// # Two version lines (SPEC §9.1)
+// # Two version lines
 //
 //   - Substrate — the runtime + the MemoryOps port. Semver.
 //   - CurrentHomeFormat — the canonical on-disk layout revision of

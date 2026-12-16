@@ -14,7 +14,7 @@ import (
 // Candidate-A long-running-thread + intra-thread probe tuning (§9.1/§8.2,
 // #109). The main thread is the never-retired, deep-trajectory thread whose
 // excerpt count grows into the thousands across the rung, driving FIFO
-// scroll-out and debt-cap flushes — the intra-thread (#109) target. Its
+// scroll-out and debt-cap flushes — the intra-thread target. Its
 // engagements and probes are injected as EXTRA, rng-FREE steps (the
 // wanderProbe discipline), so the canonical action stream and the
 // determinism contract are untouched.
@@ -31,7 +31,7 @@ const (
 
 	// mainThreadWanderEvery is how many main-thread engagements pass between
 	// wanders to a fresh, distinct-topic slot. The main thread is the
-	// UNBOUNDED-trajectory variant (§9.1): unlike a normal thread capped at
+	// UNBOUNDED-trajectory variant: unlike a normal thread capped at
 	// wanderMaxHops, it accretes a new topical slot every mainThreadWanderEvery
 	// engagements for life, so its early content is vocabulary-distinct from
 	// its current content — the realistic intra-thread drift-recovery case.
@@ -39,7 +39,7 @@ const (
 	mainThreadWanderEvery = 24
 
 	// mainThreadProbeEvery is the emitted-step cadence at which the generator
-	// injects an intra-thread probe (§8.2): a query re-issuing one of the main
+	// injects an intra-thread probe: a query re-issuing one of the main
 	// thread's EARLIER (scrolled-out) trajectory slots, predicting whether the
 	// runtime should surface the main thread via spine.intra-match-fire. Like
 	// the wander probe it is rng-free and zero-TimeDelta (part of the canonical
@@ -75,7 +75,7 @@ const (
 
 // chunkRecord is the generator's shadow of ONE fine-tier chunk: the
 // turn-excerpt number the runtime assigns the engaged owner's excerpt and
-// the symbol set emitted on that turn (§8.2). The ordered list
+// the symbol set emitted on that turn. The ordered list
 // shadowChunks[idx] is the generator's shadow of thread idx's fine tier —
 // scored by the intra-thread oracle, never read from a runtime index (F6).
 type chunkRecord struct {
@@ -96,7 +96,7 @@ type chunkRecord struct {
 	transient bool
 }
 
-// intraProbe is the per-step metadata of an intra-thread (#109) probe. It
+// intraProbe is the per-step metadata of an intra-thread probe. It
 // re-issues an EARLIER scrolled-out trajectory slot of the main thread and
 // is scored by hop distance — how many wander-boundaries back the queried
 // slot sits behind the main thread's current slot.
@@ -145,7 +145,7 @@ func depthOrZero(cur, target int) int {
 // turn.EmbeddingDebtCap below the window floor
 // (depth < ThreadTurnWindow + (1+pending)*turn.EmbeddingDebtCap). Both bounds
 // reference the runtime's exported constants directly (no mirror): ThreadTurnWindow
-// and turn.EmbeddingDebtCap are public contract for exactly this consumer (#126).
+// and turn.EmbeddingDebtCap are public contract for exactly this consumer.
 // In that band the §3.4 embedding fine tier has no vector yet, so a runtime intra
 // hit can come ONLY from the #123 bounded lexical completeness floor — the B1
 // assertion target. depth must be the predicted-target depth (>=1); 0 (no
@@ -247,7 +247,7 @@ func (g *generator) mainThreadTurns() int {
 }
 
 // totalFineChunks returns the total DURABLE (kept) shadow chunk count across
-// all threads — the post-keep/toss fine tier's modeled size (§7.3).
+// all threads — the post-keep/toss fine tier's modeled size.
 func (g *generator) totalFineChunks() int {
 	total := 0
 	for _, chunks := range g.shadowChunks {
@@ -257,7 +257,7 @@ func (g *generator) totalFineChunks() int {
 }
 
 // durableChunkCount counts the chunks the PRNG keep/toss model RETAINED (not
-// transient) — the modeled fine-tier leaf set (§7.3).
+// transient) — the modeled fine-tier leaf set.
 func durableChunkCount(chunks []chunkRecord) int {
 	kept := 0
 	for _, c := range chunks {
@@ -269,7 +269,7 @@ func durableChunkCount(chunks []chunkRecord) int {
 }
 
 // isMainThread reports whether idx is the Candidate-A long-running main
-// thread (§9.1, #109). The main thread's retained set is DELIBERATELY
+// thread. The main thread's retained set is DELIBERATELY
 // unbounded — its multi-year trajectory accretes thousands of turn-excerpts,
 // which is the entire point of intra-thread recall. It is therefore excluded
 // from the within-thread WANDER oracle (probeTarget, recordWanderMetrics) and
@@ -300,7 +300,7 @@ func (g *generator) ensureMainThread() int {
 
 // advanceMainThreadTrajectory moves the main thread to a fresh, distinct-
 // topic slot every mainThreadWanderEvery engagements — the UNBOUNDED-
-// trajectory variant (§9.1), unlike a normal thread capped at wanderMaxHops.
+// trajectory variant, unlike a normal thread capped at wanderMaxHops.
 // It reuses nextWanderSlot (the deterministic, rng-free destination walk),
 // so the main thread's early content becomes vocabulary-distinct from its
 // current content over its life — the realistic intra-thread drift-recovery
@@ -319,7 +319,7 @@ func (g *generator) advanceMainThreadTrajectory(idx int) {
 }
 
 // buildMainThreadStep injects one owner-engagement of the Candidate-A main
-// thread (§9.1, #109). It is rng-FREE — every choice is a pure function of
+// thread. It is rng-FREE — every choice is a pure function of
 // generator state — so it is part of the canonical stream and the
 // determinism guard stays byte-identical. Each engagement emits the main
 // thread's CURRENT slot tags + salt (one turn-excerpt → one shadow chunk via
@@ -340,7 +340,7 @@ func (g *generator) buildMainThreadStep() bufStep {
 	anchorTags := append(nonLooseTags(slot), saltSymbol(thr.order))
 	userInput := defaultUserInput(slot, false)
 	// Candidate-A engagements are conversation-class (no file edit); the
-	// keep/toss model trims them at the conversation rate (§7.3), so
+	// keep/toss model trims them at the conversation rate, so
 	// fine_chunks_main reports ~(1-convoTransientPct/100) of the emitted count.
 	g.recordEmission(idx, extractedSymbolsFor(userInput, anchorTags), convoTransientPct)
 
@@ -357,7 +357,7 @@ func (g *generator) buildMainThreadStep() bufStep {
 	return bufStep{step: step, slotIdx: thr.cur, engagedIdx: idx}
 }
 
-// buildIntraProbeStep constructs one intra-thread (#109, §8.2) probe if the
+// buildIntraProbeStep constructs one intra-thread probe if the
 // main thread has an EARLIER slot whose chunks have scrolled out of the
 // assembly window; ok=false otherwise. It is rng-FREE (every choice is a
 // pure function of generator state), so it is part of the canonical stream.

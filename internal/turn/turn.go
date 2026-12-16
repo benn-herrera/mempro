@@ -1,6 +1,6 @@
 // Package turn implements the spec §3.0 turn loop and the
 // onContextDelta hook chain that every content-emitting code path must
-// pass through (§3.0.5). One Run = one user turn end-to-end.
+// pass through. One Run = one user turn end-to-end.
 package turn
 
 import (
@@ -97,7 +97,7 @@ type State struct {
 	// budget could still render.
 	DormantThreads []string
 
-	// Budget is the token-denominated whole-request budget (#127).
+	// Budget is the token-denominated whole-request budget.
 	// memops.DefaultBudget() at NewState unless WithTokenCeiling overrides
 	// the ceiling; future directive plumbing (Phase 3+) will read
 	// context.token-budget from the directive layer into the ceiling.
@@ -199,7 +199,7 @@ type State struct {
 	// embeddingDebt accrues per thread the count of turn-excerpts that have
 	// scrolled out of the *assembly* window (ThreadTurnWindow) but are not
 	// yet in the §3.4 fine-tier embedding index. It is the trigger for the
-	// debt-cap flush (§6.2): when a thread's debt reaches EmbeddingDebtCap,
+	// debt-cap flush: when a thread's debt reaches EmbeddingDebtCap,
 	// recordExcerptScrollOut enqueues a flush of the engaged-thread index
 	// and resets the counter to 0. Session-scoped, like the other LRU /
 	// coalesce runtime state — a fresh session starts at zero debt and the
@@ -230,7 +230,7 @@ type State struct {
 	// (creates+retires) > 0 yields EXACTLY ONE Checkpoint at Run close,
 	// never one per mutation, so a close+create switch or a vacation
 	// closure-storm (#82, many closes in one turn) coalesces to a single
-	// commit (§3.11). Both reset to 0 at the top of every Run; the counts
+	// commit. Both reset to 0 at the top of every Run; the counts
 	// also build the commit reason string (e.g. "+1 thread, -2 retired").
 	// Archival commits via its own §3.8 batch and is deliberately NOT
 	// counted here.
@@ -347,7 +347,7 @@ func ScopeWorkingSet(ctx context.Context, state *State) error {
 // Mid-turn re-prompt bound (§5.5 + D6). A turn allows AT MOST ONE
 // system-injected re-prompt PER CAUSE, and there are exactly three causes:
 //
-//   - missing-thread (§5.5): the tag references a thr_<n> not in Layer B —
+//   - missing-thread: the tag references a thr_<n> not in Layer B —
 //     the intervention is context augmentation (fetch + recompose).
 //   - missing-tag (D6): the response lacks a leading tag on a turn whose
 //     §3.9 buffered file edits require owner binding — the intervention is
@@ -374,7 +374,7 @@ func ScopeWorkingSet(ctx context.Context, state *State) error {
 // RunWithInfo; a bool per cause IS the cap, so there is no tunable
 // constant.
 
-// newTurnID mints the per-turn transaction id (#94, SPEC §4.5.8) carried
+// newTurnID mints the per-turn transaction id carried
 // by the journal records (whose first record is the in-flight-turn
 // signal) and the commit trailer. Recovery
 // compares ids only for equality (journal turn vs HEADTURN), so the format
@@ -477,7 +477,7 @@ var ErrMarkerRetained = errors.New("turn recovery marker retained")
 // system.context-ceiling-unenforceable when that happens with a ceiling
 // configured, and a consumer of this field must not read it as a count.
 //
-// TurnID is the per-turn transaction id (#94) stamped into the commit
+// TurnID is the per-turn transaction id stamped into the commit
 // trailer; CommitDuration is the measured wall-clock cost of the turn's
 // CommitTurn call — the per-turn-commit latency the crash-stability
 // design's measurement plan requires (the harness records it into the
@@ -565,7 +565,7 @@ func RunWithDeltas(ctx context.Context, state *State, preEvents []Delta, userInp
 //  7. Journal the response (fsync, before any canonical write), then
 //     close-out the turn: fire engagement updates with the coalesced
 //     symbol set (§3.0.4), run the §3.5 closure scan, and land the
-//     per-turn CommitTurn recovery point (#94). Archival (§3.8) and the
+//     per-turn CommitTurn recovery point. Archival and the
 //     working-set save run strictly AFTER CommitTurn, outside the turn's
 //     scope window.
 //  8. Return the response body with the topic tag stripped (matches what

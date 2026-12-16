@@ -273,7 +273,7 @@ func readExcerptList(turnsDir string, refs []excerptRef) ([]memops.ThreadExcerpt
 // most-recent ThreadTurnWindow assembly window but sit immediately below it —
 // the recent tail that is durable on disk yet (in the live runtime) may not
 // yet be in the §3.4 fine-tier embedding index. It is the on-disk completeness
-// floor for the recall-completeness invariant (SPEC §3.4): the recall path
+// floor for the recall-completeness invariant: the recall path
 // scans this bounded set so durable content in the async-flush lag window is
 // still findable, with no unbounded per-query scan.
 //

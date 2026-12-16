@@ -414,7 +414,7 @@ type MemoryOps interface {
 	// pre-journal on the per-turn check).
 	MaybeDayBarrier(ctx context.Context) (DayBarrierResult, error)
 
-	// ---------- Crash-stability (#94, SPEC §4.5.8) ----------
+	// ---------- Crash-stability ----------
 
 	// Reconcile repairs the substrate after any unclean shutdown and is
 	// called on EVERY open, between Init and the first session read
@@ -469,7 +469,7 @@ type MemoryOps interface {
 	// turn is refused (ErrConflictingMarker), never released.
 	ReleaseTurn(ctx context.Context, turnID string) error
 
-	// ---------- Home on-disk format (SPEC §9.1) ----------
+	// ---------- Home on-disk format ----------
 
 	// HomeFormat reads the substrate's canonical on-disk format revision —
 	// the integer layout version its bytes were written in. found=false is

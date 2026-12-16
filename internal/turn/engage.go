@@ -314,7 +314,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 		engagedSet[id] = struct{}{}
 	}
 	// The owner (engaged[0]) is the thread the user is currently in — the
-	// intra-thread (#109) engaged thread whose scrolled-out early content
+	// intra-thread engaged thread whose scrolled-out early content
 	// the fine-tier pass may surface. Empty when this turn engaged nothing.
 	var engagedOwner string
 	if len(engaged) > 0 {

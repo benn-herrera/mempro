@@ -107,7 +107,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 	g[metricRecallQueryLatencyP95] = p95
 	g[metricRecallQueryLatencyP99] = p99
 	// The §6.5 flush cost (recall_index_flush_calls/_chunks) is OBSERVED from
-	// the runtime, not modeled here (#126) — the harness folds the actual
+	// the runtime, not modeled here — the harness folds the actual
 	// turn.State flush counters into run-total Metrics counters. It is therefore
 	// NOT part of this pure shadow-derived map; recordIntraThreadMetrics and the
 	// daily snapshot read it directly off h.Metrics, exactly as cosine_ops is
@@ -178,7 +178,7 @@ func computeIntraThreadGauges(gen *generator, liveThreads int, p50, p95, p99 flo
 // object per line, one line per sim-day, in day order.
 const dailyFilename = "daily.jsonl"
 
-// dailyRecord is one sim-day's stats line in daily.jsonl (#120). RunToDate is
+// dailyRecord is one sim-day's stats line in daily.jsonl. RunToDate is
 // the cumulative state at the close of day Day; DayDelta is the difference from
 // the prior day's close (so the series carries both the rung-point reads and a
 // per-day trajectory for spike detection). The CORRECTNESS INVARIANT: the
@@ -238,7 +238,7 @@ type dailyDelta struct {
 }
 
 // dailySnapshotWriter appends one run-to-date stats record to daily.jsonl per
-// sim-day (#120). The generator is the shadow-state source for
+// sim-day. The generator is the shadow-state source for
 // computeIntraThreadGauges; prevTurns / prevHistLen carry the prior close's
 // cumulative turns and turn_duration_ms histogram length so the per-day delta
 // is a clean diff. day is the running 1-based ordinal it stamps.
@@ -421,7 +421,7 @@ type cosineOpsReporter interface {
 }
 
 // liveCosineOpsPerQuery reads the LIVE recaller's run-to-date MEASURED per-query
-// cosine-op count (§7.2): the recaller's run-total cosine comparisons divided by
+// cosine-op count: the recaller's run-total cosine comparisons divided by
 // the queries that performed them. The recaller's CosineOps()/RecallQueries()
 // accumulate throughout the run (atomic, read concurrent-safe), so this is a
 // valid run-to-date read at ANY day-close — not just end-of-run. Returns 0 when
@@ -452,7 +452,7 @@ func flushCallsRunToDate(h *scenarios.Harness) float64 {
 	return float64(calls)
 }
 
-// recordCosineOpsMeasured emits the MEASURED per-query cosine-op count (§7.2)
+// recordCosineOpsMeasured emits the MEASURED per-query cosine-op count
 // into the end-of-run gauge. Reads the live recaller off the harness's State via
 // liveCosineOpsPerQuery; emits 0 when no embedding recaller is installed or no
 // embedding query ran (the symbolic mock path). Counted at the scoring call sites

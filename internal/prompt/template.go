@@ -15,7 +15,7 @@ import (
 // prompt stays clean during early Phase 2 work where most layers will be
 // empty.
 type SystemPromptElements struct {
-	LayerE  string // directive files + project conventions (§3.1)
+	LayerE  string // directive files + project conventions
 	LayerA1 string // current project's spine entries (display form per §2.2.2)
 	LayerA2 string // other projects' compressed digests
 	LayerB  string // actively engaged threads, full content
@@ -31,7 +31,7 @@ the current turn.`
 
 // TopicTagDirective is the load-bearing instruction to the model about the
 // topic tag emitted at response start (spec §5.1). Exposed so tests can
-// assert verbatim presence and so a future hot-reload mechanism (§5.1.3)
+// assert verbatim presence and so a future hot-reload mechanism
 // has a stable identifier to swap.
 //
 // Built at package init from [NewTopicLiteral] so the wire-protocol
@@ -121,7 +121,7 @@ type layerSection struct {
 // is:
 //
 //  1. Orientation preamble.
-//  2. Topic-tag directive (§5.1).
+//  2. Topic-tag directive.
 //  3. Layer sections E, A1, A2, B, C — each emitted only if non-empty.
 //
 // Sections are separated by a blank line. The prompt is not terminated

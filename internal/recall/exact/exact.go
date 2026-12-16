@@ -1,6 +1,6 @@
 // Package exact is the §3.4 EXACT-recall tier (#117) — the deterministic,
 // exhaustive counterpart to the approximate O(log n) within-thread summary
-// tree (#111) and the parallel embedding/symbolic signals (measure).
+// tree and the parallel embedding/symbolic signals (measure).
 //
 // Two genuinely different primitives live behind this tier because
 // embeddings answer ABOUT-NESS, never CONTAINS-NESS:

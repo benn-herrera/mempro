@@ -28,7 +28,7 @@ type MemproPaths struct {
 	Gitignore     string // Home/.gitignore                   (excludes tmp/ and operational state)
 	WorkingSet    string // Home/working-set.json             (operational; Layer B/C membership; rewritten per turn; gitignored)
 	RecallCache   string // Home/.recall-cache/               (operational; derived embedding-vector cache; gitignored; never canonical, §5/I5)
-	// Crash-stability substrate (#94, SPEC §4.5.8). All operational,
+	// Crash-stability substrate. All operational,
 	// gitignored, and survive a recovery reset --hard.
 	OpMarker         string // Home/op-in-progress.json          (operational; op-typed in-flight marker; presence authorizes recovery reset)
 	TurnJournal      string // Home/turn-journal.jsonl           (operational; per-append-fsync content journal; truncated on CommitTurn)

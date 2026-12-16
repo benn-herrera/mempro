@@ -143,7 +143,7 @@ func TestDescendChunks_W1_RecallPreservation(t *testing.T) {
 }
 
 // TestCosineCounter_DescentBendsBelowFlat is the unit-level proof that the
-// MEASURED recall_query_cosine_ops instrument (§7.2) reflects the O(C_main)→
+// MEASURED recall_query_cosine_ops instrument reflects the O(C_main)→
 // O(log n) bend: over the SAME large leaf set, the beam descent must perform
 // FAR fewer cosine comparisons than the flat scan, and a lossless level (child
 // count <= beam) must compute zero. This is the headline perf-validation claim

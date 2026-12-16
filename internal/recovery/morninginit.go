@@ -42,7 +42,7 @@ var (
 // stale here, forcing the one-shot rebuild — no migration code.
 //
 // Cost is O(active working-set bytes), independent of career-history
-// length (§6.1) — it hashes the worktree, never primary history.
+// length — it hashes the worktree, never primary history.
 func MorningInit(ctx context.Context, paths store.MemproPaths) (baselineHash string, rebuilt bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err

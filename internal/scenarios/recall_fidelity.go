@@ -163,7 +163,7 @@ func matchFireSet(lines []string) []string { return fireSetForMarker(lines, mark
 // at turn close whenever an embedder is installed (turn/recall.go), so on an
 // embedding-in-loop run it is the observed embedding recall set scored
 // head-to-head against the SAME expected set the symbolic layer is scored
-// against (#98).
+// against.
 func embedMatchFireSet(lines []string) []string {
 	return fireSetForMarker(lines, markerEmbedMatchFire)
 }
@@ -256,7 +256,7 @@ func toSet(ids []string) map[string]struct{} {
 // supplies the expected/actual membership sets so a site that also needs the
 // mismatch breakdown (recordRecallFidelity) builds each set exactly once and
 // passes it to both this and recallFidelityMismatchFromSets, rather than
-// rebuilding the same two sets twice (#2).
+// rebuilding the same two sets twice.
 func recallFidelityFromSets(expSet, actSet map[string]struct{}) (precision, recall, f1 float64) {
 	tp := 0
 	for id := range actSet {
@@ -299,7 +299,7 @@ const (
 	// recovUnexplained: off the live spine and NOT archived — a genuine
 	// integrity bug (the recall-measurement sibling of VerifyThreadAccounting's
 	// "unexplained loss"), counted via recall_unexplained_absence and
-	// conservatively treated as a real miss. A HARD ==0 gate in the sim (#100).
+	// conservatively treated as a real miss. A HARD ==0 gate in the sim.
 	recovUnexplained
 )
 
@@ -340,7 +340,7 @@ func classifyRecoverability(id string, liveSpine, archived map[string]struct{}) 
 // StepFeedback.RecallExpectedForgiven so the recall-episode hit/miss
 // counter forgives archived expectations exactly as this F1/precision path
 // does, and feeds the kept slice to recordEmbedRecallFidelity so the
-// embedding head-to-head scores the identical forgiven ground truth (#98).
+// embedding head-to-head scores the identical forgiven ground truth.
 // An unmeasured step (expected == nil) returns (nil, 0).
 //
 // liveSpine is the in-scope live-spine ID set runStep already read this turn
@@ -363,7 +363,7 @@ func recordRecallFidelity(t *testing.T, h *Harness, idx int, label string, mode 
 	// spine but NOT in the archive.archived log is an unexplained absence —
 	// a genuine integrity bug, kept as a real miss and counted via
 	// recall_unexplained_absence. The verdict comes from the shared
-	// classifyRecoverability rule (#7) so it can never drift from runStep's
+	// classifyRecoverability rule so it can never drift from runStep's
 	// probe-side recoverable closure.
 	archived := h.archivedThreadIDs
 	var archivedRecoverable, unexplainedAbsent int64
@@ -393,7 +393,7 @@ func recordRecallFidelity(t *testing.T, h *Harness, idx int, label string, mode 
 
 	// Build the expected/actual membership sets ONCE and thread them through
 	// both the score and (strict path) the mismatch breakdown, rather than
-	// each helper rebuilding the same two sets (#2).
+	// each helper rebuilding the same two sets.
 	expSet, actSet := toSet(expected), toSet(actual)
 	precision, recall, f1 := recallFidelityFromSets(expSet, actSet)
 
@@ -427,7 +427,7 @@ func recallFidelityMismatch(expected, actual []string) (unexpected, missing []st
 
 // recallFidelityMismatchFromSets is the set-based core of
 // recallFidelityMismatch — see recallFidelityFromSets for why the sets are
-// passed in rather than rebuilt (#2).
+// passed in rather than rebuilt.
 func recallFidelityMismatchFromSets(expSet, actSet map[string]struct{}) (unexpected, missing []string) {
 	for id := range actSet {
 		if _, ok := expSet[id]; !ok {

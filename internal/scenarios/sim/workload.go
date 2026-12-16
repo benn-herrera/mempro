@@ -93,7 +93,7 @@ import (
 )
 
 // simRecallThreshold is the minimum symbolic-Jaccard score for the
-// shadow-set recall oracle (§4.2) to declare a dormant thread an
+// shadow-set recall oracle to declare a dormant thread an
 // expected match. It is set to the PRODUCTION threshold constant rather
 // than a copied literal so the oracle and the runtime's §3.4 layer-1
 // matcher cannot silently diverge: if scoring.DefaultThreshold moves,
@@ -104,7 +104,7 @@ import (
 const simRecallThreshold = scoring.DefaultThreshold
 
 // saltSymbol returns the per-thread unique salt symbol for a thread of
-// creation order `order` (§2.2). It is pure and deterministic — derived
+// creation order `order`. It is pure and deterministic — derived
 // from creation order alone, no rng — so the canonical step stream
 // stays a pure function of (Seed, Duration, Corpus).
 //
@@ -189,7 +189,7 @@ type WorkloadConfig struct {
 	// file-edit cycle, draw a higher keep/toss transient rate, and are the
 	// only user-dictated-variant-eligible turns); their RapidWeight:WorkWeight
 	// BLEND centers at ~72 s, the cadence the re-anchored 24h day is paced
-	// against (SPEC §9.4).
+	// against.
 	RapidGap time.Duration
 	WorkGap  time.Duration
 
@@ -421,7 +421,7 @@ type thread struct {
 
 	// cur is the thread's CURRENT corpus slot — the slot whose tags it
 	// emits on the next engagement. traj is the ordered visited-slot
-	// trajectory (§3.1): traj[0] == slotIdx (the birth slot) and the
+	// trajectory: traj[0] == slotIdx (the birth slot) and the
 	// last element == cur. A monotonic (non-wandering) thread keeps
 	// traj == [slotIdx] and cur == slotIdx for life; a wandering thread
 	// (§3.2) appends a different-topic slot each time it wanders, so its
@@ -446,7 +446,7 @@ type thread struct {
 	// point: the runtime emits the thread's spine record only when that
 	// step EXECUTES, but the day-ahead buffer means the generator appends
 	// the thread to g.threads at GENERATION time — up to a full day before
-	// the creating step runs. The materialization filter (#100) uses this
+	// the creating step runs. The materialization filter uses this
 	// to keep the execution-time refinement oracle from naming a thread the
 	// runtime has not yet put on the spine. Set at creation; never mutated.
 	createdAtStep int
@@ -467,7 +467,7 @@ type thread struct {
 }
 
 // newThread constructs a thread bound to slotIdx as its birth slot. It
-// seeds the trajectory state (§3.1) so cur == traj[0] == slotIdx — a
+// seeds the trajectory state so cur == traj[0] == slotIdx — a
 // thread starts monotonic and stays so until it wanders. slotIdx is kept
 // as the back-compat birth-slot field for annotations and the §3.9 file
 // binding (which keys off the birth topic, not the wandered topic).
@@ -632,7 +632,7 @@ const (
 // sessionActive is the turn-active simulated span of one session — the
 // total of its per-turn spans. A work day is two of these plus a ~1 h
 // inter-session break (≈13 h of work); the remaining ~11 h overnight is
-// EMERGENT from the next day's re-anchor, not an additive gap (SPEC §9.4).
+// EMERGENT from the next day's re-anchor, not an additive gap.
 const sessionActive = 6 * time.Hour
 
 // dayLength is the exact width of a re-anchored calendar day. It is the
@@ -642,7 +642,7 @@ const sessionActive = 6 * time.Hour
 // dayStart(N) = clockStart + N*dayLength + workdayStart ± dayStartJitter;
 // the clock then jumps to dayStart(N+1) at end of day, so every day
 // advances the simulated clock by exactly dayLength on average and the
-// work pattern never precesses against the 24h calendar (#121). The
+// work pattern never precesses against the 24h calendar. The
 // day-close tick (SimDayIndex) increments exactly once per day.
 const dayLength = scenarios.SimDayLength
 
@@ -759,7 +759,7 @@ type bufStep struct {
 	// the observation by hop distance and detect oracle/runtime divergence.
 	probe *wanderProbe
 
-	// intraProbe carries the intra-thread (#109, §8.2) probe metadata when
+	// intraProbe carries the intra-thread probe metadata when
 	// this step re-issues an EARLIER scrolled-out slot of the Candidate-A main
 	// thread; nil otherwise. Read back off the just-run step's StepFeedback to
 	// bucket the spine.intra-match-fire observation by hop distance and detect
@@ -786,7 +786,7 @@ type dayBuf struct {
 }
 
 // dayHasTurn reports whether the day buffered at least one real turn — any
-// step that is not a no-turn SleepCycle marker (#108). Used to keep the
+// step that is not a no-turn SleepCycle marker. Used to keep the
 // day-off (sleep-only) from injecting a spurious 0 into the per-day
 // structural-change distribution.
 func dayHasTurn(day dayBuf) bool {
@@ -940,7 +940,7 @@ func (g *generator) Next(feedback scenarios.StepFeedback) (scenarios.Step, bool)
 		g.embeddingRun = true
 	}
 
-	// Tally the just-run intra-thread (#109, §8.2) probe, if any. Same
+	// Tally the just-run intra-thread probe, if any. Same
 	// observability discipline as the wander probe: gate on feedback.Index>=0
 	// (a real run; the zero-feedback drainSteps path reports -1 and tallies
 	// nothing, keeping the canonical stream pure) and forgive an archived
@@ -1231,7 +1231,7 @@ func (g *generator) buildRefinementStep() scenarios.Step {
 	// shadow mirrors the runtime's accretion exactly (§4.2 coherence).
 	anchorTags := append(nonLooseTags(slot), saltSymbol(thr.order))
 	// Refinement is a conversation-class turn (a re-issued query), so it draws
-	// the conversation keep/toss rate (§7.3).
+	// the conversation keep/toss rate.
 	g.recordEmission(idx, extractedSymbolsFor(slot.UserInput, anchorTags), convoTransientPct)
 
 	// Recall oracle for the refinement: the shadow-set Jaccard rule against
@@ -1344,7 +1344,7 @@ func (g *generator) advance() bool {
 // termination through the un-jittered offset keeps the day count a pure
 // function of Duration alone; a high-jitter final day could otherwise flip
 // the count by one. The day off is DERIVED from the real calendar: the
-// day re-anchors to a Sunday iff dayStart's weekday is Sunday (§3.2), no
+// day re-anchors to a Sunday iff dayStart's weekday is Sunday, no
 // %7 modular counter. The day's steps land in a fresh per-day buffer, and
 // the second-session restart mark is applied as the day is generated.
 func (g *generator) generateNextDay() (dayBuf, bool) {
@@ -1362,7 +1362,7 @@ func (g *generator) generateNextDay() (dayBuf, bool) {
 	}
 	g.day = nil
 
-	// Flush the day's material-structural-change tally (#42). Only a day
+	// Flush the day's material-structural-change tally. Only a day
 	// that emitted TURNS contributes a sample — a day off creates no
 	// threads and would otherwise inject a spurious 0 into the
 	// distribution. A day-off now buffers a single SleepCycle marker step
@@ -1418,13 +1418,13 @@ func markRestartIn(day dayBuf, globalIdx int) {
 }
 
 // curGenDay is the 0-based index of the day generateNextDay is about to
-// generate, DERIVED from the clock — there is no stored day counter (§3.2).
+// generate, DERIVED from the clock — there is no stored day counter.
 // After generating day N, simNow sits in bucket N (a work day ends ~21:30
 // inside bucket N; a day-off sets simNow to dayStart(N) ≈ 08:00 bucket N),
 // so SimDayIndex(simNow) == N and the NEXT day is N+1. The very first call
 // (nothing emitted yet, simNow == clockStart) generates day 0:
 // SimDayIndex == 0 and the stepIndex==0 guard suppresses the +1. The 8am
-// mid-bucket anchor (§3.3) guarantees no work day spills into bucket N+1,
+// mid-bucket anchor guarantees no work day spills into bucket N+1,
 // so this derivation is exact.
 func (g *generator) curGenDay() int {
 	d := scenarios.SimDayIndex(g.simNow)
@@ -1437,7 +1437,7 @@ func (g *generator) curGenDay() int {
 // isDayOff reports whether the day being generated re-anchors to a Sunday —
 // the weekly day-off, DERIVED from the real calendar via time.Weekday()
 // (§3.2), not a %7 modular counter. dayStart(N)'s weekday is the calendar
-// truth; the Monday-midnight anchor (§3.1) puts day index 6, 13, … on
+// truth; the Monday-midnight anchor puts day index 6, 13, … on
 // Sundays. Reads the UN-jittered grid date (clockStart + N·dayLength), so
 // the ±15min start jitter can never flip the weekday at a midnight edge.
 func (g *generator) isDayOff() bool {
@@ -1456,7 +1456,7 @@ func (g *generator) dayStartOffset() time.Duration {
 
 // dayStart returns the re-anchored absolute simulated instant at which
 // calendar day dayIndex begins: clockStart + dayIndex·dayLength +
-// workdayStart ± dayStartJitter (§3.3). The 8h workdayStart offset lands
+// workdayStart ± dayStartJitter. The 8h workdayStart offset lands
 // the work day mid-bucket (08:00 ± 15min ∈ [07:45, 08:15]), 8h from either
 // midnight edge, so a day can never spill into an adjacent bucket. The
 // single rng draw (the symmetric ±dayStartJitter) is the ONLY per-day draw
@@ -1508,7 +1508,7 @@ func (g *generator) runWorkDay() {
 func (g *generator) runDayOff() {
 	genDay := g.curGenDay()
 	dayStart := g.dayStart(genDay)
-	// Hard monotonic assert (§3.4): the re-anchor must land at-or-after the
+	// Hard monotonic assert: the re-anchor must land at-or-after the
 	// prior turn. The 8am mid-bucket anchor makes this unreachable in correct
 	// operation; firing loudly here catches the re-anchor-before-prior-turn
 	// divergence the deleted `td < 0 → 0` clamp used to swallow silently.
@@ -1614,7 +1614,7 @@ const (
 	metricLayerBShadowReverseDivergence = "layerb_shadow_reverse_divergence"
 )
 
-// Intra-thread recall metric keys (§9.2, #109). Defined here so the
+// Intra-thread recall metric keys. Defined here so the
 // generator, the metrics fold (recordIntraThreadMetrics), and the rung
 // summary share one source of truth. The §4.3 perf-decay series
 // (coarse_size / fine_chunks / cosine_ops / latency / flush) are read off the
@@ -1655,7 +1655,7 @@ const (
 
 	// metricRecallIndexFlushCalls / _Chunks are the §6.5 fine-tier flush cost —
 	// the embed-call rate the debt-cap + dormancy triggers pay (§6.2/§9.2).
-	// OBSERVED from the runtime, not modeled (#126): the harness folds the actual
+	// OBSERVED from the runtime, not modeled: the harness folds the actual
 	// turn.State flush counters into these run-total Metrics counters, so the
 	// gauge reports what the runtime DID rather than dividing scrolled-out chunks
 	// by a mirror of turn.EmbeddingDebtCap. These keys cross the
@@ -1805,7 +1805,7 @@ type generator struct {
 	// threads stay far under the 40-symbol eviction cap, this union equals
 	// the runtime's T(thr) by construction — no projection ranking or
 	// active/superseded labeling is needed at the default superseded-weight
-	// of 1.0 (§4.3). It is advanced only by recordEmission (pure, no rng),
+	// of 1.0. It is advanced only by recordEmission (pure, no rng),
 	// so it does not affect the canonical step stream's determinism.
 	//
 	// For increment 1 (monotonic threads) a thread's set is just
@@ -1882,7 +1882,7 @@ type generator struct {
 	//      which `layerB` never models (the carrier is deliberately kept out of the
 	//      candidate-selection shadow). The mirror engages it, so the displacement
 	//      — and its persistence after the carrier itself ages out — is reproduced.
-	//   2. Decay closure (§3.5): the turn-idle retire (turn/closure.go, DecayTurns)
+	//   2. Decay closure: the turn-idle retire (turn/closure.go, DecayTurns)
 	//      removes a STILL-RESIDENT thread from ActiveThreads. Wall-clock decay is
 	//      not modeled: a thread idle past decayTime is long since turn-decayed OR
 	//      already dormant (never in the top-BTopK ActiveThreads it would need to be
@@ -2039,7 +2039,7 @@ type generator struct {
 	synthesisParentCursor    int
 	synthesisBorrowedSymbols int
 
-	// Material-structural-change-per-sim-day telemetry (#42). dayStructural-
+	// Material-structural-change-per-sim-day telemetry. dayStructural-
 	// Changes accumulates the current day's material structural changes
 	// (thread creations + synthesis events — the substrate events the
 	// GENERATOR knows it drives); generateNextDay flushes it into
@@ -2111,7 +2111,7 @@ type generator struct {
 	// the two layers' per-hop recall share one denominator — apples-to-apples.
 	wanderHopEmbedHits map[int]int
 
-	// Candidate-A long-running main thread (§9.1, #109). mainThreadIdx is the
+	// Candidate-A long-running main thread. mainThreadIdx is the
 	// creation-order index of the never-retired deep-trajectory thread (-1
 	// until lazily created on its first injected engagement); mainEngageCount
 	// counts injected main-thread engagements (gates the wander cadence);
@@ -2126,7 +2126,7 @@ type generator struct {
 	intraProbeHopCursor    int
 
 	// shadowChunks[idx] is the generator's ordered shadow of thread idx's
-	// fine tier: one chunkRecord per emitted owner-excerpt (§8.2) that the
+	// fine tier: one chunkRecord per emitted owner-excerpt that the
 	// PRNG keep/toss model RETAINED (transient-marked excerpts are trimmed and
 	// never appended). Appended by recordEmission; the
 	// intra-thread oracle scores it, never a runtime index (F6).
@@ -2168,7 +2168,7 @@ type generator struct {
 	lastIntraProbe *intraProbe
 	embeddingRun   bool
 
-	// Intra-thread per-hop probe tallies (§9.2, #109). intraHopTotal is the
+	// Intra-thread per-hop probe tallies. intraHopTotal is the
 	// per-hop observation count (the shared denominator); intraHopPredictHit
 	// is the oracle's predicted recoverability (the symbolic hop-recall curve,
 	// recall_intra_hop_recall); intraHopObservedHit is the runtime's observed
@@ -2476,7 +2476,7 @@ func (g *generator) runSession(start time.Time, active time.Duration) {
 		// TimeDelta closes the gap from the prior emitted turn (g.simNow) to it
 		// — the emergent overnight idle on session 1's first turn, the ~1 h
 		// break on session 2's first turn, otherwise the prior per-turn span.
-		// Hard monotonic assert (§3.4): the clock never goes backward — the 8am
+		// Hard monotonic assert: the clock never goes backward — the 8am
 		// mid-bucket re-anchor always lands at-or-after the prior turn — so the
 		// deleted `td < 0 → 0` clamp is replaced by a loud panic that fires only
 		// if that invariant ever breaks (it cannot in correct operation).
@@ -2525,7 +2525,7 @@ func (g *generator) runSession(start time.Time, active time.Duration) {
 			}
 		}
 
-		// Candidate-A main-thread engagement (§9.1, #109): on the cadence,
+		// Candidate-A main-thread engagement: on the cadence,
 		// inject one extra owner-engagement of the never-retired deep-trajectory
 		// main thread. Like the wander probe it is rng-FREE and zero-TimeDelta —
 		// it is issued at the same simulated instant as the step it follows,
@@ -2544,7 +2544,7 @@ func (g *generator) runSession(start time.Time, active time.Duration) {
 			g.observeInterleave(mbs)
 		}
 
-		// Intra-thread (#109) probe (§8.2): on the cadence, inject a query
+		// Intra-thread probe: on the cadence, inject a query
 		// re-issuing one of the main thread's EARLIER scrolled-out trajectory
 		// slots, predicting whether the runtime should surface the main thread
 		// via spine.intra-match-fire. rng-free + zero-TimeDelta (determinism-
@@ -2680,7 +2680,7 @@ func (g *generator) buildStep(tt turnType, act action) bufStep {
 	// recallOpp is evaluated on the engaged thread's CURRENT slot, BEFORE
 	// any wander (the wander gate consumes recallOpp). thr.cur == thr.slotIdx
 	// for a monotonic thread, and tracks the trajectory tail for a
-	// wandering one (§3.1). Q is the engaging turn's query symbol set as the
+	// wandering one. Q is the engaging turn's query symbol set as the
 	// RUNTIME builds it: the current slot's topical mad-libs tags PLUS the
 	// engaged thread's own salt. The runtime coalesces the turn's
 	// user-prompt symbols AND its model anchor tags into one query set
@@ -2720,10 +2720,10 @@ func (g *generator) buildStep(tt turnType, act action) bufStep {
 	// anchorTags drops loose-cell positions on every step regardless of
 	// action (there is no anchor floor to pad to). It emits the thread's CURRENT slot's tags (post-wander), so
 	// a wandering thread's earlier topics stop being re-emitted and fall out
-	// of the active projection into superseded-retained (§3.3). A new-topic
+	// of the active projection into superseded-retained. A new-topic
 	// turn carries nonLooseTags verbatim — 0 anchors is legal (vague start),
 	// and the runtime's projection owns the AnchorProjectionMax ceiling. The
-	// thread's per-thread salt symbol (§2.2) is appended so the runtime folds
+	// thread's per-thread salt symbol is appended so the runtime folds
 	// it into history_symbols — it is a model anchor, never a query symbol.
 	anchorTags := append(nonLooseTags(slot), saltSymbol(thr.order))
 	// §2.7.3 (#47): a synthesis thread carries forward a bounded sample of
@@ -2853,7 +2853,7 @@ func (g *generator) selectEngagedThread(act action) (idx int, isNew bool) {
 //
 // It shares the runtime's extraction RULE (the exported turn.UserTagRE
 // regex and memops.Normalize), not the runtime code path — the same
-// permitted coupling as sharing the threshold constant (§4.2). The third
+// permitted coupling as sharing the threshold constant. The third
 // deterministic identifier pass (URL / file-path / git-SHA) is irrelevant
 // here: the generated tags, salt, and mad-libs #-mentions match none of
 // those shapes, and the user-dictated work-turn input's only path-like
@@ -2870,7 +2870,7 @@ func extractedSymbolsFor(userInput string, modelAnchors []string) []string {
 }
 
 // recordEmission folds the symbols extracted for thread idx on one turn
-// into that thread's shadow retained set (§4.2). It is the generator's
+// into that thread's shadow retained set. It is the generator's
 // independent bookkeeping of what the runtime accretes into
 // history_symbols — fed ONLY by what the generator emits, never by a
 // runtime read. Callers pass the FULL extracted set
@@ -2908,7 +2908,7 @@ func (g *generator) recordEmission(idx int, tags []string, transientRate int) {
 		set[t] = struct{}{}
 	}
 
-	// PRNG keep/toss (§7.3): classify this excerpt transient with probability
+	// PRNG keep/toss: classify this excerpt transient with probability
 	// transientRate. Deterministic via the dedicated g.trimRng (isolated from
 	// g.rng), so the canonical step stream stays byte-stable for a given seed.
 	// A nil g.trimRng (a bare-literal generator in a focused unit test that does
@@ -2949,7 +2949,7 @@ func (g *generator) recordEmission(idx int, tags []string, transientRate int) {
 }
 
 // transientRateFor returns the PRNG keep/toss transient rate for a turn of
-// the given class (§7.3): tool/work turns churn faster (toolTransientPct),
+// the given class: tool/work turns churn faster (toolTransientPct),
 // conversation turns slower (convoTransientPct). Used by the buildStep main
 // emission, which knows its turnType; the probe/campaign/refinement emissions
 // are conversation-class and pass convoTransientPct directly.
@@ -2965,7 +2965,7 @@ func transientRateFor(tt turnType) int {
 // salt unioned in defensively (recordEmission already includes it, but a
 // thread that has not yet emitted still carries its salt by definition).
 // This mirrors the runtime's T(thr) = active ∪ superseded-retained ∪
-// salt (§4.3) at the default superseded-weight, where the eviction-free
+// salt at the default superseded-weight, where the eviction-free
 // union collapses the active/superseded distinction.
 func (g *generator) shadowRetainedSet(idx int) map[string]struct{} {
 	src := g.emittedSyms[idx]
@@ -3006,7 +3006,7 @@ func simJaccard(q []string, t map[string]struct{}) float64 {
 }
 
 // recallExpectedFor computes the recall-opportunity oracle's candidates for
-// the engaging turn (§4.2): the threads (not the engaged thread, not a
+// the engaging turn: the threads (not the engaged thread, not a
 // carrier) whose shadow retained symbol set clears the
 // symbolic-Jaccard threshold against the query Q. The caller passes Q as
 // the runtime builds it — the slot's topical mad-libs tags plus the
@@ -3068,7 +3068,7 @@ const noMaterializationFilter = -1
 // g.threads holds threads whose creating step is generated but not yet
 // run; naming such a thread as an expected match produces a thread the
 // runtime has no spine record for yet — an off-spine-not-archived false
-// miss that the harness charges to recall_unexplained_absence (#100). The
+// miss that the harness charges to recall_unexplained_absence. The
 // refinement path (injected at execution time) passes the executed count
 // so those unmaterialized threads are excluded; the canonical path passes
 // noMaterializationFilter so its behavior is unchanged.
@@ -3096,7 +3096,7 @@ func (g *generator) recallExpectedForMaterialized(idx int, Q []string, isNew boo
 		if materializedBefore != noMaterializationFilter && cand.createdAtStep >= materializedBefore {
 			// Created by a step not yet executed: the runtime has not put
 			// this thread on the spine at this execution point, so naming it
-			// an expected match would be a false miss (#100). Exclude it.
+			// an expected match would be a false miss. Exclude it.
 			continue
 		}
 		if simJaccard(Q, g.shadowRetainedSet(cand.order)) >= simRecallThreshold {

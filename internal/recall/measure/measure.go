@@ -135,7 +135,7 @@ type vectorCache interface {
 	Reconcile(ctx context.Context) (*indexSnapshot, error)
 	// Write persists one thread's freshly embedded vectors (write-through
 	// at the swap point, §6.3). bodyHash keys the coarse vector's
-	// staleness; chunkHashes[i] keys chunks[i] (§5.3).
+	// staleness; chunkHashes[i] keys chunks[i].
 	Write(ctx context.Context, e cacheEntry) error
 	// Sweep drops .vec AND .tree files for threads no longer on the spine
 	// (archived / removed) and compacts the manifest to the live set (the
@@ -724,7 +724,7 @@ func (s *Service) processJob(ctx context.Context, job indexJob) {
 		return
 	}
 
-	// INCREMENTAL FLUSH (#102). A turn-excerpt is immutable once written, so
+	// INCREMENTAL FLUSH. A turn-excerpt is immutable once written, so
 	// its content hash is stable across flushes: once a chunk is indexed, a
 	// later flush must REUSE its existing vector rather than re-embed it.
 	// Re-embedding the whole thread on every flush is O(flushes × thread_size)
@@ -788,7 +788,7 @@ func (s *Service) processJob(ctx context.Context, job indexJob) {
 }
 
 // chunkReusePartition is the shared reuse/re-embed projection for a thread's
-// fine tier (#102), used by BOTH the incremental flush (processJob, reuse =
+// fine tier, used by BOTH the incremental flush (processJob, reuse =
 // the live snapshot's vectors) and the startup reconcile (reconcileThread,
 // reuse = the cached .vec vectors). Given the current excerpts and a
 // content-hash → vector reuse lookup, it fills chunks[i] (turn number, plus
@@ -830,7 +830,7 @@ func chunkReusePartition(excerpts []memops.ThreadExcerpt, reuse map[string][]flo
 	return
 }
 
-// priorChunkVectors builds the incremental-flush reuse lookup (#102) from the
+// priorChunkVectors builds the incremental-flush reuse lookup from the
 // live snapshot: content hash → the vector the snapshot already holds for a
 // chunk with that text. The snapshot's fine[threadID] and fineHash[threadID]
 // are parallel (built together at every swap), so they zip into the keyed map.
@@ -1036,7 +1036,7 @@ func (s *Service) Recall(ctx context.Context, req Request) ([]Result, error) {
 	if q != nil {
 		snap := s.cur.Load() // I1: one atomic load, no read-path lock
 
-		// MEASURED recall_query_cosine_ops (§7.2): one counter per query,
+		// MEASURED recall_query_cosine_ops: one counter per query,
 		// threaded into both the coarse→fine population pass and the engaged-
 		// thread intra pass, so it tallies the ACTUAL cosine comparisons —
 		// coarse over T vectors + the population fine pass + the engaged path
@@ -1078,7 +1078,7 @@ func (s *Service) Recall(ctx context.Context, req Request) ([]Result, error) {
 		}
 
 		// Accumulate the MEASURED cosine-op tally for this query into the run
-		// total (§7.2). One query that ran the embedding pass → one increment
+		// total. One query that ran the embedding pass → one increment
 		// of recallQueries; the per-query average is cosineOps/recallQueries.
 		s.cosineOps.Add(int64(counter.Ops()))
 		s.recallQueries.Add(1)
@@ -1200,7 +1200,7 @@ func (s *Service) coarseFine(q []float64, snap *indexSnapshot, exclude map[strin
 // ExhaustiveIntraScan is the §3.4 SEMANTIC-EXACT tier (#117): a full,
 // UNBOUNDED flat cosine scan over EVERY indexed chunk of one thread. It is
 // the exhaustive counterpart to the approximate within-thread summary-tree
-// descent (#111) — it answers "find EVERYTHING we discussed about X" where X
+// descent — it answers "find EVERYTHING we discussed about X" where X
 // is paraphrased and COMPLETENESS matters, the case the approximate O(log n)
 // tree deliberately trades away for speed. Expensive and rare by design; the
 // future routing layer invokes it only when a query is classified
@@ -1413,7 +1413,7 @@ func (s *Service) intraChunks(q []float64, snap *indexSnapshot, engaged string, 
 //
 // The staleness key reuses the existing per-chunk chunk_hash as the leaf
 // bottom-out (composeLeafHash), composing it into one root hash — the DRY
-// childrenHash: no new leaf hash is introduced (§6).
+// childrenHash: no new leaf hash is introduced.
 func (s *indexSnapshot) treeUsable(threadID string) bool {
 	tree := s.tree[threadID]
 	if tree == nil || len(s.fine[threadID]) < scoring.TreeBuildThreshold {
@@ -1469,7 +1469,7 @@ func composeNodeHash(childHashes []string) string {
 // which leaves the beam reached. When no usable tree exists, descent is not
 // run and divergence is 0 by definition (there is no fast path to diverge
 // from — the flat scan IS the result). A nonzero return is the
-// approximation-drift signal (#119): the heuristic substituted a within-Kf
+// approximation-drift signal: the heuristic substituted a within-Kf
 // leaf. A strict_miss is a real ranking defect worth raising the beam for; a
 // tie/tree_mismatch is a sub-perceptible boundary effect. Exact/exhaustive
 // recall is the separate #117 tier, not this approximate path.
@@ -1699,7 +1699,7 @@ func fmtCandidates(cands []scoring.ChunkCandidate) string {
 
 // turnSetDifference returns the number of turn numbers present in exactly
 // one of the two candidate sets (the symmetric difference size). Ordering
-// within top-Kf is irrelevant to W1 — only the leaf set matters (§7.1).
+// within top-Kf is irrelevant to W1 — only the leaf set matters.
 func turnSetDifference(a, b []scoring.ChunkCandidate) int {
 	setA := make(map[int]struct{}, len(a))
 	for _, c := range a {

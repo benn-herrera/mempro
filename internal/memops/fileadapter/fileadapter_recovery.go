@@ -14,7 +14,7 @@ import (
 	"mempro/internal/store"
 )
 
-// Crash-stability port surface (#94, SPEC §4.5.8): Reconcile /
+// Crash-stability port surface: Reconcile /
 // JournalTurn / CommitTurn. The in-flight-turn signal is entirely inside
 // this file — the application layer never names it. There is no
 // Begin/End bracket on the port: the first JournalTurn append of a turn

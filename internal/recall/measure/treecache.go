@@ -53,7 +53,7 @@ type treeFile struct {
 // .vec; #111 Finding A) and its Children; a leaf carries TurnNumber +
 // ChunkHash and no Children/Vectors (its single-element exemplar set is its
 // own chunk vector, rehydrated from the .vec-loaded fine tier by turn
-// number, DRY). ChildrenHash is the node's composed childrenHash (§6): a
+// number, DRY). ChildrenHash is the node's composed childrenHash: a
 // leaf's is its chunk_hash; an internal node's is the SHA-256 of its ordered
 // children's childrenHashes — composed up the topology so a leaf change
 // re-hashes exactly its ancestor path (the dirtied set). Exemplars are
@@ -125,7 +125,7 @@ func serializeNode(n *scoring.SummaryNode, leafHashByTurn map[int]string) *treeN
 
 // LoadTrees loads every present .tree sidecar for the threads in the fine
 // tier, rehydrating each into a *scoring.SummaryNode (leaf vectors looked up
-// from fine by turn number) plus its stored root childrenHash (§6). It loads
+// from fine by turn number) plus its stored root childrenHash. It loads
 // what is on disk verbatim; the staleness decision is the read path's
 // (treeUsable composes the CURRENT leaf hash and compares it to the returned
 // root hash), so a tree whose leaves moved since persistence simply fails the

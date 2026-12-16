@@ -13,7 +13,7 @@ import (
 )
 
 // TestRecall_DebtWindowCompleteness is the SPEC §3.4 recall-completeness
-// regression guard (#123): durable content that has scrolled out of the
+// regression guard: durable content that has scrolled out of the
 // assembly window but is still pending its asynchronous fine-tier embedding
 // flush MUST remain findable by the automatic recall path — there is no
 // lag-window dead zone.

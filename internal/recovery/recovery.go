@@ -1,5 +1,5 @@
 // Package recovery is the startup reconcile orchestrator for the
-// mempro substrate (#94, SPEC §4.5.8). Every open runs Reconcile
+// mempro substrate. Every open runs Reconcile
 // between Init and the first session read; the clean path is a cheap
 // no-op, and every unclean-shutdown shape maps to exactly one cell of
 // the recovery state machine below (the MAD-converged design in
@@ -441,7 +441,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		}
 
 	case daily != autogit.DailyPresent:
-		// Markerless daily-missing/half-created rows (§2.5). Daily-missing
+		// Markerless daily-missing/half-created rows. Daily-missing
 		// is NORMAL — never a data-loss signature; the worktree is truth
 		// and primary holds career history. A non-empty journal here would
 		// have been caught by the op=turn branch above, so the journal is

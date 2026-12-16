@@ -19,7 +19,7 @@ package sim
 //
 // JOIN KEY (burndown 2026-07b item 4). Observed turns are segmented PER TURN
 // on the event log's per-turn boundary line — `context.modified
-// source=user.prompt`, emitted exactly once per turn (§2.8) — then joined to
+// source=user.prompt`, emitted exactly once per turn — then joined to
 // plan turns by (instant, ordinal-within-instant): the harness stamps every
 // log line at pinnedClock == Step.At and executes steps in plan order, so the
 // k-th observed turn at an instant is the k-th plan turn at that instant.
