@@ -5,19 +5,15 @@ ROADMAP tickets A12 and A12a as they stand at `d46ea67`. Reviewers: `devpro:go-c
 `devpro:shell-dsl-coder`, `devpro:architect`, `devpro:prompt-engineer`. Findings are grouped by root
 cause; each group names its sites.
 
-## Needs the owner's decision
+## ROADMAP against SPEC
 
 ### R1. ROADMAP A12a contradicts the "unmodified opencode" rule
 `ROADMAP.md:173-174` makes a local opencode build adding `experimental.generate.embed` the embedding
 route. `PROJECT_DOCS/SPEC/1-operating-model/index.md:3` ("mempro runs under unmodified opencode as a
 plugin plus the **memory service**") and `PROJECT_DOCS/ARCHITECTURE/plugin-route/tense.md:14` state
-the opposite, and A12a does not say it departs from them. Two resolutions, which change different
-documents:
-- A12a states the departure: embedding runs on a modified opencode build until upstream offers a
-  route; everything else runs on unmodified opencode.
-- SPEC §1 gains an **Open:** line that embedding needs an opencode route released opencode lacks.
-
-Severity: defect.
+the opposite. SPEC holds and admits no exception: A12a is corrected so the local build is a
+prototyping environment for measuring embedding, not a route mempro runs on, and embedding in mempro
+waits on an upstream opencode route. SPEC and ARCHITECTURE are unchanged. Severity: defect.
 
 ## Comparator correctness (`internal/scenarios/sim/sim_test.go`)
 
