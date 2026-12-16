@@ -9,4 +9,4 @@
 | P5 | landed | mechanical | persistent | aa0104458f69282af |  |
 | P6 | landed | mechanical | persistent | aece2441c99ea9b75 |  |
 | P7 | landed | expert | persistent | a1c42a4af7e14e3fb a95bf7dbc832f5b35 |  |
-| P8 | dispatchable | expert | persistent |  |  |
+| P8 | landed | expert | persistent | a3822d53b1ef0a4bf |  |

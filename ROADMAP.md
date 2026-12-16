@@ -75,8 +75,11 @@ lists. The in-process sim reproduces its baselines unchanged. The probe counterp
 ### A4. Decide whether acceptance needs an opencode-in-loop rung.
 The SPEC §9.1 gate is the
 in-process four-month simulation; nothing written says whether it also needs a rung with opencode
-in the loop. Decide when A3 lands; a yes adds a rung to the ladder, brings `model.MockServer`
-(`probe-path:internal/model/mockserver.go`) to the build branch and describes it in SPEC §9.2.
+in the loop. Decide when A3 lands. A yes adds the rung to the SPEC §9.1 ladder and settles the
+**Open:** A4 line there; brings back the mock model endpoint from
+`probe-path:internal/model/mockserver.go`; rebuilds the opencode driver and the `opencode`
+executor, for which `probe-path:internal/scenarios/opencode/` is reference only, not ported; and
+adds to SPEC §9.2 that the mock is also reachable as a model endpoint the host calls.
 
 ### A5. Production memory service and plugin.
 The Go service as single writer and the
@@ -161,18 +164,19 @@ against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day
 ### A12. Install and config.
 `mempro init` writes the opencode-side
 settings (`compaction.auto: false`, the plugin entry) in opencode's own format, and the
-`~/.config/mempro/config.toml` template, whose `[embedding] model` is an opencode model ref (A12a); the
-store directory holds no settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
+`~/.config/mempro/config.toml` template as SPEC §8.2.2 states it; the store directory holds no
+settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
 lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
 "One inspection location".)
 
 ### A12a. Embeddings through opencode.
 Recall's embedding index (SPEC §3.4) needs an
-embedding endpoint, and mempro has no inference path of its own (**U5**). Released opencode
+embedding endpoint, and mempro has no inference path of its own (SPEC §8.2.1). Released opencode
 (through v2.5.1) offers plugins no embedding route: `experimental.generate` has no `embed`,
-though opencode's `packages/ai` carries the embedding clients. A local opencode build adding
-`experimental.generate.embed` is the route until upstream adopts one (opencode issue #62794).
-`[embedding] model` names an opencode model ref; no mempro-side endpoint configuration. Facts
+though opencode's `packages/ai` carries the embedding clients. Embedding in mempro waits on an
+upstream opencode route (opencode issue #62794); a local opencode build adding
+`experimental.generate.embed` is a prototyping environment for measuring embedding, not a route
+mempro runs on. No mempro-side endpoint configuration. Facts
 the plugin and service must meet (A5):
 - The OpenAI-compatible embeddings protocol drops the query/document purpose, so a model that
   wants a query instruction (Qwen3-Embedding) gets it from mempro, in the query text.
@@ -264,7 +268,7 @@ Review of memory text before commit by a model applying a fixed
 rubric; a single write path for behavior and process memory with provenance on every outcome; a
 user-configurable acceptance policy that never blocks a turn; periodic re-review of standing
 behavior and process memory; mechanical write checks and batch content review for career memory. Open within
-it: the default acceptance policy, the rubric's content, which model reviews (through opencode, **U5**), the
+it: the default acceptance policy, the rubric's content, which model reviews (through opencode, SPEC §8.2.1), the
 re-review cadence. (SPEC §1.8; ARCHITECTURE "Memory vetting".)
 
 ### B11. Feedback directive tuning aggregation.
