@@ -68,6 +68,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	}
 
 	run := metrics.New(map[string]string{"scenario": sc.Name})
+	run.Counter(MetricPressureGCRuns, 0)
 
 	// Pin the simulated clock to the Monday-midnight anchor (§3.1). It is
 	// the one clock primitive; a Step.At (sim path) or the sliceSource

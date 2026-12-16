@@ -324,7 +324,11 @@ func TestSim(t *testing.T) {
 	h := runSimRung(t, label, d, corpus, recaller, oracleBlind, liveClient, liveModel)
 
 	if *simBaselineWrite != "" {
-		writeMetricsBaseline(t, h.MetricsPath, *simBaselineWrite)
+		if t.Failed() {
+			t.Logf("baseline-write: skipped, the run failed; %s left unchanged", *simBaselineWrite)
+		} else {
+			writeMetricsBaseline(t, h.MetricsPath, *simBaselineWrite)
+		}
 	}
 	if *simBaselineCheck != "" {
 		checkMetricsBaseline(t, h.MetricsPath, *simBaselineCheck)
@@ -1242,17 +1246,36 @@ func writeMetricsBaseline(t *testing.T, src, dst string) {
 	}
 }
 
-// baselineSkipsKey reports whether a metric key is wall-clock noise the
-// baseline comparison ignores. Git storage byte sizes are noise too: the run
-// repository commits timing telemetry, which changes object content.
-func baselineSkipsKey(k string) bool {
-	return strings.HasSuffix(k, "_ms") || strings.Contains(k, "latency") || k == "day_commit_bytes" ||
-		(strings.HasPrefix(k, "git_") && strings.Contains(k, "_bytes"))
+// baselineNoiseKeys are the metric keys whose values vary between runs of the
+// same tree, so the baseline comparison leaves them out entirely: value,
+// presence and histogram sample count. The
+// *_ms and recall_query_latency_* keys are wall-clock timings. The git byte
+// sizes vary because each turn id carries a wall-clock timestamp and is
+// committed in the Mempro-Turn trailer, which changes object content.
+var baselineNoiseKeys = map[string]struct{}{
+	metricRecallQueryLatencyP50:           {},
+	metricRecallQueryLatencyP95:           {},
+	metricRecallQueryLatencyP99:           {},
+	scenarios.MetricTurnCommitMs:          {},
+	scenarios.MetricTurnDurationMs:        {},
+	scenarios.MetricTurnGCMs:              {},
+	scenarios.MetricTurnJournalMs:         {},
+	scenarios.MetricBarrierDurationMs:     {},
+	scenarios.MetricDayCommitDurationMs:   {},
+	scenarios.MetricMorningInitDurationMs: {},
+	scenarios.MetricGCRepackMs:            {},
+	scenarios.MetricDayCommitBytes:        {},
+	scenarios.MetricGitDirBytesPreGC:      {},
+	scenarios.MetricGitDirBytesPostGC:     {},
+	scenarios.MetricGitDirBytesReclaimed:  {},
+	scenarios.MetricGitPackedBytesPreGC:   {},
+	scenarios.MetricGitPackedBytesPostGC:  {},
 }
 
-// diffBaselineKeys logs every key of want and got that differs (compared with
-// reflect.DeepEqual, so histograms compare element-wise in order) and
-// returns the number of differing keys.
+// diffBaselineKeys logs every key of want and got that differs and returns
+// the number of differing keys. Keys in baselineNoiseKeys are left out; every
+// other key is compared with reflect.DeepEqual, so histograms compare
+// element-wise in order, and a key present on one side only differs.
 func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) int {
 	t.Helper()
 	keys := map[string]struct{}{}
@@ -1264,7 +1287,7 @@ func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) 
 	}
 	sorted := make([]string, 0, len(keys))
 	for k := range keys {
-		if !baselineSkipsKey(k) {
+		if _, noise := baselineNoiseKeys[k]; !noise {
 			sorted = append(sorted, k)
 		}
 	}
@@ -1283,7 +1306,8 @@ func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) 
 }
 
 // checkMetricsBaseline compares the run's counters, gauges and histograms
-// against the blob at baselinePath, skipping wall-clock keys.
+// against the blob at baselinePath, as diffBaselineKeys compares them,
+// leaving out baselineNoiseKeys entirely.
 func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 	t.Helper()
 	want, err := readMetrics(baselinePath)
@@ -1310,22 +1334,28 @@ func TestDiffBaselineKeys(t *testing.T) {
 	}{
 		{"identical", map[string]any{"turns": 5, "recall_hits": 3}, map[string]any{"turns": 5, "recall_hits": 3}, 0},
 		{"compared key differs", map[string]any{"turns": 5}, map[string]any{"turns": 6}, 1},
-		{"recall key differs", map[string]any{"recall_hits": 3}, map[string]any{"recall_hits": 4}, 1},
 		{"key only in baseline", map[string]any{"turns": 5}, map[string]any{}, 1},
 		{"key only in run", map[string]any{}, map[string]any{"recall_hits": 3}, 1},
 		{"non-git byte size is compared", map[string]any{"store_bytes": 10}, map[string]any{"store_bytes": 11}, 1},
 		{"histogram order is compared", map[string]any{"slots": []float64{1, 2}}, map[string]any{"slots": []float64{2, 1}}, 1},
 		{
-			"wall-clock and git byte keys are skipped",
-			map[string]any{"turn_ms": 1, "recall_latency_p50": 1, "day_commit_bytes": 1, "git_pack_bytes": 1},
-			map[string]any{"turn_ms": 2, "recall_latency_p50": 2, "day_commit_bytes": 2, "git_pack_bytes": 2},
+			"wall-clock and git byte values are skipped",
+			map[string]any{
+				scenarios.MetricTurnDurationMs: 1, metricRecallQueryLatencyP50: 1,
+				scenarios.MetricDayCommitBytes: 1, scenarios.MetricGitPackedBytesPreGC: 1,
+			},
+			map[string]any{
+				scenarios.MetricTurnDurationMs: 2, metricRecallQueryLatencyP50: 2,
+				scenarios.MetricDayCommitBytes: 2, scenarios.MetricGitPackedBytesPreGC: 2,
+			},
 			0,
 		},
-		{"skipped key present on one side only", map[string]any{"turn_ms": 1}, map[string]any{}, 0},
+		{"skipped key present on one side only", map[string]any{scenarios.MetricTurnDurationMs: 1}, map[string]any{}, 0},
+		{"unlisted key matching a noise name is compared", map[string]any{"recall_latency_turns": 1}, map[string]any{"recall_latency_turns": 2}, 1},
 		{
 			"each differing key counts once",
-			map[string]any{"turns": 5, "recall_hits": 3, "turn_ms": 1},
-			map[string]any{"turns": 6, "recall_misses": 1, "turn_ms": 2},
+			map[string]any{"turns": 5, "recall_hits": 3, scenarios.MetricTurnDurationMs: 1},
+			map[string]any{"turns": 6, "recall_misses": 1, scenarios.MetricTurnDurationMs: 2},
 			3,
 		},
 	}

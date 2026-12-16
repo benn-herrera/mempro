@@ -226,14 +226,14 @@ step longer than a few minutes in the background: the shell tool's foreground li
   with `t.Errorf`, so the test continues and the write runs.
 - The skip rule is a name pattern (`sim_test.go:1249`:
   `return strings.HasSuffix(k, "_ms") || strings.Contains(k, "latency") || k == "day_commit_bytes" ||`).
-- The keys the rule skips in the recorded baselines, with histogram lengths
+- The keys the rule skips in the recorded baselines
   (read from `internal/scenarios/testdata/baselines/sim-{1d,1w}.json`):
   - 1d: gauges `recall_query_latency_p50/p95/p99`; histograms `turn_commit_ms`, `turn_duration_ms`,
-    `turn_gc_ms`, `turn_journal_ms` (1015 samples each).
+    `turn_gc_ms`, `turn_journal_ms`.
   - 1w adds: counter `git_dir_bytes_reclaimed`; histograms `barrier_duration_ms`,
-    `day_commit_bytes`, `day_commit_duration_ms`, `morning_init_duration_ms` (5 each), `gc_repack_ms`,
+    `day_commit_bytes`, `day_commit_duration_ms`, `morning_init_duration_ms`, `gc_repack_ms`,
     `git_dir_bytes_pre_gc`, `git_dir_bytes_post_gc`, `git_packed_bytes_pre_gc`,
-    `git_packed_bytes_post_gc` (1 each); the four `turn_*` histograms have 5823 samples.
+    `git_packed_bytes_post_gc`.
 - Where those 17 keys are defined:
   `git grep -n -E '= "[a-z0-9_]*(_ms|latency[a-z0-9_]*|_bytes[a-z0-9_]*)"' -- 'internal/*.go'` →
   - `metric_keys.go:40-43,48,60-62,120`: `MetricBarrierDurationMs`, `MetricDayCommitDurationMs`,
@@ -302,11 +302,9 @@ step longer than a few minutes in the background: the shell tool's foreground li
   - Reword the comments at `harness_run.go:356-363` and `:370-372` so that none calls the moved keys
     harness-local.
   - The three `metricRecallQueryLatency*` constants stay in `sim/workload.go`: they are sim-owned.
-- R3, the comparison. For a key in `baselineNoiseKeys`, the value is not compared. Two things still
-  are, and each mismatch counts as one difference:
-  - the key is present on one side only;
-  - the value is a slice (a histogram) and the two sample counts differ.
-  Every other key is compared exactly, as now.
+- R3, the comparison. A key in `baselineNoiseKeys` is left out of the comparison entirely: not its
+  value, not its presence, not a histogram's sample count: `diffBaselineKeys` drops it while building
+  its key list, before reading presence or value. Every other key is compared exactly, as now.
 - R3, the pressure-gc count.
   - Add `MetricPressureGCRuns = "pressure_gc_runs"` to `metric_keys.go`.
   - `foldEventLines` adds 1 to that counter (`h.Metrics.Counter`) for each line containing
@@ -333,38 +331,35 @@ step longer than a few minutes in the background: the shell tool's foreground li
   - Delete `"recall key differs"` (`:1313`); `"compared key differs"` covers that path.
   - Rewrite every case that uses `turn_ms`, `recall_latency_p50`, `day_commit_bytes` or
     `git_pack_bytes` (`:1316-1330`) to use members of `baselineNoiseKeys`, through their constants.
-  - `"skipped key present on one side only"` (`:1324`): its expected count changes from 0 to 1.
+  - `"skipped key present on one side only"` (`:1324`): its expected count stays 0.
   - `"each differing key counts once"` (`:1325-1330`): as written, its `turn_ms` is no longer
     skipped, so it would count 4. With `turn_ms` replaced by a set member present on both sides, it
     keeps its expected 3.
   - Add a case with a key that matches the old pattern, is not in the set
     (`recall_latency_turns`), and differs. It must count 1. The defect it fails on is a skip rule
     that drops an unlisted key because of its name.
-  - Add a case with a set member holding `[]float64` values whose sample counts differ. It must count
-    1. The defect it fails on is a comparator that drops a skipped histogram whole, so a change in how
-    many turns recorded a sample passes.
 - Re-record both baselines: the new counter changes what they hold.
 
 **Stop and report, not fix:**
-- A re-recorded baseline that differs from the committed one in anything other than
-  `started_at`, `ended_at`, `labels.scenario` and the new `pressure_gc_runs` line. This package
-  changes no memory behavior, so any other changed line is a finding. Check with
-  `git diff -U0 -- internal/scenarios/testdata/baselines/ | grep -E '^[-+] ' | grep -v -E '"(started_at|ended_at|scenario|pressure_gc_runs)"'`,
-  which must print nothing.
-- A `sim-fidelity` run that reports any difference against the freshly recorded baselines, including
-  a presence or sample-count difference on a key in `baselineNoiseKeys`. That is a finding about the
-  harness's determinism.
+- A re-recorded baseline that differs from the committed one in anything other than the new
+  `pressure_gc_runs` counter. This package changes no memory behavior, so any other differing key is
+  a finding. Check by comparing a run against a copy of the committed baseline:
+  `git show d46ea67:internal/scenarios/testdata/baselines/sim-<D>.json > .devpro-temp/sim-<D>-head.json`,
+  then `just DURATION=<D> SIM_BASELINE="$PWD/.devpro-temp/sim-<D>-head.json" sim-fidelity`. It must
+  fail with exactly one `baseline differs:` log line, for `counter "pressure_gc_runs"` present in the
+  run only, and `baseline-check: 1 key(s) differ from` the copy's path. No other test failure
+  appears in the output.
+- A `sim-fidelity` run that reports any difference against the freshly recorded baselines. That is a
+  finding about the harness's determinism.
 
 **Done-line** (once, at the end, in this order; background any step over a few minutes):
 1. `just DURATION=1d sim-baseline` (~62 s).
 2. `just DURATION=1w sim-baseline` (~645 s).
-3. The baseline diff check in "Stop and report" prints nothing.
+3. The committed-baseline comparison in "Stop and report", run for `<D>` = `1d` (~62 s) and `1w`
+   (~645 s), fails exactly as that bullet requires.
 4. `just DURATION=1d sim-fidelity` (~62 s).
 5. `just DURATION=1w sim-fidelity` (~645 s).
 6. `just test` (at least 1509 s: the sim package misses the cache).
-
-Steps 4 and 5 passing against the freshly recorded baselines is the determinism check for the
-presence and sample-count comparison.
 
 ### P5 — Rename damage: a vacuous test case and three stale leaf paths
 

@@ -462,9 +462,9 @@ sim-baseline: build recall-madlibs
       -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
       -sim.baseline-write={{ SIM_BASELINE }}
 
-# Fails on any memory-state metric that differs from the recorded baseline;
-# only wall-clock keys and git storage byte sizes are skipped. Overrides go
-# before the recipe name:
+# Fails on any metric that differs from the recorded baseline, compared as
+# checkMetricsBaseline in internal/scenarios/sim/sim_test.go compares them.
+# Overrides go before the recipe name:
 #   just DURATION=1d sim-fidelity
 #
 # Re-run the mock sim and compare it against the committed baseline for DURATION.

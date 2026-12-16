@@ -47,6 +47,22 @@ const (
 	// MetricTurnCommitMs is the per-turn CommitTurn latency histogram.
 	MetricTurnCommitMs = "turn_commit_ms"
 
+	// Crash-stability cost histograms, one sample per turn:
+	// MetricTurnJournalMs is the turn's two fsynced journal appends;
+	// MetricTurnGCMs is the post-commit pressure-gc check (MaybeGC), timed
+	// outside turn_commit_ms, non-zero even on turns where the check returns
+	// early. MetricPressureGCRuns counts the pressure gcs that actually ran,
+	// one per `consolidate.sleep-cycle reason=loose-objects=` event line.
+	MetricTurnJournalMs  = "turn_journal_ms"
+	MetricTurnGCMs       = "turn_gc_ms"
+	MetricPressureGCRuns = "pressure_gc_runs"
+
+	// Day-off consolidation growth gauges: packed size before and after the
+	// gc, and the wall-clock cost of the Consolidate pass.
+	MetricGitPackedBytesPreGC  = "git_packed_bytes_pre_gc"
+	MetricGitPackedBytesPostGC = "git_packed_bytes_post_gc"
+	MetricGCRepackMs           = "gc_repack_ms"
+
 	// SPEC §3.9 file-content expansions, summed over every working set the
 	// per-step VerifyNoBudgetOverflow composes; read by the rung summary.
 	MetricDedupExpansionsLiteral = "dedup_expansions_literal"

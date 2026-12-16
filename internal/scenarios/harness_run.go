@@ -328,12 +328,12 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	// the two fsynced journal appends (prompt + response), summed by the
 	// runtime into TurnInfo.JournalDuration. Same one-sample-per-turn
 	// discipline as turn_commit_ms.
-	h.Metrics.Record(metricTurnJournalMs, float64(info.JournalDuration.Microseconds())/1000.0)
+	h.Metrics.Record(MetricTurnJournalMs, float64(info.JournalDuration.Microseconds())/1000.0)
 	// The post-commit loose-object pressure gc (MaybeGC), measured by the
 	// runtime OUTSIDE the CommitDuration window (TurnInfo.GCDuration) so it
 	// no longer inflates turn_commit_ms. Zero on turns where the throttled
 	// check does not fire; a spike marks a turn that carried a repack.
-	h.Metrics.Record(metricTurnGCMs, float64(info.GCDuration.Microseconds())/1000.0)
+	h.Metrics.Record(MetricTurnGCMs, float64(info.GCDuration.Microseconds())/1000.0)
 	// Day-barrier gauges (#94 R3b §6.3): the PRE-TURN poll inside
 	// turn.RunWithInfo is where a sim's day boundary usually seals (the
 	// first step past midnight runs before the harness's day-close
@@ -353,26 +353,14 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	return body, elapsed
 }
 
-// Harness-local crash-stability cost keys (#94 R3). turn_commit_ms (in the
-// registry) is the per-turn CommitTurn latency histogram and turn_journal_ms its journal
-// counterpart (the turn's two fsynced appends); turn_gc_ms is the
-// post-commit pressure-gc cost (MaybeGC), split out of turn_commit_ms so a
-// repack no longer contaminates the commit gauge; git_loose_objects_{pre,post}_gc
-// gauge loose-object accrual at each consolidation — the gc-interplay watch
+// Harness-local loose-object keys: git_loose_objects_{pre,post}_gc gauge
+// loose-object accrual at each consolidation — the gc-interplay watch
 // metric (per-turn commits make loose-object growth ~turns/day, and the
 // consolidation gc is the stated hard dependency that bounds it).
 const (
-	metricTurnJournalMs        = "turn_journal_ms"
-	metricTurnGCMs             = "turn_gc_ms"
 	metricGitLooseObjectsPre   = "git_loose_objects_pre_gc"
 	metricGitLooseObjectsPost  = "git_loose_objects_post_gc"
 	metricGitLooseObjectsFinal = "final_git_loose_objects"
-	// R3-addendum item 4: packed-size + repack-duration growth gauges
-	// beside the loose-object ones. Harness-local per the registry
-	// discipline (written here, read from the metrics blob).
-	metricGitPackedBytesPre  = "git_packed_bytes_pre_gc"
-	metricGitPackedBytesPost = "git_packed_bytes_post_gc"
-	metricGitGCRepackMs      = "gc_repack_ms"
 )
 
 // stepUpdateEmbeddingIndex keeps the embedding index current (#98): a thread
@@ -784,6 +772,9 @@ func (h *Harness) foldEventLines(lines []string) {
 		if id, ok := eventThreadID(line, "thread.created ", ""); ok {
 			h.createdThreadIDs[id] = struct{}{}
 		}
+		if strings.Contains(line, "consolidate.sleep-cycle reason=loose-objects=") {
+			h.Metrics.Counter(MetricPressureGCRuns, 1)
+		}
 		if strings.Contains(line, "archive.archived ") ||
 			strings.Contains(line, "archive.recovered ") ||
 			strings.Contains(line, "archive.recovered-record ") {
@@ -863,7 +854,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	t.Helper()
 	pre := gitDirBytes(h.Paths.Home)
 	h.Metrics.Record(metricGitLooseObjectsPre, float64(looseObjectCount(h.Paths.Home)))
-	h.Metrics.Record(metricGitPackedBytesPre, float64(packedBytes(h.Paths.Home)))
+	h.Metrics.Record(MetricGitPackedBytesPreGC, float64(packedBytes(h.Paths.Home)))
 	gcStart := clock.Profiling()
 	if err := h.Ops.Consolidate(context.Background(), "sleep-cycle: day-off"); err != nil {
 		t.Fatalf("scenario step %d (%s): Consolidate: %v", idx+1, label, err)
@@ -872,7 +863,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	// Consolidate pass (repack + prune + pack-refs) — the growth gauge's
 	// companion, so a rung shows what the reclaim COSTS as loose-object
 	// accrual scales with per-turn commits.
-	h.Metrics.Record(metricGitGCRepackMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
+	h.Metrics.Record(MetricGCRepackMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
 	// §6.4 recall-cache sweep: drop persisted .vec files for archived/absent
 	// threads, alongside the substrate gc. The cache is operational state the
 	// adapter's Consolidate cannot reach, so the seam is on the Service the
@@ -904,7 +895,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 
 	post := gitDirBytes(h.Paths.Home)
 	h.Metrics.Record(metricGitLooseObjectsPost, float64(looseObjectCount(h.Paths.Home)))
-	h.Metrics.Record(metricGitPackedBytesPost, float64(packedBytes(h.Paths.Home)))
+	h.Metrics.Record(MetricGitPackedBytesPostGC, float64(packedBytes(h.Paths.Home)))
 
 	h.Metrics.Counter(MetricSleepCycles, 1)
 	h.Metrics.Record(MetricGitDirBytesPreGC, float64(pre))
