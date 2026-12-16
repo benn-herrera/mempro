@@ -70,7 +70,7 @@ code does not match them yet (ROADMAP A12, A12a).
 ```sh
 just build                # compile every package, then bin/mempro (edit gate, step 1)
 just test-run <pkg> [re]  # run only the touched test(s) (edit gate, step 2)
-just test                 # checkpoint gate: fmt-check + go vet + go test, cache-scoped
+just test                 # checkpoint gate: fmt-check + go vet (all packages) + go test, cache-scoped; skips internal/scenarios/sim
 just test-changed         # diagnostic: only the packages the working tree could affect
 just test-nocache         # `test` with the test cache defeated
 just test-race            # diagnostic: -race over the packages with concurrent code
@@ -79,6 +79,8 @@ just fmt-check            # fail on gofmt drift
 just cover                # coverage report across all packages
 just bench                # recall hot-path benchmarks (pkg and bench_re arguments)
 just sim                  # acceptance simulation (see Sim Knobs)
+just sim-fidelity         # mock sim compared against the committed baseline (see Gates)
+just sim-baseline         # mock sim recorded as the committed baseline
 just sim-completeness-rung  # live-embedder recall-completeness rung
 just sim-tokenceiling-rung  # live-inference whole-request token-ceiling rung
 just sim-shadow-slow-test # opt-in slow sim rungs
@@ -99,7 +101,11 @@ just clean                # remove bin/mempro
 **Gates** ([`CONVENTIONS.md`](CONVENTIONS.md) "Two gates"):
 
 - **Edit gate:** `just build` plus `just test-run <pkg> <regexp>` for the touched tests.
-- **Checkpoint gate:** `just test`, the full suite, scoped by Go's test cache.
+- **Checkpoint gate:** `just test`: every package except `internal/scenarios/sim`, scoped by Go's
+  test cache; `go vet` still covers the sim package. The simulation runs through the `sim*`
+  recipes or `just test-run ./internal/scenarios/sim`. A plan that changes anything under
+  `internal/` runs `just DURATION=1d sim-fidelity` once before its post-plan review (CONVENTIONS
+  "Sim harness gates").
 - **Diagnostic:** `just test-changed` runs only the packages the working tree could affect;
   `just LIST=1 test-changed` prints the selection without running it.
 
@@ -133,10 +139,10 @@ sim`). Both live toggles use the `reaper` endpoint from `internal/testsupport` (
 hard failure, not a skip. On macOS, sim runs are wrapped in `caffeinate` and `taskpolicy` against
 idle sleep and background-QoS demotion.
 
-The mock runs (`just sim`, and the sim package under `just test`) run without the embedder, so
+The mock runs (`just sim` and the other mock `sim*` recipes) run without the embedder, so
 embedding recall and its completeness floor do not execute there ([`SPEC.md`](SPEC.md) §3.4). `sim-completeness-rung` covers
-that case, and `sim-tokenceiling-rung` measures the whole-request token ceiling; neither is part of
-`just test`.
+that case, and `sim-tokenceiling-rung` measures the whole-request token ceiling. `just test` runs
+none of them.
 
 ### Live and slow test opt-ins
 

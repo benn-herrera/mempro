@@ -41,9 +41,9 @@ GOSRCDIRS := "cmd internal"
 GOTESTCOUNT := ""
 
 # GOTESTTIMEOUT is the per-package ceiling for every recipe that can reach
-# the sim package — `test` (and test-nocache), `test-run`,
-# `test-changed`. internal/scenarios/sim measured 1508.8s on a quiet
-# machine; 60m leaves headroom for a contended box without turning a genuine
+# the sim package — `test-run` and `test-changed`; `test` and
+# `test-nocache` exclude it. internal/scenarios/sim measured 1508.8s on a
+# quiet machine; 60m leaves headroom for a contended box without turning a genuine
 # hang into a 30-minute-later discovery. test-race deliberately does not use
 # this (see its own comment). Override with `just GOTESTTIMEOUT=30m test`.
 GOTESTTIMEOUT := "60m"
@@ -175,8 +175,8 @@ recall-corpus-fetch:
 # Runs the opt-in SLOW sim rungs gated by testsupport.RequireSlowSim
 # (MEMPRO_SLOW_SIM_TESTS): the 14d arm of
 # TestShadowLayerB_ReverseDivergence, plus the fixed-24h #98 embedding
-# head-to-head machinery rungs. ALWAYS COMPILE (part of the normal `just
-# test` compile) but their wall-clock would blow test's per-package timeout
+# head-to-head machinery rungs. They ALWAYS COMPILE (`just test`'s go vet
+# type-checks them) but their wall-clock would blow a per-package timeout
 # budget, so EXECUTION is opted in here. -timeout 0 disables go test's
 # default ceiling — a runaway here is the user's to Ctrl-C.
 #
@@ -191,19 +191,20 @@ sim-shadow-slow-test: build recall-madlibs
 # caller (empty = cached, --count=1 = forced clean).
 _test-body count=GOTESTCOUNT: build fmt-check recall-madlibs
     go vet {{ GOPKGS }}
-    go test {{ GOPKGS }} {{ count }} -timeout {{ GOTESTTIMEOUT }}
+    go test $(go list {{ GOPKGS }} | grep -v -x 'mempro/internal/scenarios/sim') {{ count }} -timeout {{ GOTESTTIMEOUT }}
 
-# fmt-check (drift fails) + go vet + go test over {{GOPKGS}} (full suite,
-# incl. multi-day sim rungs). Go's test cache is ON by default (GOTESTCOUNT)
+# fmt-check (drift fails) + go vet over {{GOPKGS}} + go test over every package
+# in it except internal/scenarios/sim, whose runs are the sim* recipes.
+# Go's test cache is ON by default (GOTESTCOUNT)
 # — Go's test cache scopes the run, so unchanged packages return instantly.
 # CHECKPOINT GATE: run once before a commit, not between edits.
 #
-# CHECKPOINT GATE: fmt-check + go vet + go test over every package (cached).
+# CHECKPOINT GATE: fmt-check + go vet + go test over every package but the sim (cached).
 test: _test-body
 
 # Run when a cached PASS is itself under suspicion, or after a toolchain/dependency change.
 #
-# `test` with the test cache DEFEATED — the same full suite, forced clean.
+# `test` with the test cache DEFEATED — the same packages, forced clean.
 test-nocache: (_test-body "--count=1")
 
 # Seconds, not minutes. RUN defaults to running everything in PKG.
@@ -427,17 +428,17 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 
 # The simulation rung walk — TestSim at -sim.duration. By DEFAULT (both live
 # toggles false) this is the MOCK, deterministic acceptance gate: symbolic-
-# only recall + scripted mock responses, all hard gates active. `just test`
-# runs this same TestSim at the 1d default; `just sim` walks the rungs
+# only recall + scripted mock responses, all hard gates active. `just sim`
+# walks the rungs
 # (1d|1w, <N>d like 30d, or a Go duration like 168h). -timeout 0 disables
 # go test's 10-minute default for these long, deliberate, watched runs.
 #
 # LIVE_EMBEDDING / LIVE_INFERENCE (default false) opt the two live elements
 # in independently — there is no separate sim-live recipe (#98):
 #   just sim                                          # mock gate (default)
-#   just sim LIVE_EMBEDDING=true                      # embedding-in-loop
-#   just sim LIVE_INFERENCE=true DURATION=1d          # inference-in-loop
-#   just sim LIVE_EMBEDDING=true LIVE_INFERENCE=true DURATION=1d
+#   just LIVE_EMBEDDING=true sim                      # embedding-in-loop
+#   just LIVE_INFERENCE=true DURATION=1d sim          # inference-in-loop
+#   just LIVE_EMBEDDING=true LIVE_INFERENCE=true DURATION=1d sim
 # (env-var form works too: `DURATION=1d just sim`.) A live run uses the
 # `reaper` endpoint from internal/testsupport (override with
 # MEMPRO_REAPER_URL) and FAILS (not skips) if it is unreachable. Embedding-in-loop keeps the

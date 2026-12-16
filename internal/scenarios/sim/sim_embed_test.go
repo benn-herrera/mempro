@@ -8,7 +8,7 @@ package sim
 // MATH, NOT recall QUALITY: a feature-hashing vectorizer is not semantic,
 // so it cannot demonstrate the drift-robustness #96 is about. The REAL
 // gap-closure measurement is run by the user via
-// `just sim LIVE_EMBEDDING=true DURATION=…` against the live
+// `just LIVE_EMBEDDING=true DURATION=… sim` against the live
 // Qwen3-Embedding-8B embedder on reaper — this test cannot and does not
 // claim that result.
 //

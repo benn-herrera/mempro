@@ -1,15 +1,15 @@
 #### Acceptance-run mechanics
 
 - `internal/scenarios/sim/` holds the acceptance simulation (`TestSim`, the template-filled
-  corpus workload); `just sim DURATION=<N>d` runs a chosen span (aliases `1d`/`1w`, Go duration
-  forms such as `168h`) and `just test` runs the default `1d` span. Metrics come from
-  `internal/metrics`; scenario steps carry `ExpectedRecallMatches` ground truth scored in
+  corpus workload); `just DURATION=<N>d sim` runs a chosen span (aliases `1d`/`1w`, Go duration
+  forms such as `168h`) and `just test-run ./internal/scenarios/sim` runs the default `1d` span.
+  Metrics come from `internal/metrics`; scenario steps carry `ExpectedRecallMatches` ground truth scored in
   `RecallStrict` or `RecallMeasureOnly` mode. The baseline comparator is the committed baselines
   under `internal/scenarios/testdata/baselines/sim-<DURATION>.json`, `just sim-baseline` (records
   one for a duration) and `just sim-fidelity` (re-runs the mock `TestSim` and compares it against
   the committed baseline).
-- The mock runs (`just sim`, and the sim package under `just test`) run with a nil embedder, so the fine level and the
-  completeness floor do not execute there; `just sim-completeness-rung` is the
+- The mock runs (`just sim`, `just sim-baseline`, `just sim-fidelity` and the sim package under
+  `just test-run`) run with a nil embedder, so the fine level and the completeness floor do not execute there; `just sim-completeness-rung` is the
   embedder-enabled run configuration that asserts every measurement probe in the flush-lag gap in
   findability is surfaced.
 - The opening line of each turn in the log is `context.modified source=user.prompt`: the
@@ -50,5 +50,5 @@
   turn-repository init. Each fixture asserts the full invariant suite plus
   `VerifyThreadMetaMatchesSpine`, at most one turn of loss against a pre-crash baseline, exact
   journal bytes, empty `RevertedPaths` on rollover and archival paths, exactly one day-commit, and an
-  idempotent second `Reconcile`. The matrix is unit-grade (synthetic store directories; it runs in `just test`); `TestSimBarrier2Day` adds a 2-day run configuration that crosses a
-  rollover to the default suite.
+  idempotent second `Reconcile`. The matrix is unit-grade (synthetic store directories; it runs in `just test`); `TestSimBarrier2Day`, in the sim package, adds a 2-day run configuration
+  that crosses a rollover.
