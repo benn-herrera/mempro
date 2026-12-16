@@ -451,16 +451,19 @@ sim: build recall-madlibs
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
 
+# Shared body for sim-baseline and sim-fidelity: one test line, so the two cannot drift.
+_sim-baseline-run mode: build recall-madlibs
+    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
+      -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
+      -sim.baseline-{{ mode }}={{ quote(SIM_BASELINE) }}
+
 # Runs TestSim alone, live toggles off, and writes its metrics blob to
-# SIM_BASELINE (testdata/baselines/sim-<DURATION>.json). Overrides go before
-# the recipe name:
+# SIM_BASELINE (internal/scenarios/testdata/baselines/sim-<DURATION>.json).
+# Overrides go before the recipe name:
 #   just DURATION=1d sim-baseline
 #
 # Record the mock-sim metrics blob as the committed baseline for DURATION.
-sim-baseline: build recall-madlibs
-    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
-      -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
-      -sim.baseline-write={{ SIM_BASELINE }}
+sim-baseline: (_sim-baseline-run "write")
 
 # Fails on any metric that differs from the recorded baseline, compared as
 # checkMetricsBaseline in internal/scenarios/sim/sim_test.go compares them.
@@ -468,10 +471,7 @@ sim-baseline: build recall-madlibs
 #   just DURATION=1d sim-fidelity
 #
 # Re-run the mock sim and compare it against the committed baseline for DURATION.
-sim-fidelity: build recall-madlibs
-    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
-      -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
-      -sim.baseline-check={{ SIM_BASELINE }}
+sim-fidelity: (_sim-baseline-run "check")
 
 # A CPU profile covers the whole run. To see one late span alone, profile
 # two durations and diff them: the mock run is deterministic per seed, so
@@ -536,7 +536,6 @@ ROADMAP_FILE := "ROADMAP.md"
 
 # Check ROADMAP.md's shape: no bold or bullet item outside a ticket, no checked-off item.
 roadmap-check:
-    @[[ -f '{{ ROADMAP_FILE }}' ]] || { echo "roadmap-check: no such file: {{ ROADMAP_FILE }}" >&2; exit 1; }
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-roadmap '{{ ROADMAP_FILE }}'
     awk '/^[[:space:]]*(```|~~~)/ { f = !f } \
          !f && /^##?[^#]/ { t = 0 } \
@@ -546,5 +545,9 @@ roadmap-check:
            if (!t) { printf "roadmap-check: %s:%d: item outside a ticket: %s\n", FILENAME, FNR, $0 ; bad = 1 } \
            next } \
          END { exit bad }' '{{ ROADMAP_FILE }}'
+
+# Check that every relative link in PROJECT_DOCS/ resolves.
+docs-check-links:
+    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links PROJECT_DOCS
 
 import? '.opencode/plugins/devpro/tools/runner-snippets/devpro.just'
