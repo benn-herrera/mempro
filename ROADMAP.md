@@ -315,6 +315,17 @@ multi-byte text can be split mid-rune; the invalid bytes reach `spine.jsonl`, wh
 encoder silently substitutes U+FFFD. Cut at a rune boundary, as SPEC §3.1 requires for layer
 truncation, with a test on multi-byte input.
 
+### B15. Budget shape for long-running agentic work.
+The composed request is ordered by
+decreasing stability from bottom to top. At the bottom, a constrained, budgeted portion holds what
+stays in view for the whole task: the system prompt, directives (the AGENTS.md equivalent),
+conventions and other standing content. Above it, content that rotates more slowly comes next.
+The top is operating room for throwaway content, the current work's tool results and file reads,
+and is bounded only by the model's context limit, not by a fixed share; what falls out of it is
+recalled when needed. Replaces SPEC §3.1's fixed live-turn share (15%) and per-slot budgets with
+that structure; take it up once the first usable build shows how the current budgets behave over
+a long task. Overlaps A7's per-slot budget work. (SPEC §3.1, §2.6.1.)
+
 ---
 
 ## Near-term
@@ -425,11 +436,6 @@ until live-run data shows failed embeds. (`internal/recall/measure`.)
 Comments in `internal/memops`, `internal/autogit`,
 `internal/clock`, `internal/store` and `internal/scenarios/sim` still say six-month; the
 acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
-
-### Code comments cite issue numbers.
-About 460 comment lines in about 100 Go files cite
-`#NNN` issue or burndown numbers (`git grep -n -E '#[0-9]+' -- '*.go'`); comments cite no
-decision or review id, so a comment-only pass drops them and keeps the invariant each states.
 
 ### `last_active` is never refreshed.
 `meta.json` `last_active` (ARCHITECTURE "Project
