@@ -316,15 +316,38 @@ encoder silently substitutes U+FFFD. Cut at a rune boundary, as SPEC §3.1 requi
 truncation, with a test on multi-byte input.
 
 ### B15. Budget shape for long-running agentic work.
-The composed request is ordered by
-decreasing stability from bottom to top. At the bottom, a constrained, budgeted portion holds what
-stays in view for the whole task: the system prompt, directives (the AGENTS.md equivalent),
-conventions and other standing content. Above it, content that rotates more slowly comes next.
-The top is operating room for throwaway content, the current work's tool results and file reads,
-and is bounded only by the model's context limit, not by a fixed share; what falls out of it is
-recalled when needed. Replaces SPEC §3.1's fixed live-turn share (15%) and per-slot budgets with
-that structure; take it up once the first usable build shows how the current budgets behave over
-a long task. Overlaps A7's per-slot budget work. (SPEC §3.1, §2.6.1.)
+Order the composed request by
+decreasing stability from its start to its end. First, a constrained, budgeted portion holds what
+stays in view for the whole task: opencode's own system text, directives (the AGENTS.md
+equivalent), conventions and other standing content. Next comes content that changes more slowly
+than the current work's. Last is operating room for throwaway content, the current work's tool
+results and file reads, bounded only by the model's context limit, not by a fixed share; what
+falls out of it is recalled when needed. Replaces SPEC §3.1's live-turn reserve (`live_turn`,
+15%) and per-slot budgets with that structure; take it up once the first usable build shows how
+the current budgets behave over a long task. Whether A7's per-slot budgets survive inside it is
+decided then. (SPEC §3.1, §2.6.1.)
+
+### B16. Judgments through the host.
+The memory service never calls a model (SPEC
+§8.2.1); every model judgment it needs — the closing summary, fallback clustering, recall's
+model-judgment signal — is requested through opencode. No such request path exists, so no thread
+closes and nothing that needs a judgment runs under opencode. Build the path from the service
+through the plugin to opencode and back, and route the judgments through it. Recall's
+model-judgment signal is built under "Recall's model-judgment signal is not built" and uses this
+path; "Deterministic-only memory" would remove the need for it. (SPEC §3.5, §5.2, §5.3, §8.2.1.)
+
+### B17. Opencode-in-loop measurement: request counting and missed deltas.
+Count model
+requests at the provider side and record which deltas the memory service never received
+(`oc_missed_deltas`), so a run with opencode in the loop can show mempro saw every event. Needs a
+harness that drives opencode (A4's yes branch); if A4 answers no, this ticket decides where the
+counts come from instead.
+
+### B18. Compose opencode's `/goal` judge requests.
+opencode's `/goal` judge sends model
+requests through `session.generate`, which the plugin route passes through as opencode built
+them, so mempro does not own what enters those requests (SPEC §1). Compose them, or state in SPEC
+why they stay outside.
 
 ---
 
