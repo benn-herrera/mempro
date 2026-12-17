@@ -10,8 +10,8 @@ import (
 // sessionState is a snapshot of State's SESSION-VOLATILE fields — the
 // ones that deliberately survive a turn boundary, as opposed to the
 // turn-scoped fields (coalesce, fileEdits, turnOwner, the re-prompt
-// flags, the structural-change counters) that RunWithInfo resets at the
-// top of every turn.
+// flags, the structural-change counters) that BeginTurn resets at the
+// start of every turn.
 //
 // It exists for ONE purpose: a turn that aborts BEFORE its first
 // canonical write must leave the session exactly as it found it. That is

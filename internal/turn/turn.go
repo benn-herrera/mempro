@@ -530,7 +530,9 @@ func RunWithDeltas(ctx context.Context, state *State, preEvents []Delta, userInp
 // optional slot for pre-prompt deltas, returning the response body, a
 // TurnInfo with cheaply-available per-turn measurements (notably
 // usage.prompt_tokens for the fully-assembled request), and any error.
-// Step ordering:
+// It is the turn phases (BeginTurn, ComposeRequest, IngestModelResponse,
+// CloseTurn, AbortTurn) plus the consult loop, the only part that reads
+// state.Client. Step ordering:
 //
 //  1. Bump TurnNumber, journal the prompt (fsync — opens the turn's
 //     recovery scope: the non-empty journal IS the in-flight-turn
@@ -583,188 +585,39 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 	if out == nil {
 		out = io.Discard
 	}
-	// Ensure the budget is materialized before any live-turn bounding so
-	// the reject check below and the post-flight ceiling assertion read a
-	// real ceiling, not the zero value.
-	if state.Budget.Total == 0 {
-		state.Budget = memops.DefaultBudget()
-	}
-	// Live-turn reject: a single user-authored
-	// userInput that exceeds its live-turn reserve is rejected with a
-	// user-facing message BEFORE any chain step fires — rejecting after
-	// staging GC / delta emission would leave half-applied side effects.
-	// Non-user-authored live-turn components (tool.result deltas, the
-	// history tail) are bounded by truncation/recency below, not rejected.
-	if err := checkUserInput(userInput, state.Budget); err != nil {
-		return "", TurnInfo{}, err
-	}
-	// The pre-turn new-day check. The day barrier is a
-	// between-turns batch op, so it must fire BEFORE this turn's recovery
-	// scope opens (the JournalTurn below). The common same-day poll is a
-	// cached in-memory compare; when a barrier DID run, any threads its
-	// archival drain removed are evicted from the working-set LRU here
-	// (the phantom guard — an archived id lingering in
-	// ActiveThreads/DormantThreads would be persisted by SaveWorkingSet
-	// pointing at a thread that no longer exists). A barrier error fails
-	// the turn: the substrate's own marker makes the next open detect and
-	// complete the interrupted barrier.
-	bres, berr := state.Ops.MaybeDayBarrier(ctx)
-	if berr != nil {
-		return "", TurnInfo{}, fmt.Errorf("turn: day barrier: %w", berr)
-	}
-	for _, id := range bres.ArchivedThreads {
-		evictThread(state, id)
-	}
-	if state.coalesce == nil {
-		state.coalesce = newCoalesceBuffer()
-	}
-	if state.staging == nil {
-		state.staging = newStagingBuffer()
-	}
-	state.coalesce.reset()
-	// The file-edit buffer is per-turn — clear it alongside coalesce so a
-	// prior turn's buffered edits cannot leak into this turn's close.
-	state.fileEdits = state.fileEdits[:0]
-	// The single-owner stamp is per-turn — clear it so the prior turn's
-	// owner cannot trip this turn's claim guard.
-	state.turnOwner = ""
-	state.ownerExcerptTurn = 0
-	// The tag / empty-response re-prompt flags are per-turn — clear them
-	// so a prior turn's re-prompt neither caps this turn's nor mislabels
-	// its thread.tag-defaulted line.
-	state.tagReprompted = false
-	state.emptyReprompted = false
-	// The structural-change counters are per-turn — clear them so the
-	// turn-close cadence check sees only this turn's creates/retires.
-	state.structuralCreates = 0
-	state.structuralRetires = 0
-	// Bump the turn counter BEFORE any chain step fires so the user.prompt
-	// delta and the model.response delta both observe the same
-	// TurnNumber. The transient-data lifecycle's window-close GC keys
-	// off StagedAt-vs-TurnNumber, so the convention "TurnNumber reflects
-	// the in-flight turn" must hold for the whole of Run.
-	//
-	// Snapshot the session-volatile state FIRST. A turn that aborts before
-	// its first canonical write must leave the session exactly as it found
-	// it (the retraction rule) — see rollback.go for what that covers
-	// and why the snapshot point is here: after the day barrier's
-	// archived-thread eviction (which must NOT be undone) and before the
-	// first mutation this turn makes.
-	preTurn := snapshotSession(state)
-	state.TurnNumber++
 
-	// Crash-stability: open the turn's recovery scope by journaling the
-	// prompt — durably (fsync) and BEFORE the model call, so a crash
-	// during the consult loses no typed content. The first JournalTurn
-	// append IS the in-flight-turn signal, and it runs before every
-	// canonical write below, which is what licenses recovery's marker-gated reset. A
-	// journal failure aborts the turn before anything canonical happens —
-	// clean error to the caller, scope released by the deferred handler.
-	turnID := newTurnID(state.TurnNumber)
-	// Stamp the turn's transaction id onto EVERY return, the error ones
-	// included, so a caller that aborts a turn can name it in a forensic
-	// record. A deferred write to the named return reaches all twenty
-	// `return "", TurnInfo{}, err` sites below without touching one of
-	// them, and the emptiness guard leaves the success path — which fills
-	// TurnInfo itself — alone.
-	defer func() {
-		if info.TurnID == "" {
-			info.TurnID = turnID
-		}
-	}()
-	journalStart := clock.Profiling()
-	jerr := state.Ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte(userInput))
-	journalDur := clock.Since(journalStart)
-	if jerr != nil {
-		err = fmt.Errorf("turn: journal prompt: %w", jerr)
-		// The deferred handler below is not yet armed — abort directly.
-		abortPreCanonical(ctx, state, turnID, len(userInput), preTurn)
-		return "", TurnInfo{}, err
+	t, err := BeginTurn(ctx, state, preEvents, userInput)
+	if t != nil {
+		// Every return from here carries the turn's id, the error ones
+		// included, so a caller that aborts a turn can name it. An error
+		// before CloseTurn starts the canonical writes rolls the session back
+		// and releases the turn's scope; after that, recovery owns it.
+		defer func() {
+			if err != nil {
+				AbortTurn(ctx, t)
+			}
+			if info.TurnID == "" {
+				info.TurnID = t.turnID
+			}
+		}()
 	}
-	// Pre-canonical abort handler: any error return between here and the
-	// first canonical write rolls the session back and releases the turn
-	// scope (see abortPreCanonical). Once canonicalStarted flips, failures
-	// leave the scope open (journal non-empty) so the turn fails loudly
-	// into the ≤1-loss recovery path — including a CommitTurn failure
-	// (never half-release), and they do NOT roll back: canonical writes
-	// exist, and recovery — not this handler — owns them.
-	canonicalStarted := false
-	defer func() {
-		if err != nil && !canonicalStarted {
-			abortPreCanonical(ctx, state, turnID, len(userInput), preTurn)
-		}
-	}()
-
-	// Window-close GC: evict staging entries whose citation window
-	// closed at the start of this turn. Must run BEFORE the user.prompt
-	// delta so a same-turn citation cannot accidentally observe (and
-	// promote) an entry that was just supposed to expire.
-	if n := pruneStaging(state); n > 0 {
-		_ = state.Ops.Log(ctx, memops.LogCategoryStaging, "evicted",
-			fmt.Sprintf("count=%d turn=%d", n, state.TurnNumber))
-	}
-
-	// Pre-prompt deltas (tool.result, user.shell-capture, thread.fetched,
-	// etc.). Emitted AFTER staging GC and BEFORE the user.prompt delta so
-	// they share the same TurnNumber as the user.prompt that follows and
-	// can stage task-class symbols for that prompt to cite.
-	//
-	// Bound current-turn task-class result content
-	// (truncate-with-marker) before it enters the chain so a single verbose
-	// tool result or a `# cat bigfile` shell capture cannot
-	// balloon the request via staging/memory. Non-user-authored, so
-	// truncated rather than rejected.
-	preEvents = boundTaskResultDeltas(preEvents, state.Budget)
-	for _, pre := range preEvents {
-		if err := onContextDelta(ctx, state, pre); err != nil {
-			return "", TurnInfo{}, err
-		}
-	}
-
-	// Step 1: user.prompt delta.
-	if err := onContextDelta(ctx, state, Delta{Source: memops.SourceUserPrompt, Content: userInput}); err != nil {
+	if err != nil {
 		return "", TurnInfo{}, err
 	}
 
-	// Step 2: compose working-set and assemble the system prompt.
-	// (Budget is materialized at the top of Run, before the reject check.)
-	// Once a tag or empty-response re-prompt has fired (state.tagReprompted
-	// / state.emptyReprompted), every recomposition — including a later
-	// mid-turn fetch recompose in the same turn — re-appends that cause's reminder,
-	// so the fetch path cannot silently drop it. Append order is fixed
-	// (tag, then empty) for determinism when both causes fired.
-	buildSystemPrompt := func() (string, error) {
-		ws, err := state.Ops.ComposeWorkingSet(ctx, memops.WorksetInput{
-			ActiveProject:  state.ActiveProject,
-			ActiveThreads:  state.ActiveThreads,
-			DormantThreads: state.DormantThreads,
-			Budget:         state.Budget,
-		})
-		if err != nil {
-			return "", err
-		}
-		sp := prompt.BuildSystemPrompt(prompt.SystemPromptElements{
-			LayerE:  ws.LayerE,
-			LayerA1: ws.LayerA1,
-			LayerA2: ws.LayerA2,
-			LayerB:  ws.LayerB,
-			LayerC:  ws.LayerC,
-		})
-		if state.tagReprompted {
-			sp += "\n\n" + prompt.TopicTagReminder
-		}
-		if state.emptyReprompted {
-			sp += "\n\n" + prompt.EmptyResponseReminder
-		}
-		return sp, nil
-	}
-
-	systemPrompt, err := buildSystemPrompt()
+	messages, err := ComposeRequest(ctx, t)
 	if err != nil {
 		return "", TurnInfo{}, fmt.Errorf("turn: compose working set: %w", err)
 	}
+	recompose := func() error {
+		var cerr error
+		if messages, cerr = ComposeRequest(ctx, t); cerr != nil {
+			return fmt.Errorf("turn: recompose working set: %w", cerr)
+		}
+		return nil
+	}
 
-	// Step 3: LLM round-trip (streaming) with mid-turn re-prompt.
+	// LLM round-trip (streaming) with mid-turn re-prompt.
 	// State.Model is the only source: a provider names no models (the
 	// pool entry's `defaultModel` was removed as a field that goes stale
 	// with every provider catalogue rotation), so the session resolves
@@ -778,18 +631,6 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 
 	var full model.Response
 	for attempt := 0; ; attempt++ {
-		// Recency-bound the replayed history tail to its live-turn
-		// share (pair-aligned) so the live turn stays within
-		// LiveTurnReserve. This implements the byte/token bound the
-		// State.History godoc flagged as deferred. The full History is
-		// kept in state (the FIFO cap still governs persistence); only the
-		// replayed slice for THIS request is bounded.
-		historyTail := boundHistoryTail(state.History, state.Budget)
-		messages := make([]model.Message, 0, 2+len(historyTail))
-		messages = append(messages, model.Message{Role: "system", Content: systemPrompt})
-		messages = append(messages, historyTail...)
-		messages = append(messages, model.Message{Role: "user", Content: userInput})
-
 		req := model.DefaultRequest(chosenModel, messages)
 		// State-level overrides — when set, they win over the defaults.
 		if state.Temperature != 0 {
@@ -826,9 +667,8 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 			_ = sr.Close()
 			_ = state.Ops.Log(ctx, memops.LogCategoryTopic, "re-prompt",
 				"cause=empty-response attempt="+strconv.Itoa(attempt+1))
-			systemPrompt, err = buildSystemPrompt()
-			if err != nil {
-				return "", TurnInfo{}, fmt.Errorf("turn: recompose working set: %w", err)
+			if err := recompose(); err != nil {
+				return "", TurnInfo{}, err
 			}
 			continue
 		}
@@ -849,9 +689,8 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 				_ = sr.Close()
 				_ = state.Ops.Log(ctx, memops.LogCategoryTopic, "re-prompt",
 					"cause=missing-thread fetched="+strconv.Itoa(fetched)+" attempt="+strconv.Itoa(attempt+1))
-				systemPrompt, err = buildSystemPrompt()
-				if err != nil {
-					return "", TurnInfo{}, fmt.Errorf("turn: recompose working set: %w", err)
+				if err := recompose(); err != nil {
+					return "", TurnInfo{}, err
 				}
 				continue
 			}
@@ -879,9 +718,8 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 			_ = sr.Close()
 			_ = state.Ops.Log(ctx, memops.LogCategoryTopic, "re-prompt",
 				"cause=missing-tag attempt="+strconv.Itoa(attempt+1))
-			systemPrompt, err = buildSystemPrompt()
-			if err != nil {
-				return "", TurnInfo{}, fmt.Errorf("turn: recompose working set: %w", err)
+			if err := recompose(); err != nil {
+				return "", TurnInfo{}, err
 			}
 			continue
 		}
@@ -919,215 +757,17 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 		break
 	}
 
-	// Step 3b: the tag-stripped body, derived ONCE here and reused as the
-	// return value at step 6. It is computed before turn close so the
-	// silent-turn guard can speak while the user is still watching the
-	// stream, rather than after the whole close window.
-	body := full.Content
-	if pr, perr := prompt.Parse(full.Content); perr == nil {
-		body = pr.Body
-	}
-	body = strings.TrimRight(body, "\n")
-
 	// The silent-turn guard. A turn that ended on a persistently empty
 	// response renders zero bytes — the user gets their prompt back and
-	// cannot tell a working system from a broken one. The brackets make
+	// cannot tell a working system from a broken one. It speaks before turn
+	// close, while the user is still watching the stream. The brackets make
 	// the line unmistakably not model output.
-	if strings.TrimSpace(body) == "" {
+	if strings.TrimSpace(stripTopicTag(full.Content)) == "" {
 		fmt.Fprint(out, "\n[mempro: the model returned no reply text this turn]\n")
 	}
 
-	// Crash-stability: journal the response — durably, BEFORE any
-	// canonical write — so the journal holds the full (prompt, response)
-	// byte pair for the in-flight turn. From here to CommitTurn a crash
-	// resolves to cell 4/6 with the content recoverable from the journal.
-	// A journal failure aborts pre-canonical (deferred release).
-	journalStart = clock.Profiling()
-	jerr = state.Ops.JournalTurn(ctx, turnID, memops.TurnContentResponse, []byte(full.Content))
-	journalDur += clock.Since(journalStart)
-	if jerr != nil {
-		return "", TurnInfo{}, fmt.Errorf("turn: journal response: %w", jerr)
-	}
-	crashpoint.At(cpPostJournalPreCanonical)
-
-	// Post-flight integrity gate (I1): the provider's
-	// usage.prompt_tokens is the only modality-agnostic authoritative
-	// count of the fully-assembled request. A count above Budget.TokenCeiling
-	// means the byte-driven pre-flight bounding under-estimated tokens (or
-	// something bypassed it) — a zero-tolerance integrity finding routed
-	// through the structured logger, never swallowed. The ceiling is read
-	// from the budget, not hardcoded. On the mock path PromptTokens is a
-	// canned small value, so this never fires there (the assertion is
-	// meaningful only on the real-model rung); that is correct — the
-	// mock-independent guarantee is the byte pre-flight above.
-	//
-	// A guard that cannot evaluate its input must SAY SO. `prompt_tokens=0`
-	// is not a passing check — it is an absent measurement, and a streamed
-	// response reports no usage at all unless the request asked for it
-	// (model.encodeRequest's stream_options.include_usage; before that
-	// existed this comparison was `0 > ceiling` on every real turn and the
-	// guard had never fired in production). The unenforceable case gets its
-	// own event so the absence is visible instead of reading as a pass.
-	// Deliberately NOT estimated: a guessed token count standing in for a
-	// real measurement would make the guard look enforced when it is not.
-	// One line per affected turn, not once per session — the count of
-	// unenforced turns is the measurement.
-	switch {
-	case state.Budget.TokenCeiling <= 0:
-		// No ceiling configured; nothing to enforce or report.
-	case full.Usage.PromptTokens == 0:
-		_ = state.Ops.Log(ctx, memops.LogCategorySystem, "context-ceiling-unenforceable",
-			fmt.Sprintf("reason=usage-unavailable ceiling=%d turn=%d",
-				state.Budget.TokenCeiling, state.TurnNumber))
-	case full.Usage.PromptTokens > state.Budget.TokenCeiling:
-		_ = state.Ops.Log(ctx, memops.LogCategorySystem, "context-ceiling-breach",
-			fmt.Sprintf("prompt_tokens=%d ceiling=%d turn=%d",
-				full.Usage.PromptTokens, state.Budget.TokenCeiling, state.TurnNumber))
-	}
-
-	// The provider's extended inference-telemetry block (the
-	// `model.inference-telemetry` log event) — the prefill-vs-generation split that
-	// separates a context-too-large slow turn from a model-too-slow one,
-	// plus the prompt-cache hit. Written once per turn so slow-turn
-	// forensics are greppable after the fact from the one spelunking
-	// location. NOTHING is written when the provider sends no telemetry:
-	// it is a non-standard extension, absence is normal, and an all-zero
-	// line every turn would train the reader to skip the event.
-	if full.Usage.HasTelemetry() {
-		_ = state.Ops.Log(ctx, memops.LogCategoryModel, "inference-telemetry",
-			full.Usage.TelemetryLogDetail()+" turn="+strconv.Itoa(state.TurnNumber))
-	}
-
-	// Persistent-empty forensic line: the FINAL drained response carries
-	// zero visible content — either the empty-response re-prompt also came
-	// back empty, or a pathological over-bound all-whitespace shape slipped
-	// the preamble trigger (see preambleIsEmpty's bound note). An empty
-	// body shows the user nothing, so without this line a blank turn would
-	// be forensically invisible.
-	if strings.TrimSpace(full.Content) == "" {
-		reprompted := "no"
-		if state.emptyReprompted {
-			reprompted = "yes"
-		}
-		_ = state.Ops.Log(ctx, memops.LogCategorySystem, "empty-response",
-			"reprompted="+reprompted+" turn="+strconv.Itoa(state.TurnNumber))
-	}
-
-	// Step 4: model.response delta with the full accumulated body —
-	// fired once, not per chunk.
-	if err := onContextDelta(ctx, state, Delta{Source: memops.SourceModelResponse, Content: full.Content}); err != nil {
+	if err := IngestModelResponse(ctx, t, full.Content, full.Usage); err != nil {
 		return "", TurnInfo{}, err
 	}
-
-	// Step 5: turn close — fire deferred engagement updates with the
-	// coalesced symbol set. This is the first canonical write of the turn:
-	// from here on a failure leaves the scope open (fails into recovery)
-	// rather than releasing it.
-	canonicalStarted = true
-	if err := closeTurnAndUpdateEngagement(ctx, state, userInput, full.Content); err != nil {
-		return "", TurnInfo{}, fmt.Errorf("turn: close: %w", err)
-	}
-
-	// Step 5b: decay-triggered closure scan. Runs on EVERY turn —
-	// including turns that engaged no thread — because a thread decays
-	// regardless of this turn's activity, so the scan must NOT sit
-	// behind closeTurnAndUpdateEngagement's no-engagement early return.
-	// Opportunistic, like recall: a failure is logged and swallowed.
-	if err := surfaceClosureCandidates(ctx, state); err != nil {
-		_ = state.Ops.Log(ctx, memops.LogCategoryRetire, "error", memops.SanitizeDetail(err.Error()))
-	}
-
-	// Step 5c: CommitTurn — the per-turn durability recovery point. Every
-	// turn commits: the turn's canonical writes (content + any closure
-	// structural changes from 5b) land in ONE commit carrying the
-	// Mempro-Turn trailer, and the journal truncates (the scope
-	// release). Structural changes ride this commit — the reason string
-	// still reports their counts forensically. Nothing in production calls
-	// Checkpoint; the clean-stop checkpoint belongs to the plugin route's
-	// service. It MUST run after 5b:
-	// closure is a structural mutator and its writes must be on disk when
-	// CommitTurn stages Add(".").
-	//
-	// A CommitTurn failure is FATAL to the turn and leaves the scope open
-	// (never half-release): canonical writes exist that no recovery point
-	// covers, so the turn fails loudly into the ≤1-loss recovery path —
-	// the next Reconcile rolls back to the last committed turn and
-	// preserves this turn's journaled content.
-	reason := ""
-	if n := state.structuralCreates + state.structuralRetires; n > 0 {
-		reason = fmt.Sprintf("structural: +%d thread, -%d retired",
-			state.structuralCreates, state.structuralRetires)
-	}
-	commitStart := clock.Profiling()
-	if cerr := state.Ops.CommitTurn(ctx, turnID, reason); cerr != nil {
-		// Both %w verbs wrap: callers match the cause with errors.Is/As as
-		// before, and additionally match ErrMarkerRetained to recognize the
-		// restart-to-recover wedge (see the sentinel's doc).
-		return "", TurnInfo{}, fmt.Errorf("turn %s: commit: %w [%w]", turnID, cerr, ErrMarkerRetained)
-	}
-	commitDur := clock.Since(commitStart)
-
-	// Loose-object pressure gc runs HERE, after the
-	// commit-timing capture, so its repack cost never contaminates
-	// turn_commit_ms. CommitTurn already released the turn's recovery scope
-	// (it truncated the journal), so this is a between-turns op in its own
-	// op=sleep scope; best-effort and synchronous, it never fails the turn.
-	gcStart := clock.Profiling()
-	state.Ops.MaybeGC(ctx)
-	gcDur := clock.Since(gcStart)
-
-	// Step 5d (retired): the cardinality-pressure archival drain no
-	// longer fires at turn close — archival is BARRIER-ONLY (the day
-	// barrier's archival step; primary is barrier-exclusive). The pressure
-	// policy itself survives as memops.SelectArchivalCandidates, applied by
-	// the adapter in that step; the pre-turn MaybeDayBarrier call at the
-	// top of this function is where a drain's working-set evictions reach
-	// this State.
-
-	// Step 5e: persist the updated Layer B/C working-set membership so a
-	// clean shutdown→relaunch resumes the working set instead of
-	// cold-starting it empty. This MUST run after step 5b: closure
-	// retirement evicts threads from ActiveThreads / DormantThreads, so
-	// saving any earlier would persist a stale set (a thread the same
-	// turn went on to evict). It also runs on no-engagement turns —
-	// closeTurnAndUpdateEngagement returns early then, but closure can
-	// still have evicted something. The artifact is operational
-	// (gitignored), so writing it after CommitTurn is outside any marker
-	// scope's concern. A save failure is non-fatal: log and continue,
-	// consistent with the other close-time substrate calls
-	// (recall).
-	if err := state.Ops.SaveWorkingSet(ctx, state.ActiveThreads, state.DormantThreads); err != nil {
-		_ = state.Ops.Log(ctx, memops.LogCategorySession, "working-set-save-error", memops.SanitizeDetail(err.Error()))
-	}
-
-	// Step 6: the topic-tag-stripped body is the return value; it was
-	// derived at step 3b (out has already received the same content in
-	// chunks).
-
-	// Append to History so the next turn sees the exchange, then enforce
-	// the sessionHistoryCapTurns FIFO bound. History is always
-	// appended as a user+assistant pair, so post-append the slice has
-	// even length; eviction is pair-aligned (2 messages at a time from
-	// the front) and the LLM-protocol invariant of alternating
-	// user/assistant roles is preserved.
-	state.History = append(state.History,
-		model.Message{Role: "user", Content: userInput},
-		model.Message{Role: "assistant", Content: full.Content},
-	)
-	if histCap := 2 * sessionHistoryCapTurns; len(state.History) > histCap {
-		drop := len(state.History) - histCap
-		// Drop is always even because both the append above and any
-		// prior trim leave History even-length, and histCap is even.
-		state.History = append(state.History[:0:0], state.History[drop:]...)
-	}
-
-	return body, TurnInfo{
-		PromptTokens:    full.Usage.PromptTokens,
-		TurnID:          turnID,
-		CommitDuration:  commitDur,
-		JournalDuration: journalDur,
-		GCDuration:      gcDur,
-		Barrier:         bres,
-		Telemetry:       full.Usage.Telemetry,
-	}, nil
+	return CloseTurn(ctx, t)
 }

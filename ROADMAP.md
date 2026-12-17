@@ -65,17 +65,10 @@ rule. Yes or no; adopt into CONVENTIONS if yes.
 Runner-target done-lines are written when each item is planned. A8, A9, A10 and A12 wait on the
 decisions named in them.
 
-### A3. Real runtime inversion.
-Turn the runtime into the phase entry points opencode's hooks
-trigger (prompt, context, tool deltas, turn close), exporting what `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §8
-lists. The in-process sim reproduces its baselines unchanged. The probe counterpart
-(`internal/turn/probe_phases.go` on `probe-path`) is reference only, not ported. Unblocks A5.
-(ARCHITECTURE "Hook-driven turn phases".)
-
 ### A4. Decide whether acceptance needs an opencode-in-loop rung.
 The SPEC §9.1 gate is the
 in-process four-month simulation; nothing written says whether it also needs a rung with opencode
-in the loop. Decide when A3 lands. A yes adds the rung to the SPEC §9.1 ladder and settles the
+in the loop. A yes adds the rung to the SPEC §9.1 ladder and settles the
 **Open:** A4 line there; brings back the mock model endpoint from
 `probe-path:internal/model/mockserver.go`; rebuilds the opencode driver and the `opencode`
 executor, for which `probe-path:internal/scenarios/opencode/` is reference only, not ported; and
