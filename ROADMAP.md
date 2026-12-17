@@ -342,6 +342,15 @@ requests through `session.generate`, which the plugin route passes through as op
 them, so mempro does not own what enters those requests (SPEC §1). Compose them, or state in SPEC
 why they stay outside.
 
+### B19. Tool-call order for Code Mode inner calls.
+SPEC §1.5 requires a response's tool
+results to be applied in tool-call order. A call made inside opencode's Code Mode `execute` tool
+(`tool.execute.after` with `codemode: true`) has no tool-call part of its own, and the call index
+Code Mode assigns at issue reaches no plugin hook, so those results apply at turn close in the
+order they arrive. Settle whether `tool.execute.before` fires in issue order (it depends on how
+Code Mode's script interpreter starts calls launched together) and order by it, or get the issue
+index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
+
 ---
 
 ## Near-term

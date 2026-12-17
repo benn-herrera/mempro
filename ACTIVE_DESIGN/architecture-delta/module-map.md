@@ -46,7 +46,7 @@
 **Becomes:**
 
 ```
-| `internal/opencodehook/` | the memory service: the loopback HTTP + JSON handlers the plugin calls, which drive `internal/turn` phases under one lock; per-session correlation state (registered prompts, held tool results, the turn's response text, checkpoint cadence); hook-input decoding |
-| `opencode-plugin/` | the plugin (TypeScript): forwards hooks and events, applies answers, per-RPC timeout and fail-open count; a Go file embeds its source for `mempro init` |
+| `internal/opencodehook/` | the memory service: the loopback HTTP + JSON handlers the plugin calls, which drive `internal/turn` phases under one lock; per-session correlation state (registered prompts, held tool results, the turn's response text, checkpoint cadence); hook-input decoding; the host-request channel and the embedder over it (see "Model access and inference telemetry") |
+| `opencode-plugin/` | the plugin (TypeScript): forwards hooks and events, applies answers, runs the service's host requests through opencode, per-RPC timeout and fail-open count; a Go file embeds its source for `mempro init` |
 ```
 

@@ -31,10 +31,15 @@
     order, compaction parts) and returns the turn's messages as it received them, rewriting only
     a tool result's output that its delta bounded (SPEC §3.1 "Tool output in composed requests"),
     so no field of opencode's message model is lost in transit. A test pins that decoding against
-    a `session.context` and a `tool.execute.after` input captured from opencode v2.5.1, never
+    a `session.context` and a `tool.execute.after` input captured from opencode v2.6.3, never
     hand-authored. Tool-call/tool-result pairs in the returned `messages` stay intact
     (integration-options report §4, item 4).
-  - The answer's `tools` are the hook input's, less `subagent` (SPEC §1.1).
+  - The answer's `tools` are the hook input's, less `subagent` (SPEC §1.1). The cross-session
+    tools, `opencode_session_create` and `opencode_session_prompt`, are withheld at the source
+    instead (SPEC §1.1): opencode offers them inside Code Mode's `execute` tool unless a
+    permission rule denies `execute`, so no key of the hook's `tools` names them. At setup the
+    plugin removes both from opencode's tool registry (`tool.transform`, `remove`), which takes
+    them out of every request, Code Mode included.
   - A `session.context` call that no open turn of its session accounts for (a resumed turn, a
     prompt admitted without the prompt hook, a prompt the turn could not open on, or a turn whose
     user message is missing from the input) is composed the same way with the turn's messages
@@ -97,9 +102,10 @@ so the service
 **Becomes:**
 
 ```
-- **Config.** The binary embeds the plugin's source. `mempro init` writes it to
-  `~/.config/mempro/opencode-plugin/index.ts`, and writes the settings opencode must hold
-  (`compaction.auto: false`, and that file's path in `plugins`) into opencode's global config file:
+- **Config.** The binary embeds the plugin's source. `mempro init` writes it as `index.ts` in
+  the plugin directory `~/.config/mempro/opencode-plugin/`, and writes the settings opencode must
+  hold (`compaction.auto: false`, and that directory's path in `plugins`; opencode drops a
+  configured plugin path that names a file) into opencode's global config file:
   `opencode.json` or `opencode.jsonc` in `$OPENCODE_CONFIG_DIR`, else in `opencode/` under
   `$XDG_CONFIG_HOME`, else under `~/.config`, created as JSON where none exists. A file that does
   not parse as plain JSON (comments) is left as it is (SPEC §8.1). Re-running `init` rewrites the

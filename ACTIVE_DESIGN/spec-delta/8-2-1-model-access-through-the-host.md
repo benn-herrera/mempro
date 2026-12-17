@@ -9,9 +9,11 @@
 **Becomes:**
 
 ```
-**Open:** A12a — how embeddings are requested through opencode.
+Under an opencode that offers plugins no embedding route, embedding recall is unavailable and
+recall runs symbolic-only ([§3.4](../../PROJECT_DOCS/SPEC/3-core-algorithms/3.4-recall-matching/index.md)).
 
-Not built (ROADMAP B16): requesting a judgment from opencode. Until it is, the memory service drafts no closing summary, so no thread closes under it (§3.5); threads
-stay in the active and dormant sets and in recall.
+Not built (ROADMAP B16): requesting the summarizer's draft, the clusterer's grouping and model
+judgment on recall candidates from opencode. Until it is, the memory service drafts no closing
+summary, so no thread closes under it ([§3.5](../../PROJECT_DOCS/SPEC/3-core-algorithms/3.5-closing-a-thread/index.md)); threads stay in the active and dormant sets and in
+recall.
 ```
-

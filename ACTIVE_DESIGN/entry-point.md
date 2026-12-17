@@ -1,6 +1,6 @@
 # First runnable demo: mempro composes every request under unmodified opencode
 
-A developer runs `mempro init`, starts `mempro serve`, and opens unmodified opencode v2.5.1 in a
+A developer runs `mempro init`, starts `mempro serve`, and opens unmodified opencode v2.6.3 in a
 project directory. Every model request of the session they work in is composed by mempro's memory
 service: the system part is opencode's own system text followed by the working set, the messages
 are mempro's history tail followed by the current turn's own messages, and nothing of opencode's
@@ -11,7 +11,9 @@ ceiling derived from the model's context limit as opencode reports it; a turn th
 logged, not cut. Each turn is
 recorded in mempro's store as the in-process runtime records it, and recall runs at every request
 composition, so stored content the turn's latest work points to is brought back into the request
-that needs it. The in-process simulation reproduces its baselines across the phase split.
+that needs it. Where `config.toml` names an embedding model and opencode offers an embedding
+route (as a local build of v2.6.3 adding one provides), recall also matches by embedding, requested
+through opencode; elsewhere it runs symbolic-only. The in-process simulation reproduces its baselines across the phase split.
 
 The preceding is a summary of the detailed design below. Summaries are unavoidably lossy. The summary text is not to be consistency checked. The design is authoritative.
 
@@ -25,6 +27,7 @@ Contents:
   - [§3.3 A response without a topic tag never aborts the turn](spec-delta/3-3-a-response-without-a-topic-tag-never-aborts-the-turn.md)
   - [§3.3 Empty-response fallback](spec-delta/3-3-empty-response-fallback.md)
   - [§8.2.1 Model access through the host](spec-delta/8-2-1-model-access-through-the-host.md)
+  - [§8.2.2 mempro settings: `~/.config/mempro/config.toml`](spec-delta/8-2-2-mempro-settings-config-mempro-config-toml.md)
   - [§1.6 Resume](spec-delta/1-6-resume.md)
   - [§1.1 Sessions and service runs](spec-delta/1-1-sessions-and-service-runs.md)
   - [§3.4 Recall matching](spec-delta/3-4-recall-matching.md)
@@ -50,6 +53,7 @@ Contents:
   - [Event log format](architecture-delta/event-log-format.md)
   - [Token ceiling and model context window](architecture-delta/token-ceiling-and-model-context-window.md)
   - [Recall paths (four, ordered by cost)](architecture-delta/recall-paths-four-ordered-by-cost.md)
+  - [Model access and inference telemetry](architecture-delta/model-access-and-inference-telemetry.md)
   - [Module map](architecture-delta/module-map.md)
 - [Code delta](code-delta/index.md)
   - [Invariant for the production phase split](code-delta/invariant-for-the-production-phase-split.md)

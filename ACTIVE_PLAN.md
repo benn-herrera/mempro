@@ -9,8 +9,14 @@ section states.
 
 ## Kickoff decisions
 
-- **Order.** P1 → P3 → P4 → P5 → P6 → P7, one at a time: they share one build. P2 needs the user
-  and may run at any point before P3. Nothing runs concurrently with a package that builds.
+- **Order.** P1 → P3 → P4 → P4b → P5 → P6 → P7, one at a time: they share one build. P2 needs the
+  user and may run at any point before P3. Nothing runs concurrently with a package that builds.
+- **opencode builds.** The supported release is v2.6.3. Embedding recall needs
+  `experimental.generate.embed`, which no release offers yet (opencode issue #62794), so the demo
+  (P6) runs on the local v2.6.3 build that adds it: branch `embed-v2.6.3`, commit `54e16fedfa`, in
+  `.devpro-temp/opencode-embed`. That build changes no hook input:
+  `git -C .devpro-temp/opencode-embed diff --stat v2.6.3 HEAD -- packages/plugin/src/effect packages/core/src/session packages/core/src/tool`
+  → no output. So P2 captures from released v2.6.3, and its fixtures hold for both.
 - **Lifetimes.** Every package that changes code, the harness or the README ships, so the plan ends
   with the post-plan review (P7) and its burndown. P2 is transient: its capture stays in
   `.devpro-temp/`, and P3 commits the fixtures with the test that reads them.
@@ -31,7 +37,9 @@ section states.
   it.
 - **ROADMAP.** P1 removes ticket A3 (its work lands there). P4 removes A5 and trims A12 to what is
   left: the `config.toml` template, the `search`, `deps` and `log` verbs, and editing an opencode
-  config that holds comments. B16, B17 and B18 are already in `ROADMAP.md`.
+  config that holds comments. P4b replaces ticket A12a's text with what is left of it: moving
+  embedding off the local build once opencode ships an embed route (issue #62794). B16, B17, B18
+  and B19 are already in `ROADMAP.md`.
 - **The status table.** No dispatched agent edits `ACTIVE_PLAN_STATUS.md`, whatever its dispatch;
   every brief says so.
 - **Scratch.** Every throwaway file goes in `.devpro-temp/`.
@@ -100,38 +108,46 @@ it here.
 baselines), then `just devpro-check-roadmap` and `just roadmap-check`. Cost about 316 s
 (257 + 59).
 
-## P2 — Hook-input capture from opencode v2.5.1
+## P2 — Hook-input capture from opencode v2.6.3
 
 **Lifetime:** transient. **Rating:** expert.
 
-**Purpose:** P3's decoding test reads hook inputs captured from opencode v2.5.1 and never
+**Purpose:** P3's decoding test reads hook inputs captured from opencode v2.6.3 and never
 hand-authored ([Integration shape](ACTIVE_DESIGN/architecture-delta/integration-shape.md),
 composition bullet).
 
 **Scope:** `.devpro-temp/oc-capture/` only, never committed. It holds the capture plugin, a
 throwaway project directory with its `opencode.json`, and the captured JSON files, one per hook
-call. P3 copies the files into `internal/opencodehook/testdata/opencode-v2.5.1/` and commits them
+call. P3 copies the files into `internal/opencodehook/testdata/opencode-v2.6.3/` and commits them
 with its decoding test.
 
-**Facts:**
-- opencode's CLI runs headless: `opencode run [message]` with `--model provider/model`
-  (`../opencode/packages/cli/src/commands/commands.ts:420-470`, v2.5.1).
-- A config entry may name a plugin by absolute path
-  (`../opencode/packages/core/src/plugin/module.ts:79`).
+**Facts** (the clone at `../opencode` is on the installed release's tag:
+`opencode --version` → `v2.6.3`, `git -C ../opencode describe --tags` → `v2.6.3`):
+- opencode's CLI runs headless: `opencode run [message]` with `--model provider/model#variant`
+  (`../opencode/packages/cli/src/commands/commands.ts:420-471`).
+- A config entry may name a local plugin by absolute path
+  (`../opencode/packages/core/src/plugin/module.ts:79`), and that path must be a directory: a
+  configured path that names a file is dropped with the warning "configured plugin path must be a
+  directory" (`../opencode/packages/core/src/config/plugin/source.ts:158-160`). A directory with
+  no `package.json` loads `server` or else `index` at its root
+  (`../opencode/packages/plugin/src/host.ts:48-74`).
 - A project's `opencode.json` is one config source among the global and project ones opencode
   layers (`../opencode/packages/core/src/config/discovery.ts:15`: "Eligible sources in priority
   order"; the `Sources` interface lists `global` and `project`), so the user's provider settings
   still apply.
-- `command -v opencode` for `agent-user` → only an alias that prints "use au and then opencode."
-  The agent cannot run opencode; the user runs the one capture command.
+- `command -v opencode` → `/opt/homebrew/bin/opencode`; `id -un` → the operator's login (not
+  `agent-user`). The
+  agent can run opencode; the user still runs the one capture command, because it uses a real
+  model on the user's account.
 
 **Work:**
-- Write a capture plugin that registers `session.prompt`, `session.context` and
-  `tool.execute.after`, and writes each hook input whole, unmodified, as one JSON file in a
-  directory under `.devpro-temp/oc-capture/`. It changes no hook input.
+- Write a capture plugin, as a plugin directory holding `index.ts`, that registers
+  `session.prompt`, `session.context` and `tool.execute.after`, and writes each hook input whole,
+  unmodified, as one JSON file in a directory under `.devpro-temp/oc-capture/`. It changes no hook
+  input.
 - Write a throwaway project with a small `notes.txt`, a trivial `AGENTS.md`, and an
-  `opencode.json` that names the plugin by absolute path.
-- Stop after preparing. Return the capture directory's absolute path and the exact command to run
+  `opencode.json` that names the plugin directory by absolute path.
+- Stop after preparing. Return the throwaway project's absolute path and the exact command to run
   from it:
   `opencode run --model <provider/model> "Read notes.txt, then use the edit tool to append the line done to it."`
   The session relays both to the user.
@@ -142,13 +158,8 @@ with its decoding test.
 - Check the captured files for secrets and personal data. The `<env>` block carries paths under
   the throwaway directory; a key or token must not reach P3's commit.
 
-**Needs from the user:**
-1. Readability check. With their own credentials (`au`), create any file in the capture
-   directory. The agent then confirms it can read it (`command ls -l <file>`) before the real run.
-   If it cannot, stop and report: the capture written under the user's credentials would be
-   unreadable to the agent.
-2. One run of the command above with their own opencode credentials (`au`), granting the edit if
-   opencode asks.
+**Needs from the user:** one run of the command above from the throwaway project directory,
+choosing `<provider/model>`, granting the edit if opencode asks.
 
 **Done-line:** none. The package is transient, commits nothing, and is checked by its success
 observation; P3's decoding test checks the files' fitness.
@@ -167,7 +178,8 @@ function), and P2's success observation holds: the capture files are in
 - [§8.2.3](ACTIVE_DESIGN/spec-delta/8-2-3-environment-variables.md)
 - [§3.3 missing tag](ACTIVE_DESIGN/spec-delta/3-3-a-response-without-a-topic-tag-never-aborts-the-turn.md)
 - [§3.3 empty response](ACTIVE_DESIGN/spec-delta/3-3-empty-response-fallback.md)
-- [§8.2.1](ACTIVE_DESIGN/spec-delta/8-2-1-model-access-through-the-host.md)
+- [§8.2.1](ACTIVE_DESIGN/spec-delta/8-2-1-model-access-through-the-host.md), its "Not built"
+  paragraph (no curator); the embedding paragraph is P4b's
 - [§1.6](ACTIVE_DESIGN/spec-delta/1-6-resume.md)
 - [§1.1](ACTIVE_DESIGN/spec-delta/1-1-sessions-and-service-runs.md)
 - [§1](ACTIVE_DESIGN/spec-delta/1-operating-model.md)
@@ -181,7 +193,7 @@ function), and P2's success observation holds: the capture files are in
   - [Event log format](ACTIVE_DESIGN/architecture-delta/event-log-format.md)
   - [Token ceiling](ACTIVE_DESIGN/architecture-delta/token-ceiling-and-model-context-window.md)
   - [Pinned release](ACTIVE_DESIGN/architecture-delta/pinned-release.md) (the version check:
-    v2.5.1 supported, a warning logged for any other)
+    v2.6.3 supported, a warning logged for any other)
   - [Failure handling](ACTIVE_DESIGN/architecture-delta/failure-handling.md) (refuse input that
     fails a boundary check, and log the refusal)
   - [Hook-driven turn phases](ACTIVE_DESIGN/architecture-delta/hook-driven-turn-phases.md), except
@@ -194,7 +206,7 @@ function), and P2's success observation holds: the capture files are in
   model's limits.
 - New `cmd/serve.go`. `cmd/main.go` changes only if `serve` needs a shared helper.
 - Tests in both.
-- New `internal/opencodehook/testdata/opencode-v2.5.1/`: P2's captured files, copied unchanged
+- New `internal/opencodehook/testdata/opencode-v2.6.3/`: P2's captured files, copied unchanged
   from `.devpro-temp/oc-capture/`.
 
 **Facts:**
@@ -217,10 +229,11 @@ function), and P2's success observation holds: the capture files are in
 - `boundTaskResultDeltas` (`internal/turn/livebudget.go:128`) bounds tool-result deltas. P1's
   `IngestToolResult` returns its output, which the service substitutes into the composed request's
   tool results.
-- opencode v2.5.1 hook shapes: `SessionPrompt{sessionID, messageID, prompt, delivery}` and
-  `SessionContext{system, messages, tools, options, model}`
-  (`../opencode/packages/plugin/src/effect/session.ts`). The `tool.execute.after` input carries
-  `id: Tool.CallID` and `messageID` (`effect/tool.ts`).
+- opencode v2.6.3 hook shapes: `SessionPrompt{sessionID, messageID, prompt, metadata, delivery}`
+  (`../opencode/packages/plugin/src/effect/session.ts:15-21`) and
+  `SessionContext{sessionID, model, system, messages, options, agent, tools}` (`SessionRequest`,
+  `:29-39`, `sessionID` at `:30`; extended at `:41-44`, `agent` at `:42`). The `tool.execute.after` input carries `id: Tool.CallID` and `messageID`
+  (`effect/tool.ts:36-44`).
 
 **Tests** (each named by the defect it fails on):
 - Decoding against P2's fixtures. Fails when the prompt hook's `messageID` does not locate the
@@ -257,7 +270,6 @@ function), and P2's success observation holds: the capture files are in
   - [§8.1](ACTIVE_DESIGN/spec-delta/8-1-opencode-settings.md)
   - [§3.3 missing tag](ACTIVE_DESIGN/spec-delta/3-3-a-response-without-a-topic-tag-never-aborts-the-turn.md)
   - [§3.3 empty response](ACTIVE_DESIGN/spec-delta/3-3-empty-response-fallback.md)
-  - [§8.2.1](ACTIVE_DESIGN/spec-delta/8-2-1-model-access-through-the-host.md)
   - [§1.6](ACTIVE_DESIGN/spec-delta/1-6-resume.md)
   - [§1.1](ACTIVE_DESIGN/spec-delta/1-1-sessions-and-service-runs.md)
   - [§1](ACTIVE_DESIGN/spec-delta/1-operating-model.md)
@@ -267,7 +279,6 @@ function), and P2's success observation holds: the capture files are in
 - ARCHITECTURE:
   - [Plugin route](ACTIVE_DESIGN/architecture-delta/plugin-route.md)
   - [Tense](ACTIVE_DESIGN/architecture-delta/tense.md)
-  - [Pinned release](ACTIVE_DESIGN/architecture-delta/pinned-release.md)
   - [Failure handling](ACTIVE_DESIGN/architecture-delta/failure-handling.md)
   - [Integration shape](ACTIVE_DESIGN/architecture-delta/integration-shape.md)
   - [Event observation](ACTIVE_DESIGN/architecture-delta/event-observation.md)
@@ -278,13 +289,24 @@ function), and P2's success observation holds: the capture files are in
   - [Closing a thread](ACTIVE_DESIGN/architecture-delta/closing-a-thread.md)
   - [Event log format](ACTIVE_DESIGN/architecture-delta/event-log-format.md)
   - [Token ceiling and model context window](ACTIVE_DESIGN/architecture-delta/token-ceiling-and-model-context-window.md)
-  - [Module map](ACTIVE_DESIGN/architecture-delta/module-map.md): every pair.
+
+[§8.2.1](ACTIVE_DESIGN/spec-delta/8-2-1-model-access-through-the-host.md),
+[Pinned release](ACTIVE_DESIGN/architecture-delta/pinned-release.md) and
+[Module map](ACTIVE_DESIGN/architecture-delta/module-map.md) state the embedding path too, so
+P4b applies them once it is built.
 
 **Scope:**
 - New `opencode-plugin/index.ts`, the plugin. TypeScript, importing only what the host supplies
-  (CONVENTIONS "TypeScript usage limited to plugin").
+  (CONVENTIONS "TypeScript usage limited to plugin"). At setup it removes
+  `opencode_session_create` and `opencode_session_prompt` from opencode's tool registry
+  ([Integration shape](ACTIVE_DESIGN/architecture-delta/integration-shape.md), tools bullet), then
+  logs to opencode's log whether either id remains in `tool.list()` ("Currently registered tools,
+  after every transform", `../opencode/packages/plugin/src/promise/tool.ts:86-87`), which Code
+  Mode's catalog is built from.
 - New `opencode-plugin/embed.go`, which embeds that file's source.
-- `cmd/init.go`.
+- `cmd/init.go`: it writes the embedded source as `index.ts` in the plugin directory
+  `~/.config/mempro/opencode-plugin/`, and puts that directory's path, never the file's, in
+  opencode's `plugins`.
 - `internal/opencodehook/`, only where the plugin's wire shape needs a matching change.
 - The `PROJECT_DOCS/` leaves the entries above target, listed by
   `just devpro-check-design-deltas-applied`.
@@ -296,7 +318,6 @@ function), and P2's success observation holds: the capture files are in
   - A9 (`:135`): "adjust A5's fail-open interim" → "adjust the plugin's fail-open interim".
   - A10 (`:143`): drop "(A5)" from "Needs session IDs from the plugin (A5)."
   - A12a (`:180`): "the plugin and service must meet (A5):" → "the plugin and service must meet:".
-
 **Facts:**
 - `git grep -n 'go:embed' -- '*.go'` → no output. P4 adds the first `//go:embed`.
 - `cmd/init.go:47` `rootCmd.AddCommand(initCmd)`. Its `RunE` calls `ops.Init` after the format
@@ -307,22 +328,145 @@ function), and P2's success observation holds: the capture files are in
   `opencode.json` or `opencode.jsonc` (`core/src/config/discovery.ts:13`). The keys are
   `compaction.auto` (`core/src/config/normalize.ts:402`) and `plugins`, a list of strings or
   `{package, options}` entries (`packages/schema/src/config/plugin.ts`).
+- A local entry in `plugins` must name a directory: opencode drops a file path with the warning
+  "configured plugin path must be a directory"
+  (`../opencode/packages/core/src/config/plugin/source.ts:158-160`). A directory with no
+  `package.json` loads `server` or else `index` at its root
+  (`../opencode/packages/plugin/src/host.ts:48-74`), so `index.ts` in the plugin directory needs no
+  manifest.
+- The cross-session tools never appear as keys of the `session.context` hook's `tools`:
+  - Both register with a `codemode` option
+    (`../opencode/packages/core/src/tool/plugin/cross-session.ts:96,136`), so they go inside Code
+    Mode's `execute` tool whenever Code Mode is available
+    (`../opencode/packages/core/src/tool.ts:638-641`), which is whenever no permission rule denies
+    `execute` (`../opencode/packages/core/src/tool.ts:928-929`). The hook's `tools` are the
+    snapshot's direct tools plus `execute` (`../opencode/packages/core/src/tool.ts:696-701`;
+    `../opencode/packages/core/src/session/model-request.ts:511`).
+  - Their registry ids are `opencode_session_create` and `opencode_session_prompt`: namespace
+    `opencode.session` with `.` as `_`, then the name
+    (`../opencode/packages/core/src/tool/runtime.ts:406-408`;
+    `../opencode/packages/core/src/tool/plugin/cross-session.ts:91,131`).
+  - A plugin removes a tool from the registry through the `tool` domain's `transform` editor,
+    `remove(id)` (`../opencode/packages/plugin/src/promise/tool.ts:48,84`;
+    `../opencode/packages/core/src/tool.ts:589-592`). Transforms apply in registration order
+    (`../opencode/packages/core/src/state.ts:197-199`), and a configured plugin sets up after
+    opencode's internal `pre` plugins, which include the cross-session tools
+    (`../opencode/packages/core/src/plugin/supervisor.ts:94-98`;
+    `../opencode/packages/core/src/plugin/internal.ts:266`). So the removal runs after they are
+    added.
+  - `subagent` registers with `codemode: false`
+    (`../opencode/packages/core/src/tool/plugin/subagent.ts:88`), so it stays a direct key, and the service drops
+    it from the answer's `tools`.
 - The plugin context gives `app.version` (`packages/plugin/src/app.ts`) and
   `model.get(providerID, modelID)` returning `limit.context` and `limit.output`
-  (`packages/plugin/src/promise/model.ts:10`; `packages/schema/src/model.ts:167-171`).
+  (`packages/plugin/src/promise/model.ts:10`; `packages/schema/src/model.ts:196-200`).
 - The prototype plugin is reference only:
   `git show probe-path:opencode-plugin/index.ts`. Not ported.
 
 **Tests** (each named by the defect it fails on):
-- `init` with no opencode config writes `compaction.auto: false` and the plugin path in `plugins`.
-  With a plain-JSON config it keeps every other key. With a config holding comments it leaves the
-  file byte-identical and fails. Fails when a user's opencode config is lost or rewritten.
+- `init` with no opencode config writes `compaction.auto: false` and the plugin directory's path
+  in `plugins`, and that directory holds `index.ts`. With a plain-JSON config it keeps every other
+  key. With a config holding comments it leaves the file byte-identical and fails. Fails when a
+  user's opencode config is lost or rewritten, or when `plugins` names a file, which opencode
+  drops.
 - The embedded plugin source carries the service's default `MEMPRO_SERVICE_ADDR`. Fails when the
   plugin and the service disagree on the address.
 
 **Not checked by a runner target:** the plugin's TypeScript and its wire contract with the
-service. Nothing runs opencode in the loop (ROADMAP A4, B17). The P6 demo walkthrough and the
+service, the registry removal of the cross-session tools included. Nothing runs opencode in the loop (ROADMAP A4, B17). The P6 demo walkthrough and the
 post-plan review's `devpro:typescript-coder` seat cover it.
+
+**Done-line:** `just test`, `just docs-check-links`, `just devpro-check-roadmap`,
+`just roadmap-check`. Cost about 257 s.
+
+## P4b — Embeddings through the host
+
+**Lifetime:** shipped. **Rating:** expert.
+
+**Precondition:** P4 has landed.
+
+**Implements and applies verbatim:**
+- [SPEC §8.2.1](ACTIVE_DESIGN/spec-delta/8-2-1-model-access-through-the-host.md)
+- [§8.2.2](ACTIVE_DESIGN/spec-delta/8-2-2-mempro-settings-config-mempro-config-toml.md)
+- [ARCHITECTURE Model access and inference telemetry](ACTIVE_DESIGN/architecture-delta/model-access-and-inference-telemetry.md)
+- [Pinned release](ACTIVE_DESIGN/architecture-delta/pinned-release.md)
+- [Module map](ACTIVE_DESIGN/architecture-delta/module-map.md): every pair.
+
+It builds the symbolic fallback the second pair of
+[§3.4 Recall matching](ACTIVE_DESIGN/spec-delta/3-4-recall-matching.md) states; P5 applies that
+leaf.
+
+**Scope:**
+- `internal/opencodehook/`: the host-request channel (the plugin's long-poll and its result
+  post), a `model.Embedder` over it that also serves queries with purpose `query`, and installing
+  `measure.NewService(ops, embedder)` as the session `State`'s `Recaller` when `[embedding] model`
+  is set; `Prepare` starts when the plugin first attaches with the model listed. The service names
+  the embedding reference and vector length in its answer to the plugin's setup call, tracks the
+  availability state ("Unavailable" in the Model access entry) and logs each change of it once.
+- `cmd/serve.go`: read the `[embedding]` table of `~/.config/mempro/config.toml` (`model`,
+  `vectorLength`); no other key. A missing file or table means symbolic-only recall.
+- `opencode-plugin/index.ts`: take the embedding reference from the service's setup answer;
+  attach to the channel once `ctx.experimental.generate.embed` exists, wait up to 30 seconds for
+  `model.get` to list the model, and report it unknown if not; run each embed request and post its
+  vectors or its error, telling an unknown model from other failures.
+- `internal/model/client.go`: an optional query-embedding interface beside `Embedder`, which an
+  embedder that distinguishes queries implements, and an error value by which an embedder reports
+  itself unavailable.
+- `internal/recall/measure/measure.go`: `embedQuery` uses the query interface where the embedder
+  offers it, and logs no `recall.embed-error` for the unavailable error. No other recall change.
+- `internal/prompt/`: the Qwen3-Embedding query instruction. It is a durable model-facing text, so
+  it gets `devpro:prompt-engineer` review before the package lands.
+- `ROADMAP.md`: replace ticket A12a's text with what is left: move embedding off the local build
+  once opencode ships an embed route (opencode issue #62794), and pin that release (ARCHITECTURE
+  "Pinned release").
+- The `PROJECT_DOCS/` leaves the entries above target, listed by
+  `just devpro-check-design-deltas-applied`.
+
+**Facts:**
+- `internal/recall/measure/measure.go:434`
+  `func NewService(ops memops.MemoryOps, embedder model.Embedder) *Service`: the incumbent recall
+  service with its background indexer and `.recall-cache` sidecars. `Prepare` (`:456`) builds the
+  index; before it runs, the snapshot is empty (`:441`), so recall works symbolic-only.
+- `embedQuery` (`measure.go:1155-1168`) embeds the query through `Embed` and on failure logs
+  `recall.embed-error` (`:1164`) and returns no vector, so the recall runs symbolic-only. That is
+  the fallback SPEC §3.4 states; P4b adds no second one.
+- `internal/model/client.go:43` `type Embedder interface { Embed(ctx, texts []string) ([][]float64, error) }`
+  carries no purpose. Its users (`git grep -ln 'model.Embedder' -- '*.go'`) →
+  `internal/recall/measure/measure.go`, `veccache.go`, `deadzone_inflight_internal_test.go`,
+  `incremental_flush_internal_test.go`, `internal/scenarios/sim/slowembed_test.go`,
+  `tagfidelity.go`. The interface is unchanged, so none of them changes. The query interface is
+  optional, as the harness's optional `Recaller` interfaces are
+  (`internal/scenarios/harness.go:47-108`), so `MockEmbedder` and the sim keep their behaviour and
+  the baselines do not move.
+- opencode sets plugins up as internal `pre`, then configured plugins, then internal `post`
+  (`../opencode/packages/core/src/plugin/supervisor.ts:94-98`), and configured providers come
+  from `ConfigProviderPlugin`, a `post` plugin (`../opencode/packages/core/src/plugin/internal.ts:298`).
+  So the plugin's setup runs before the embedding model is listed, and it waits for `model.get`.
+- `internal/turn/turn.go:51` `Recaller measure.Recaller` is an exported `State` field;
+  `NewState` defaults it to `measure.NewService(ops, nil)` (`turn.go:280`).
+- `git grep -n 'config.toml' -- '*.go'` → no output: nothing reads it yet.
+  `github.com/BurntSushi/toml` is already a dependency (`go.mod`, used by
+  `internal/store/homeformat.go`); no dependency is added.
+- The local build's plugin API (`.devpro-temp/opencode-embed`, commit `54e16fedfa`):
+  `ctx.experimental.generate.embed({ model: { providerID, id, variant? }, input: string[], dimensions?, purpose?: "query" | "document" })`
+  returns `{ embeddings: number[][], cost?, tokens?, native? }`
+  (`packages/schema/src/generate.ts:370-394`; `packages/plugin/src/promise/adapter.ts:413`). It
+  resolves the model with `resolveEmbedding` and fails when the reference names no enabled
+  `type: "embedding"` model (`packages/core/src/generate.ts`, `Generate.embed`).
+
+**Tests** (each named by the defect it fails on):
+- A query embedding with no plugin attached fails without waiting for its timeout (well under
+  2 s), and the composition completes with symbolic-only recall. Fails when composition waits on an
+  absent plugin.
+- A query to a Qwen3-Embedding model carries the instruction and purpose `query`; a document batch
+  carries neither instruction nor purpose `query`. Fails when queries and documents embed alike.
+- After the plugin reports the model unknown, the service sends no embed request until the plugin
+  next attaches; across several compositions it logs one `recall.embed-error
+  reason=unknown-model` line and no per-composition line. Fails when every recall re-requests or
+  re-logs the same unavailability.
+
+**Not checked by a runner target:** the plugin's channel loop and its `embed` call. P6's demo run
+covers them on the local build.
 
 **Done-line:** `just test`, `just docs-check-links`, `just devpro-check-roadmap`,
 `just roadmap-check`. Cost about 257 s.
@@ -331,7 +475,7 @@ post-plan review's `devpro:typescript-coder` seat cover it.
 
 **Lifetime:** shipped. **Rating:** expert.
 
-**Precondition:** P4 has landed.
+**Precondition:** P4b has landed.
 
 **Implements and applies verbatim:**
 - [SPEC §3.4 Recall matching](ACTIVE_DESIGN/spec-delta/3-4-recall-matching.md)
@@ -405,18 +549,21 @@ Cost about 1011 s (257 + 59 + 636 + 59).
 **Work:** the demo steps, in order:
 1. `just build`.
 2. `bin/mempro init`, which writes opencode's settings and the plugin.
-3. Start `bin/mempro serve`, in its own terminal, before opencode.
-4. Open opencode v2.5.1 in one project directory.
+3. For embedding recall: name the embedding model in `~/.config/mempro/config.toml`
+   (`[embedding] model = "<provider>/<model>"`), and give opencode that provider with the model
+   marked `type: "embedding"`.
+4. Start `bin/mempro serve`, in its own terminal, before opencode.
+5. Open opencode in one project directory: released v2.6.3 runs the demo with symbolic-only
+   recall; embedding recall needs an opencode with `experimental.generate.embed`, which today is a
+   local v2.6.3 build adding it (opencode issue #62794). The README says so plainly.
 
 What the demo does not do, each with the ROADMAP item that holds it:
-- one session at a time (B5);
+- one session at a time, and no cross-session tools (B5);
 - no subagents (B6);
 - no thread closes (B16);
 - `/goal` uncomposed (B18);
 - injections between turns not carried (A6);
-- recall uses the symbolic signal only, with no embeddings, because the service holds no embedder
-  (A12a). The demo's recall step works without them: symbolic recall alone fetches a thread whose
-  symbols the turn shares.
+- embedding recall on released opencode (A12a: no released embed route yet).
 
 **Facts:**
 - `grep -n '^## ' README.md` → `:13 Why`, `:24 Developer`,
@@ -432,17 +579,27 @@ What the demo does not do, each with the ROADMAP item that holds it:
 
 **Demo run (the user's, in P2's form).** The agent prepares a throwaway project in
 `.devpro-temp/demo/` holding a few small files, then stops. It returns the absolute paths and the
-steps exactly as the new README states them, which the session relays. The user then:
-1. runs `bin/mempro init` and starts `bin/mempro serve` with `MEMPRO_HOME` set to
-   `.devpro-temp/demo/home`, using their own credentials (`au`);
-2. opens opencode v2.5.1 in the project and works one line of tasking. The opening task names a
+steps exactly as the new README states them, which the session relays. The project's
+`opencode.json` gives opencode the embedding provider, copied from the local build's probe
+config (`.devpro-temp/opencode-embed-work/xdg/config/opencode/opencode.json`: provider `reaper`,
+OpenAI-compatible at `http://reaper.local:4000/v1`, model `Qwen3-Embedding-8B` with
+`type: "embedding"`). The user then:
+1. runs `bin/mempro init`, sets `[embedding] model = "reaper/Qwen3-Embedding-8B"` in
+   `~/.config/mempro/config.toml`, and starts `bin/mempro serve` with `MEMPRO_HOME` set to
+   `.devpro-temp/demo/home`;
+2. opens the local build
+   (`.devpro-temp/opencode-embed-work/dist/cli-darwin-arm64/bin/opencode`, branch `embed-v2.6.3`,
+   commit `54e16fedfa`) in the project and works one line of tasking. The opening task names a
    distinctive identifier, the following tasks move on to at least three other topics, and a last
    task returns to that identifier;
 3. reports back.
 
 The session resumes the same agent, which reads the demo store's event log. **Success:** one
 `context.modified source=user.prompt` line per prompt sent; at least one `recall.accept` line on
-the last task's turn naming the opening task's thread; no `session.uncaptured-request` line. The
+the last task's turn naming the opening task's thread; no `session.uncaptured-request` line; no
+`recall.embed-error` line, so every recall query had its embedding; opencode's log holds the
+plugin's setup line showing neither `opencode_session_*` id in `tool.list()`, so Code Mode's
+`execute` catalog cannot offer them. The
 store's turn repository (`git --git-dir=.devpro-temp/demo/home/.git-daily log --oneline`; ARCHITECTURE
 "Store directory layout") holds one commit per recorded turn of the day. A failure is a finding for P7, not a README edit.
 
@@ -453,11 +610,12 @@ observation. Cost under 1 s for the check; the demo run is the user's time.
 
 **Lifetime:** persistent. **Rating:** expert.
 
-The post-plan reviewers review P1–P6, following `devpro:development`
+The post-plan reviewers review P1–P6 and P4b, following `devpro:development`
 `references/post-plan-review.md`:
 - `devpro:go-coder`, for `internal/turn`, `internal/opencodehook`, `internal/scenarios` (the
-  harness files P5 edits; CONVENTIONS "Sim harness gates"), `internal/version` (wherever the PATCH
-  bump lands), `cmd` and `opencode-plugin/embed.go`;
+  harness files P5 edits; CONVENTIONS "Sim harness gates"), `internal/recall/measure`,
+  `internal/model`, `internal/prompt`, `internal/version` (wherever the PATCH bump lands), `cmd`
+  and `opencode-plugin/embed.go`;
 - `devpro:typescript-coder`, for `opencode-plugin/index.ts`;
 - `devpro:architect`, for structure and the project documents' claims about the code;
 - `devpro:prompt-engineer`, for the project documents and `ROADMAP.md`;

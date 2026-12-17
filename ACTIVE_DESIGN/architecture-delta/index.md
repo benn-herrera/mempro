@@ -17,4 +17,5 @@ Contents:
 - [Event log format](event-log-format.md)
 - [Token ceiling and model context window](token-ceiling-and-model-context-window.md)
 - [Recall paths (four, ordered by cost)](recall-paths-four-ordered-by-cost.md)
+- [Model access and inference telemetry](model-access-and-inference-telemetry.md)
 - [Module map](module-map.md)

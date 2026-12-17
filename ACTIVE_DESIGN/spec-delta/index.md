@@ -9,6 +9,7 @@ Contents:
 - [§3.3 A response without a topic tag never aborts the turn](3-3-a-response-without-a-topic-tag-never-aborts-the-turn.md)
 - [§3.3 Empty-response fallback](3-3-empty-response-fallback.md)
 - [§8.2.1 Model access through the host](8-2-1-model-access-through-the-host.md)
+- [§8.2.2 mempro settings: `~/.config/mempro/config.toml`](8-2-2-mempro-settings-config-mempro-config-toml.md)
 - [§1.6 Resume](1-6-resume.md)
 - [§1.1 Sessions and service runs](1-1-sessions-and-service-runs.md)
 - [§3.4 Recall matching](3-4-recall-matching.md)

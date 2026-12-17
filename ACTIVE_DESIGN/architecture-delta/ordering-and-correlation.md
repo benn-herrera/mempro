@@ -14,7 +14,11 @@ The prototype reads each call's position from the id its mock executor assigns (
 Call order is the order of the tool-call parts in the response's assistant message, read
   from the next `session.context` input and matched to held results by call id
   (`tool.execute.after` `id`). A result still held at turn close, when no step followed it,
-  applies in plugin sequence order.
+  applies in plugin sequence order. A call that Code Mode's `execute` tool makes
+  (`tool.execute.after` with `codemode: true`) has no tool-call part of its own, so its result is
+  held to turn close and applied there in plugin sequence order, which is the order the results
+  arrived. Not built (ROADMAP B19): applying those results in tool-call order, as SPEC §1.5
+  requires; calls a script runs together can complete in either order.
 ```
 
 **As it stands:**
