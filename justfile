@@ -554,8 +554,8 @@ docs-check-links:
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links PROJECT_DOCS
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links README.md
 
-# PLUGIN_TOOLS holds the plugin tests' one package, effect, pinned to released
-# v2.6.3's own version: test tooling, not a plugin dependency. It lives under
+# PLUGIN_TOOLS holds the plugin tests' one package, effect, pinned to the
+# version the opencode release the host side follows supplies: test tooling, not a plugin dependency. It lives under
 # bin/ because opencode-plugin/ ships index.ts alone.
 PLUGIN_TOOLS := justfile_directory() / BINDIR / "plugin-tools"
 
