@@ -537,9 +537,11 @@ clean:
 # just ROADMAP_FILE=.devpro-temp/roadmap-before.md roadmap-check
 ROADMAP_FILE := "ROADMAP.md"
 
+INSTALLED_DEVPRO_SH := ".claude/skills/devpro/tools/devpro.sh"
+
 # Check ROADMAP.md's shape: no bold or bullet item outside a ticket, no checked-off item.
 roadmap-check:
-    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-roadmap '{{ ROADMAP_FILE }}'
+    {{ quote(justfile_directory() / INSTALLED_DEVPRO_SH) }} check-roadmap '{{ ROADMAP_FILE }}'
     awk '/^[[:space:]]*(```|~~~)/ { f = !f } \
          !f && /^##?[^#]/ { t = 0 } \
          !f && /^###[^#]/ { t = 1 } \
@@ -551,8 +553,8 @@ roadmap-check:
 
 # Check that every relative link in PROJECT_DOCS/ and README.md resolves.
 docs-check-links:
-    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links PROJECT_DOCS
-    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links README.md
+    {{ quote(justfile_directory() / INSTALLED_DEVPRO_SH) }} check-links PROJECT_DOCS
+    {{ quote(justfile_directory() / INSTALLED_DEVPRO_SH) }} check-links README.md
 
 # PLUGIN_TOOLS holds the plugin tests' one package, effect, pinned to the
 # version the opencode release the host side follows supplies: test tooling, not a plugin dependency. It lives under
@@ -579,4 +581,4 @@ plugin-test:
     bun install --cwd {{ quote(PLUGIN_TOOLS) }} --silent < /dev/null
     bun test --tsconfig-override={{ quote(PLUGIN_TOOLS / "tsconfig.json") }} {{ quote(justfile_directory() / "opencode-plugin") }}
 
-import? '.opencode/plugins/devpro/tools/runner-snippets/devpro.just'
+import? '.claude/skills/devpro/tools/runner-snippets/devpro.just'
