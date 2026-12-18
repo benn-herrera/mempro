@@ -8,11 +8,12 @@ import (
 	"mempro/internal/model"
 )
 
-// envelope is the body of every plugin call: the plugin's sequence number,
-// what the plugin adds from its own context, and the hook input or event
-// as opencode gave it.
+// envelope is the body of every plugin call: the plugin's sequence number
+// and the plugin load that numbered it, what the plugin adds from its own
+// context, and the hook input or event as opencode gave it.
 type envelope struct {
 	Seq       int64           `json:"seq"`
+	Load      string          `json:"load"`
 	Directory string          `json:"directory"`
 	Limit     modelLimit      `json:"limit"`
 	Version   string          `json:"version"`

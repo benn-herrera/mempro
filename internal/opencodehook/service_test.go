@@ -67,7 +67,14 @@ func (h *harness) post(path string, input any, limit modelLimit) []byte {
 		}
 	}
 	h.seq++
-	body, err := json.Marshal(envelope{Seq: h.seq, Directory: h.dir, Limit: limit, Input: raw})
+	return h.postEnvelope(path, envelope{Seq: h.seq, Directory: h.dir, Limit: limit, Input: raw})
+}
+
+// postEnvelope sends env to the hook path as given and returns the answer
+// body; a refusal fails the test.
+func (h *harness) postEnvelope(path string, env envelope) []byte {
+	h.t.Helper()
+	body, err := json.Marshal(env)
 	if err != nil {
 		h.t.Fatalf("marshal envelope: %v", err)
 	}
@@ -333,6 +340,45 @@ func TestAnswerWithholdsSubagent(t *testing.T) {
 	}
 	if _, ok := ans.Tools["read"]; !ok {
 		t.Error("answer dropped read along with subagent")
+	}
+}
+
+// TestComposedAnswerKeepsEmptyTools fails when an empty field is dropped
+// from a composed answer, which the plugin refuses.
+func TestComposedAnswerKeepsEmptyTools(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	body := h.post("context", map[string]any{"sessionID": "ses_1", "system": []any{},
+		"messages": []any{userMsg("u1", "first prompt")}, "tools": map[string]any{"subagent": map[string]any{}}}, modelLimit{})
+	var ans map[string]json.RawMessage
+	if err := json.Unmarshal(body, &ans); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(ans["tools"]); got != "{}" {
+		t.Errorf("tools = %q; want {}", got)
+	}
+}
+
+// TestRetriedEventAppliedOnce fails when a retried event duplicates
+// response text.
+func TestRetriedEventAppliedOnce(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	h.compose(userMsg("u1", "first prompt"))
+	raw, err := json.Marshal(map[string]any{"type": "session.text.ended",
+		"data": map[string]any{"sessionID": "ses_1", "assistantMessageID": "a1", "text": "first answer"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.seq++
+	env := envelope{Seq: h.seq, Load: "load-1", Directory: h.dir, Input: raw}
+	h.postEnvelope("event", env)
+	h.postEnvelope("event", env)
+	h.event("session.execution.succeeded", "", "")
+
+	got := h.history()
+	if last := got[len(got)-1]; last.Content != "first answer" {
+		t.Errorf("response = %q; want %q", last.Content, "first answer")
 	}
 }
 

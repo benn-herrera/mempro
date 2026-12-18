@@ -14,7 +14,7 @@
 | P8 | landed | expert | persistent | aecd6ecce421ed2d9 aa2b41beff92f8339 | burndown items P9–P18 drafted from ACTIVE_PLAN_REVIEW.md groups I1–I13; D1–D7 held for the next design |
 | P4b | landed | expert | shipped | a20c8134a13c0e6b4 a20b5f2de947f63a3 afb84972c061370ac |  |
 | P9 | landed | expert | shipped | a70158724207b1612 a5bc8e668d98cf60d | image media parts travel as handles; plugin-test target and tests added |
-| P10 | dispatchable | expert | shipped |  |  |
+| P10 | landed | expert | shipped | a6c17ecdbc96d84fe a9bca677670ff41fa | composed answers keep empty fields; events stamped with load, retried when unanswered, deduplicated by the service |
 | P11 | dispatchable | expert | shipped |  |  |
 | P12 | dispatchable | expert | shipped |  |  |
 | P13 | dispatchable | expert | shipped |  |  |

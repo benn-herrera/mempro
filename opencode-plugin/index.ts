@@ -13,6 +13,8 @@ import type { SessionContext, SessionRequestMessage } from "@opencode/plugin/eff
 const DEFAULT_SERVICE_ADDR = "127.0.0.1:47820"
 
 const RPC_TIMEOUT_MS = 10_000
+// Waits before each re-post of an event that got no HTTP answer.
+const EVENT_RETRY_WAITS_MS = [1_000, 2_000, 4_000] as const
 
 // The service holds a long-poll for up to 25 s; the poll's own timeout must outlast that.
 const POLL_TIMEOUT_MS = 35_000
@@ -47,7 +49,7 @@ type ContextAnswer =
     }
 
 // `status` is absent where no answer arrived (a transport error or timeout).
-type PostResult =
+export type PostResult =
   | { readonly ok: true; readonly status: number; readonly body: unknown }
   | { readonly ok: false; readonly status?: number; readonly error: string }
 
@@ -215,6 +217,23 @@ export function parseContextAnswer(body: unknown, media: readonly unknown[]): Co
   return { composed, system, messages, tools, maxTokens }
 }
 
+// Re-runs `attempt` after each wait while it gets no HTTP answer; an answer of any status ends it.
+// The service drops a re-post it already applied, so `attempt` must post the same envelope each time.
+export function retryUnanswered<E, R>(
+  attempt: Effect.Effect<PostResult, E, R>,
+  wait: (ms: number) => Effect.Effect<void> = (ms) => Effect.sleep(ms),
+): Effect.Effect<PostResult, E, R> {
+  return Effect.gen(function* () {
+    let res = yield* attempt
+    for (const ms of EVENT_RETRY_WAITS_MS) {
+      if (res.ok || res.status !== undefined) return res
+      yield* wait(ms)
+      res = yield* attempt
+    }
+    return res
+  })
+}
+
 const plugin: Plugin.Plugin = {
   id: "mempro",
   effect: (ctx) =>
@@ -223,6 +242,7 @@ const plugin: Plugin.Plugin = {
       const base = `http://${address}`
       const directory = ctx.location.directory
       const version = ctx.app.version
+      const load = crypto.randomUUID()
       let seq = 0
       let failOpen = 0
 
@@ -232,20 +252,21 @@ const plugin: Plugin.Plugin = {
           return Effect.logWarning("mempro: fail-open", { hook, failOpen, error })
         }).pipe(Effect.as(undefined))
 
+      const send = (path: string, envelope: Envelope) =>
+        Effect.promise((signal) => post(`${base}/${path}`, { ...envelope, load }, RPC_TIMEOUT_MS, signal))
+
       // Resolves to the parsed answer, or to undefined once the failure is counted and logged.
-      const call = <T>(
-        path: string,
-        envelope: Envelope,
-        parse: (body: unknown) => T | undefined,
-      ): Effect.Effect<T | undefined> =>
-        Effect.promise((signal) => post(`${base}/${path}`, envelope, RPC_TIMEOUT_MS, signal)).pipe(
-          Effect.flatMap((res) => {
-            if (!res.ok) return failedOpen(path, res.error)
-            const answer = parse(res.body)
-            if (answer === undefined) return failedOpen(path, "answer does not match the wire shape")
-            return Effect.succeed(answer)
-          }),
-        )
+      const settle =
+        <T>(path: string, parse: (body: unknown) => T | undefined) =>
+        (res: PostResult): Effect.Effect<T | undefined> => {
+          if (!res.ok) return failedOpen(path, res.error)
+          const answer = parse(res.body)
+          if (answer === undefined) return failedOpen(path, "answer does not match the wire shape")
+          return Effect.succeed(answer)
+        }
+
+      const call = <T>(path: string, envelope: Envelope, parse: (body: unknown) => T | undefined) =>
+        send(path, envelope).pipe(Effect.flatMap(settle(path, parse)))
 
       const ignoreAnswer = (): true => true
 
@@ -440,7 +461,11 @@ const plugin: Plugin.Plugin = {
       // Each event takes its sequence number as it is delivered; forwarding is sequential, so the
       // service sees a turn's text and step events before its execution event.
       yield* ctx.event.subscribe({ types: FORWARDED_EVENTS }).pipe(
-        Stream.runForEach((event) => call("event", { seq: seq++, version, input: event }, ignoreAnswer)),
+        Stream.runForEach((event) =>
+          retryUnanswered(send("event", { seq: seq++, version, input: event })).pipe(
+            Effect.flatMap(settle("event", ignoreAnswer)),
+          ),
+        ),
         Effect.catchCause((cause) =>
           Effect.logWarning("mempro: event subscription ended", { error: Cause.pretty(cause) }),
         ),

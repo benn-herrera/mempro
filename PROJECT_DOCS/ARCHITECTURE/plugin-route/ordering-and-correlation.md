@@ -12,7 +12,14 @@
   arrived. Not built (ROADMAP B19): applying those results in tool-call order, as SPEC §1.5
   requires; calls a script runs together can complete in either order.
 - **Sequence numbers are taken in the plugin as each event arrives,** with forwarding chained,
-  because RPCs can reach the service out of order (probe results §6, lesson 6).
+  because RPCs can reach the service out of order (probe results §6, lesson 6). Every envelope
+  also carries `load`, an identifier drawn once per plugin load, which scopes its `seq`. An event
+  call that gets no HTTP answer (a transport error or a timeout) is re-posted unchanged, same
+  `load` and `seq`, up to 3 times after waits of 1, 2 and 4 seconds, before the next event is
+  forwarded; a call answered with any HTTP status is not retried, and after the last attempt the
+  plugin fails open. The service keeps, per `load`, the highest event `seq` it applied and answers
+  an event envelope at or below it without applying it, so a retry whose first post did arrive
+  is not applied twice. An envelope with no `load` is always applied.
 - **Events correlate by opencode message ID,** not by "the current turn", so a resumed execution's
   late events cannot close another turn (resume probe §5.3, item 3). A `session.text.ended` or
   `session.step.ended` event whose `assistantMessageID` belongs to a closed turn (one whose

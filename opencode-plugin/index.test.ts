@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import captured from "./testdata/opencode-v2.6.3/session.context-media.json" with { type: "json" }
-import { encodeMessageMedia, parseContextAnswer } from "./index.ts"
+import { Effect } from "effect"
+import { encodeMessageMedia, parseContextAnswer, type PostResult as Result, retryUnanswered } from "./index.ts"
 
 interface MediaSource {
   readonly type: string
@@ -72,5 +73,35 @@ describe("context call media", () => {
     const { messages: sent, media } = encodeMessageMedia(hostMessages())
     const answer = parseContextAnswer(answerReturning(sent), media.slice(0, -1))
     expect(answer).toBeUndefined()
+  })
+})
+
+describe("event forwarding retry", () => {
+  function scripted(results: readonly Result[]) {
+    let calls = 0
+    const waits: number[] = []
+    const attempt = Effect.sync(() => {
+      const res = results[calls++]
+      if (res === undefined) throw new Error("posted more often than scripted")
+      return res
+    })
+    const wait = (ms: number) => Effect.sync(() => void waits.push(ms))
+    return { run: () => Effect.runPromise(retryUnanswered(attempt, wait)), calls: () => calls, waits }
+  }
+
+  test("an event whose call got no answer is delivered by a retry", async () => {
+    const delivered: Result = { ok: true, status: 200, body: {} }
+    const s = scripted([{ ok: false, error: "connection refused" }, delivered])
+    expect(await s.run()).toBe(delivered)
+    expect(s.calls()).toBe(2)
+    expect(s.waits).toEqual([1_000])
+  })
+
+  test("a refused event is not retried", async () => {
+    const s = scripted([{ ok: false, status: 422, error: "HTTP 422: refused" }])
+    const res = await s.run()
+    expect(res.ok).toBe(false)
+    expect(s.calls()).toBe(1)
+    expect(s.waits).toEqual([])
   })
 })

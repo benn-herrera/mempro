@@ -71,6 +71,7 @@ type Service struct {
 	sessions map[string]*session
 	open     *openTurn
 	recaller *measure.Service // the embedding recaller once its index is built
+	eventSeq map[string]int64 // highest event seq applied, by plugin load
 
 	prepMu    sync.Mutex
 	preparing bool
@@ -115,7 +116,7 @@ type heldTool struct {
 // reconciled, requesting embeddings from embedding's model through the
 // plugin where one is named.
 func New(ops memops.MemoryOps, embedding Embedding) *Service {
-	s := &Service{ops: ops, embedding: embedding, sessions: map[string]*session{}}
+	s := &Service{ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{}}
 	if embedding.Model != "" {
 		s.host = newHostChannel(ops, embedding, s.prepareRecall)
 	}
@@ -307,9 +308,9 @@ func (s *Service) prompt(_ context.Context, env envelope) (any, error) {
 
 type contextAnswer struct {
 	Composed  bool                       `json:"composed"`
-	System    []textPart                 `json:"system,omitempty"`
-	Messages  []json.RawMessage          `json:"messages,omitempty"`
-	Tools     map[string]json.RawMessage `json:"tools,omitempty"`
+	System    []textPart                 `json:"system"`
+	Messages  []json.RawMessage          `json:"messages"`
+	Tools     map[string]json.RawMessage `json:"tools"`
 	MaxTokens int                        `json:"maxTokens,omitempty"`
 }
 
@@ -643,10 +644,20 @@ func (o *openTurn) markClosed() {
 	}
 }
 
+// event applies one forwarded session event. A load forwards its events
+// one at a time in seq order, so an envelope at or below its load's
+// highest applied seq is a retried duplicate and is dropped; an envelope
+// with no load is always applied.
 func (s *Service) event(ctx context.Context, env envelope) (any, error) {
 	var ev eventInput
 	if err := json.Unmarshal(env.Input, &ev); err != nil {
 		return nil, fmt.Errorf("event input: %w", err)
+	}
+	if env.Load != "" {
+		if last, ok := s.eventSeq[env.Load]; ok && env.Seq <= last {
+			return struct{}{}, nil
+		}
+		s.eventSeq[env.Load] = env.Seq
 	}
 	o := s.open
 	if o == nil || o.session.id != ev.Data.SessionID {
