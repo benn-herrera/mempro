@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -247,6 +249,86 @@ func TestQueryAndDocumentEmbedDifferently(t *testing.T) {
 	if d.Purpose != "document" {
 		t.Errorf("document request purpose = %q; want document", d.Purpose)
 	}
+}
+
+// TestFailedIndexBuildRetriesAtReattach fails when a thread the first
+// index build failed to embed is not indexed when the plugin attaches
+// again.
+func TestFailedIndexBuildRetriesAtReattach(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		instance string
+		// lapse stands for a gap longer than detachGrace after a poll
+		// that ended without the plugin disconnecting.
+		lapse bool
+	}{
+		{name: "same instance after the grace", instance: "i1", lapse: true},
+		{name: "new instance", instance: "i2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, url := newChannelHarness(t, "lab/embed-small")
+			h.turn(1, "why does the parser drop the trailing token")
+			var failing atomic.Bool
+			var embedded atomic.Int32
+			failing.Store(true)
+			answer := func(r embedRequest) hostResult {
+				if r.Purpose != "document" {
+					return vectors(r)
+				}
+				if failing.Load() {
+					return hostResult{Error: &hostError{Kind: "failed", Message: "provider error"}}
+				}
+				embedded.Add(1)
+				return vectors(r)
+			}
+			p := attachPlugin(t, url, "i1", embedReady, answer)
+			h.waitPrepared()
+			p.detach()
+			h.waitReason(reasonNoPlugin)
+			if tc.lapse {
+				c := h.svc.host
+				c.mu.Lock()
+				c.gone, c.pollEnded = false, clock.ProfilingTime{}
+				c.mu.Unlock()
+			}
+
+			failing.Store(false)
+			attachPlugin(t, url, tc.instance, embedReady, answer)
+			waitFor(t, "a document embedding after the plugin attached again", func() bool { return embedded.Load() > 0 })
+			h.svc.mu.Lock()
+			r := h.svc.recaller
+			h.svc.mu.Unlock()
+			waitFor(t, "the thread indexed", func() bool { return r.CatchUp(context.Background()) == 0 })
+		})
+	}
+}
+
+// TestTurnsCloseWhileIndexBuilds fails, under the race detector, on a
+// data race between the index build and the phases.
+func TestTurnsCloseWhileIndexBuilds(t *testing.T) {
+	h, url := newChannelHarness(t, "lab/embed-small")
+	for n := 1; n <= 3; n++ {
+		h.turn(n, "question "+strconv.Itoa(n)+" about the cache")
+	}
+	held := make(chan struct{}, 1)
+	attachPlugin(t, url, "i1", embedReady, func(r embedRequest) hostResult {
+		if r.Purpose == "document" {
+			select {
+			case held <- struct{}{}:
+			default:
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return vectors(r)
+	})
+	select {
+	case <-held:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the index build sent no document batch")
+	}
+	h.turn(4, "fourth question about the cache")
+	h.turn(5, "fifth question about the cache")
+	h.waitPrepared()
 }
 
 // TestUnknownModelStopsRequestsUntilNextAttach fails when every recall

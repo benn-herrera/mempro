@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -192,24 +193,27 @@ func (c *vecCache) loadVecFile(threadID string) (*vecFile, error) {
 //
 // On a warm cache (the steady state) the changed set is small, so the pass
 // is O(changed) embed calls regardless of how many threads or chunks exist.
-func (c *vecCache) Reconcile(ctx context.Context) (*indexSnapshot, error) {
+//
+// A thread whose embedding fails is left out of the snapshot and counted
+// in missed; an unavailable embedder counts it and every thread after it.
+func (c *vecCache) Reconcile(ctx context.Context) (snap *indexSnapshot, missed int, err error) {
 	recs, err := c.ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("list threads: %w", err)
+		return nil, 0, fmt.Errorf("list threads: %w", err)
 	}
 	m, err := c.loadManifest()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	snap := emptySnapshot()
-	for _, rec := range recs {
+	snap = emptySnapshot()
+	for i, rec := range recs {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		vf, err := c.loadVecFile(rec.ID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		_, cached := m.Threads[rec.ID]
 		if !cached || vf == nil {
@@ -217,20 +221,30 @@ func (c *vecCache) Reconcile(ctx context.Context) (*indexSnapshot, error) {
 		}
 
 		entry, refreshed, err := c.reconcileThread(ctx, rec, vf)
+		if errors.Is(err, model.ErrEmbedderUnavailable) {
+			return snap, missed + len(recs) - i, nil
+		}
+		if errors.Is(err, errThreadEmbed) {
+			missed++
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		snap = snap.with(rec.ID, entry.coarse, entry.chunks, entry.chunkHashes, entry.watermark)
 		if refreshed {
 			// PARTIAL / FULL miss: persist the .vec + manifest so the next
 			// startup is a HIT. A pure HIT (refreshed == false) wrote nothing.
 			if err := c.Write(ctx, entry); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
-	return snap, nil
+	return snap, missed, nil
 }
+
+// errThreadEmbed marks a reconcile error as the embedder's, not the store's.
+var errThreadEmbed = errors.New("thread embedding failed")
 
 // reconcileThread classifies one cached thread against current canonical
 // content and returns its cacheEntry (vectors + freshly computed hashes)
@@ -290,10 +304,10 @@ func (c *vecCache) reconcileThread(ctx context.Context, rec memops.SpineRecord, 
 	if len(toEmbedTexts) > 0 {
 		vecs, err := c.embedder.Embed(ctx, toEmbedTexts)
 		if err != nil {
-			return cacheEntry{}, false, fmt.Errorf("reembed %s: %w", rec.ID, err)
+			return cacheEntry{}, false, fmt.Errorf("reembed %s: %w: %w", rec.ID, errThreadEmbed, err)
 		}
 		if len(vecs) != len(toEmbedTexts) {
-			return cacheEntry{}, false, fmt.Errorf("reembed %s: %d vectors for %d texts", rec.ID, len(vecs), len(toEmbedTexts))
+			return cacheEntry{}, false, fmt.Errorf("reembed %s: %w: %d vectors for %d texts", rec.ID, errThreadEmbed, len(vecs), len(toEmbedTexts))
 		}
 		for j, slot := range toEmbedSlot {
 			if slot == -1 {

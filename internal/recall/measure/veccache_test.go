@@ -2,13 +2,16 @@ package measure_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"mempro/internal/clock"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 	"mempro/internal/store"
@@ -293,5 +296,89 @@ func TestVecCache_Sweep(t *testing.T) {
 	}
 	if _, err := os.Stat(liveVec); err != nil {
 		t.Errorf("thr_live.vec should be retained; stat err = %v", err)
+	}
+}
+
+// poisonEmbedder fails any batch holding poison while armed.
+type poisonEmbedder struct {
+	inner  *model.MockEmbedder
+	poison string
+	armed  atomic.Bool
+}
+
+func (p *poisonEmbedder) Embed(ctx context.Context, texts []string) ([][]float64, error) {
+	if p.armed.Load() {
+		for _, text := range texts {
+			if strings.Contains(text, p.poison) {
+				return nil, errors.New("embedding batch failed")
+			}
+		}
+	}
+	return p.inner.Embed(ctx, texts)
+}
+
+// embeddingHit reports whether a query of text recalls threadID through
+// the embedding layer.
+func embeddingHit(t *testing.T, svc *measure.Service, threadID, text string) bool {
+	t.Helper()
+	results, err := svc.Recall(context.Background(), measure.Request{QueryText: text})
+	if err != nil {
+		t.Fatalf("Recall: %v", err)
+	}
+	r, ok := findResult(results, threadID)
+	return ok && r.Embedding != nil
+}
+
+// TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt fails when one
+// thread's failed embedding leaves no embedding index, when the degraded
+// build goes unlogged, or when CatchUp does not index the thread left out.
+func TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt(t *testing.T) {
+	paths, ops := newRecallHome(t)
+	const good, bad = "trefoil knot topology invariant chirality", "neutrino oscillation flavor lepton boson"
+	seedThread(t, paths, "thr_1", []string{"thr_1"}, good)
+	seedThread(t, paths, "thr_2", []string{"thr_2"}, bad)
+	emb := &poisonEmbedder{inner: model.NewMockEmbedder(), poison: "neutrino"}
+	emb.armed.Store(true)
+
+	svc := measure.NewService(ops, emb)
+	if err := svc.Prepare(context.Background()); err != nil {
+		t.Fatalf("Prepare with one failed thread embedding: %v", err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	if !embeddingHit(t, svc, "thr_1", good) {
+		t.Error("thr_1 not in the degraded index")
+	}
+	logs, err := filepath.Glob(filepath.Join(paths.LogsDir, "*.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	degraded := 0
+	for _, f := range logs {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		degraded += strings.Count(string(b), "recall.index-degraded missed=1")
+	}
+	if degraded != 1 {
+		t.Errorf("%d recall.index-degraded missed=1 lines; want 1", degraded)
+	}
+
+	emb.armed.Store(false)
+	if embeddingHit(t, svc, "thr_2", bad) {
+		t.Fatal("thr_2 in the index before CatchUp")
+	}
+	if n := svc.CatchUp(context.Background()); n != 1 {
+		t.Errorf("CatchUp enqueued %d threads; want 1", n)
+	}
+	start := clock.Profiling()
+	for !embeddingHit(t, svc, "thr_2", bad) {
+		if clock.Since(start) > 5*time.Second {
+			t.Fatal("CatchUp never indexed thr_2")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := svc.CatchUp(context.Background()); n != 0 {
+		t.Errorf("CatchUp enqueued %d threads with the index complete; want 0", n)
 	}
 }

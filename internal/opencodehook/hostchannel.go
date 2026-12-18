@@ -85,7 +85,7 @@ type hostError struct {
 type hostChannel struct {
 	ops       memops.MemoryOps
 	embedding Embedding
-	onReady   func() // runs on each change into available
+	onAttach  func() // runs at each attach, off the lock
 	requests  chan *hostRequest
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -102,11 +102,11 @@ type hostChannel struct {
 	reason    string // the unavailable reason last logged; "" while available
 }
 
-func newHostChannel(ops memops.MemoryOps, embedding Embedding, onReady func()) *hostChannel {
+func newHostChannel(ops memops.MemoryOps, embedding Embedding, onAttach func()) *hostChannel {
 	return &hostChannel{
 		ops:       ops,
 		embedding: embedding,
-		onReady:   onReady,
+		onAttach:  onAttach,
 		// Unbuffered: a request passes only to a long-poll held now, so
 		// none waits in a queue past its caller's timeout.
 		requests: make(chan *hostRequest),
@@ -121,9 +121,16 @@ func (c *hostChannel) close() {
 	c.closeOnce.Do(func() { close(c.closed) })
 }
 
+// detachedLocked reports whether no plugin is attached: none has polled,
+// or none holds a poll and the last one ended with the plugin
+// disconnecting or longer than detachGrace ago.
+func (c *hostChannel) detachedLocked() bool {
+	return c.instance == "" || (c.polls == 0 && (c.gone || clock.Since(c.pollEnded) > detachGrace))
+}
+
 func (c *hostChannel) reasonLocked() string {
 	switch {
-	case c.instance == "" || (c.polls == 0 && (c.gone || clock.Since(c.pollEnded) > detachGrace)):
+	case c.detachedLocked():
 		return reasonNoPlugin
 	case c.status == embedNoRoute:
 		return embedNoRoute
@@ -137,24 +144,30 @@ func (c *hostChannel) reasonLocked() string {
 // available, logging a change of it once.
 func (c *hostChannel) observe(ctx context.Context) string {
 	c.mu.Lock()
-	reason := c.reasonLocked()
-	changed := reason != c.reason
+	defer c.mu.Unlock()
+	c.setReasonLocked(ctx, c.reasonLocked())
+	return c.reason
+}
+
+// setReasonLocked records the unavailable reason and logs a change of it.
+// It logs under the lock so the lines keep the order of the states.
+func (c *hostChannel) setReasonLocked(ctx context.Context, reason string) {
+	if reason == c.reason {
+		return
+	}
 	c.reason = reason
-	c.mu.Unlock()
-	if !changed {
-		return reason
-	}
+	ref := memops.SanitizeDetail(c.embedding.Model)
 	if reason != "" {
-		_ = c.ops.Log(ctx, memops.LogCategoryRecall, "embed-error", "reason="+reason+" model="+c.embedding.Model)
-		return reason
+		_ = c.ops.Log(ctx, memops.LogCategoryRecall, "embed-error", "reason="+reason+" model="+ref)
+		return
 	}
-	_ = c.ops.Log(ctx, memops.LogCategoryRecall, "embed-ready", "model="+c.embedding.Model)
-	c.onReady()
-	return reason
+	_ = c.ops.Log(ctx, memops.LogCategoryRecall, "embed-ready", "model="+ref)
 }
 
 // poll holds the plugin's long-poll until a host request is ready for it
 // (200 with the request) or pollHold passes or the channel closes (204).
+// A poll from a new instance, or the first after a detach, is an attach:
+// it logs the detach it ends where none was logged, and runs onAttach.
 func (c *hostChannel) poll(w http.ResponseWriter, r *http.Request) {
 	// Reading the body to its end lets the server notice the plugin
 	// disconnecting while the poll is held.
@@ -171,7 +184,12 @@ func (c *hostChannel) poll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "poll body: no instance or an unknown embed status", http.StatusUnprocessableEntity)
 		return
 	}
+	ctx := r.Context()
 	c.mu.Lock()
+	attach := in.Instance != c.instance || c.detachedLocked()
+	if attach {
+		c.setReasonLocked(context.WithoutCancel(ctx), reasonNoPlugin)
+	}
 	if in.Instance != c.instance {
 		c.instance, c.refused = in.Instance, false
 	}
@@ -179,8 +197,10 @@ func (c *hostChannel) poll(w http.ResponseWriter, r *http.Request) {
 	c.polls++
 	c.gone = false
 	c.mu.Unlock()
-	ctx := r.Context()
 	c.observe(context.WithoutCancel(ctx))
+	if attach {
+		c.onAttach()
+	}
 
 	timer := time.NewTimer(pollHold)
 	defer timer.Stop()
@@ -205,6 +225,13 @@ func (c *hostChannel) poll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(req); err != nil {
 		_ = c.ops.Log(context.WithoutCancel(ctx), memops.LogCategorySession, "hook-refused", "hook=host/poll error="+memops.SanitizeDetail(err.Error()))
+		c.mu.Lock()
+		_, waiting := c.waiting[req.ID]
+		delete(c.waiting, req.ID)
+		c.mu.Unlock()
+		if waiting {
+			req.reply <- hostResult{ID: req.ID, Error: &hostError{Kind: "failed", Message: "poll response: " + err.Error()}}
+		}
 	}
 }
 

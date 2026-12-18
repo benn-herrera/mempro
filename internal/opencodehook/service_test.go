@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"mempro/internal/memops"
@@ -25,8 +26,10 @@ import (
 type recordingOps struct {
 	memops.MemoryOps
 	emitted    []memops.Delta
-	logged     []string // "<category>.<action> <details>"
 	failCommit bool
+
+	mu     sync.Mutex
+	logged []string // "<category>.<action> <details>"; guarded by mu
 }
 
 func (r *recordingOps) EmitDelta(ctx context.Context, d memops.Delta) error {
@@ -35,7 +38,9 @@ func (r *recordingOps) EmitDelta(ctx context.Context, d memops.Delta) error {
 }
 
 func (r *recordingOps) Log(ctx context.Context, category, action, details string) error {
+	r.mu.Lock()
 	r.logged = append(r.logged, category+"."+action+" "+details)
+	r.mu.Unlock()
 	return r.MemoryOps.Log(ctx, category, action, details)
 }
 
@@ -48,6 +53,8 @@ func (r *recordingOps) CommitTurn(ctx context.Context, turnID, reason string) er
 
 // loggedWith returns the logged lines that begin with prefix.
 func (r *recordingOps) loggedWith(prefix string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var out []string
 	for _, l := range r.logged {
 		if strings.HasPrefix(l, prefix) {

@@ -428,10 +428,6 @@ extraction, transient-data classification (`RetentionDecision` vs `RetentionTask
 Accepted while the file adapter is the only one; revisit when a second adapter
 arrives. (ARCHITECTURE "Port-and-adapter at the memory store boundary".)
 
-### Flush-job re-enqueue on failure.
-A failed embedding flush job is not re-enqueued. Parked
-until live-run data shows failed embeds. (`internal/recall/measure`.)
-
 ### "Six-month" phrasings in Go comments.
 Comments in `internal/memops`, `internal/autogit`,
 `internal/clock`, `internal/store` and `internal/scenarios/sim` still say six-month; the

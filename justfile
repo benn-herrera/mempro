@@ -252,6 +252,7 @@ test-cache-why pkg run='.': build recall-madlibs
 #                             emit mutex, written from every goroutine above
 #   internal/scenarios        the memtel heap-watchdog goroutine — EXACT,
 #                             not /..., see the sim exclusion below
+#   internal/opencodehook     prepareRecall goroutine; per-request handlers
 # EXCLUDED so nobody "fixes" this later by broadening it:
 #   internal/scenarios/sim is ~1605s unraced; -race costs 2-10x, putting
 #     this in the hours for concurrency already covered above through a
@@ -263,7 +264,7 @@ test-cache-why pkg run='.': build recall-madlibs
 #     checked and rejected — no non-test goroutine, no concurrent test.
 RACEPKGS := "./internal/recall/measure/... ./internal/model/... \
              ./internal/eventlog/... ./internal/metrics/... ./internal/log/... \
-             ./internal/scenarios"
+             ./internal/scenarios ./internal/opencodehook"
 
 # LIST is test-changed's print-only escape hatch (see its comment below).
 LIST := env_var_or_default("LIST", "")

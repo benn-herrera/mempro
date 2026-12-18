@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -131,8 +132,9 @@ type vectorCache interface {
 	// changed threads re-embedded for only the changed chunks (+coarse if
 	// the body moved), and brand-new threads embedded from scratch. The
 	// snapshot is warm on return, so Prepare publishes a usable index with
-	// no async cold window.
-	Reconcile(ctx context.Context) (*indexSnapshot, error)
+	// no async cold window. A thread whose embedding fails is left out
+	// of the snapshot and counted in missed.
+	Reconcile(ctx context.Context) (snap *indexSnapshot, missed int, err error)
 	// Write persists one thread's freshly embedded vectors (write-through
 	// at the swap point). bodyHash keys the coarse vector's
 	// staleness; chunkHashes[i] keys chunks[i].
@@ -377,6 +379,11 @@ type Service struct {
 	pendingMu    sync.Mutex
 	pendingFlush map[string]int
 
+	// failedJobs holds the threads whose last index job failed, for
+	// CatchUp. Guarded by failedMu.
+	failedMu   sync.Mutex
+	failedJobs map[string]bool
+
 	closeOnce sync.Once
 }
 
@@ -454,6 +461,10 @@ func NewService(ops memops.MemoryOps, embedder model.Embedder) *Service {
 // the from-scratch coarse build (embed every thread's body). Either way
 // the fine tier for un-cached threads is then filled by EnqueueFlush jobs
 // as threads scroll out (the runtime's debt and dormancy hooks drive those).
+//
+// A build in which threads fail to embed still installs the index without
+// them and logs how many it missed; CatchUp indexes them later. Only a
+// store error fails Prepare.
 func (s *Service) Prepare(ctx context.Context) error {
 	if s.embedder == nil {
 		return nil
@@ -464,11 +475,13 @@ func (s *Service) Prepare(ctx context.Context) error {
 	// not an empty one). With a cache this is the O(changed) reconcile;
 	// without one it is the from-scratch coarse build.
 	var snap *indexSnapshot
+	var missed int
 	if s.cache != nil {
-		reconciled, err := s.cache.Reconcile(ctx)
+		reconciled, n, err := s.cache.Reconcile(ctx)
 		if err != nil {
 			return fmt.Errorf("recall: cache reconcile: %w", err)
 		}
+		missed = n
 		// Load the persisted summary trees beside the reconciled leaves: a
 		// .tree whose root childrenHash matches its (cache-loaded) leaves is
 		// usable immediately — descent is active from session start with no
@@ -479,11 +492,14 @@ func (s *Service) Prepare(ctx context.Context) error {
 		reconciled.tree, reconciled.treeHash = s.cache.LoadTrees(ctx, reconciled.fine)
 		snap = reconciled
 	} else {
-		built, err := s.buildCoarse(ctx)
+		built, n, err := s.buildCoarse(ctx)
 		if err != nil {
 			return err
 		}
-		snap = built
+		snap, missed = built, n
+	}
+	if missed > 0 {
+		_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-degraded", fmt.Sprintf("missed=%d", missed))
 	}
 	s.cur.Store(snap)
 
@@ -500,35 +516,34 @@ func (s *Service) Prepare(ctx context.Context) error {
 // buildCoarse is the no-cache fallback for Prepare: it embeds every
 // thread's body into a fresh coarse tier (the fine tier starts empty,
 // filled by EnqueueFlush). Used only when the port exposes no cache dir.
-func (s *Service) buildCoarse(ctx context.Context) (*indexSnapshot, error) {
+// Its one embedding batch failing leaves every thread out of the snapshot,
+// counted in missed.
+func (s *Service) buildCoarse(ctx context.Context) (snap *indexSnapshot, missed int, err error) {
 	recs, err := s.ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("recall: list threads: %w", err)
+		return nil, 0, fmt.Errorf("recall: list threads: %w", err)
 	}
-	snap := emptySnapshot()
+	snap = emptySnapshot()
 	if len(recs) == 0 {
-		return snap, nil
+		return snap, 0, nil
 	}
 	texts := make([]string, len(recs))
 	for i, r := range recs {
 		thr, err := s.ops.LoadThread(ctx, r.ID)
 		if err != nil {
-			return nil, fmt.Errorf("recall: load %s: %w", r.ID, err)
+			return nil, 0, fmt.Errorf("recall: load %s: %w", r.ID, err)
 		}
 		texts[i] = truncateForEmbed(thr.Body)
 	}
 	vecs, err := s.embedder.Embed(ctx, texts)
-	if err != nil {
-		return nil, fmt.Errorf("recall: embed index: %w", err)
-	}
-	if len(vecs) != len(recs) {
-		return nil, fmt.Errorf("recall: %d vectors for %d threads", len(vecs), len(recs))
+	if err != nil || len(vecs) != len(recs) {
+		return snap, len(recs), nil
 	}
 	snap.coarse = make([]scoring.ThreadVector, len(recs))
 	for i := range recs {
 		snap.coarse[i] = scoring.ThreadVector{ThreadID: recs[i].ID, Vector: vecs[i]}
 	}
-	return snap, nil
+	return snap, 0, nil
 }
 
 // jobQueueDepth bounds the indexer's pending-job buffer. Flush triggers
@@ -622,6 +637,50 @@ func (s *Service) EnqueueFlush(threadID string, dispatchTurncount int) {
 	}
 }
 
+// CatchUp enqueues an index job for each thread absent from the live
+// index or whose last index job failed, and returns how many it
+// enqueued. A no-op before Prepare started the indexer.
+func (s *Service) CatchUp(ctx context.Context) int {
+	if s.jobs == nil {
+		return 0
+	}
+	recs, err := s.ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", fmt.Sprintf("catch-up: %v", err))
+		return 0
+	}
+	indexed := map[string]bool{}
+	for _, tv := range s.cur.Load().coarse {
+		indexed[tv.ThreadID] = true
+	}
+	s.failedMu.Lock()
+	failed := maps.Clone(s.failedJobs)
+	s.failedMu.Unlock()
+	n := 0
+	for _, rec := range recs {
+		if indexed[rec.ID] && !failed[rec.ID] {
+			continue
+		}
+		s.EnqueueFlush(rec.ID, rec.TurnCount)
+		n++
+	}
+	return n
+}
+
+// recordJob notes whether threadID's latest index job failed.
+func (s *Service) recordJob(threadID string, failed bool) {
+	s.failedMu.Lock()
+	defer s.failedMu.Unlock()
+	if !failed {
+		delete(s.failedJobs, threadID)
+		return
+	}
+	if s.failedJobs == nil {
+		s.failedJobs = map[string]bool{}
+	}
+	s.failedJobs[threadID] = true
+}
+
 // SweepCache drops persisted .vec files for threads no longer on the spine
 // and compacts the manifest to the live set — the sleep-cycle hook,
 // meant to be called from the same owner that calls MemoryOps.Consolidate
@@ -704,13 +763,15 @@ func (s *Service) runIndexer() {
 // processJob (re)embeds one thread and swaps the result into the live
 // snapshot under the I2 watermark rule. Embedding failures are logged and
 // swallowed — indexing is advisory; a failed job leaves the prior vectors
-// in place rather than blanking the thread.
+// in place rather than blanking the thread, and is recorded for CatchUp.
 func (s *Service) processJob(ctx context.Context, job indexJob) {
 	// The pending count drops only when the job is DONE (published or
 	// abandoned), never at pickup: while the embed is in flight the flushed
 	// excerpts are in neither the fine tier nor, necessarily, the newest-cap
 	// lexical band, and the widened floor is what keeps them findable.
 	defer s.addPendingFlush(job.threadID, -1)
+	published := false
+	defer func() { s.recordJob(job.threadID, !published) }()
 	thr, err := s.ops.LoadThread(ctx, job.threadID)
 	if err != nil {
 		_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", fmt.Sprintf("load %s: %v", job.threadID, err))
@@ -770,6 +831,7 @@ func (s *Service) processJob(ctx context.Context, job indexJob) {
 	}
 
 	s.swap(job.threadID, job.dispatchTurncount, coarse, chunks, chunkHashes)
+	published = true
 
 	if s.cache != nil {
 		if err := s.cache.Write(ctx, cacheEntry{

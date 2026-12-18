@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"mempro/internal/memops"
@@ -76,12 +77,19 @@ type Service struct {
 	restartAdvised bool
 	registered     int64 // prompts registered so far; orders them across plugin loads
 
-	prepMu    sync.Mutex
-	preparing bool
-	prepared  bool
-	stopping  bool
-	prepWG    sync.WaitGroup
+	upkeepMu   sync.Mutex
+	upkeeping  bool          // upkeepRecall is running
+	stopping   bool          // Stop has begun; no upkeep starts
+	upkeepWake chan struct{} // an attach while upkeepRecall runs; buffered 1
+	upkeepStop chan struct{} // closed by Stop
+	upkeepWG   sync.WaitGroup
 }
+
+// The backoff between index upkeep runs while threads remain unindexed.
+const (
+	upkeepFirstRetry = 30 * time.Second
+	upkeepMaxRetry   = 10 * time.Minute
+)
 
 // session is what the service keeps of one opencode session.
 type session struct {
@@ -121,44 +129,103 @@ type heldTool struct {
 // reconciled, requesting embeddings from embedding's model through the
 // plugin where one is named.
 func New(ops memops.MemoryOps, embedding Embedding) *Service {
-	s := &Service{ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{}}
+	s := &Service{
+		ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{},
+		upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
+	}
 	if embedding.Model != "" {
-		s.host = newHostChannel(ops, embedding, s.prepareRecall)
+		s.host = newHostChannel(ops, embedding, s.pluginAttached)
 	}
 	return s
 }
 
-// prepareRecall builds the embedding index off the service lock and
-// installs the recaller once it is built. It runs at the first change
-// into embedding being available; a failed build runs again at the next.
-func (s *Service) prepareRecall() {
-	s.prepMu.Lock()
-	defer s.prepMu.Unlock()
-	if s.stopping || s.preparing || s.prepared {
+// pluginAttached starts the embedding index upkeep, or wakes the run in
+// progress so it runs again at once.
+func (s *Service) pluginAttached() {
+	s.upkeepMu.Lock()
+	defer s.upkeepMu.Unlock()
+	if s.stopping {
 		return
 	}
-	s.preparing = true
-	s.prepWG.Add(1)
-	go func() {
-		defer s.prepWG.Done()
-		ctx := context.Background()
-		r := measure.NewService(s.ops, hostEmbedder{s.host})
-		err := r.Prepare(ctx)
-		if err != nil {
-			_ = r.Close()
-			_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", "prepare: "+memops.SanitizeDetail(err.Error()))
-		} else {
-			s.mu.Lock()
-			s.recaller = r
-			if s.state != nil {
-				s.state.Recaller = r
-			}
-			s.mu.Unlock()
+	if s.upkeeping {
+		select {
+		case s.upkeepWake <- struct{}{}:
+		default:
 		}
-		s.prepMu.Lock()
-		s.preparing, s.prepared = false, err == nil
-		s.prepMu.Unlock()
-	}()
+		return
+	}
+	s.upkeeping = true
+	s.upkeepWG.Add(1)
+	go s.upkeepRecall()
+}
+
+// upkeepRecall builds the embedding index, or catches it up once built,
+// off the service lock. While embedding is available and threads remain
+// unindexed it runs again on a doubling backoff; it ends when none
+// remain, when embedding is unavailable (the next attach starts it
+// again), or at Stop.
+func (s *Service) upkeepRecall() {
+	defer s.upkeepWG.Done()
+	ctx := context.Background()
+	retry := upkeepFirstRetry
+	for {
+		if s.host.observe(ctx) != "" || !s.indexRecall(ctx) {
+			if s.endUpkeep() {
+				return
+			}
+			continue
+		}
+		timer := time.NewTimer(retry)
+		select {
+		case <-timer.C:
+			retry = min(2*retry, upkeepMaxRetry)
+		case <-s.upkeepWake:
+			timer.Stop()
+		case <-s.upkeepStop:
+			timer.Stop()
+			return
+		}
+	}
+}
+
+// endUpkeep ends the upkeep run unless an attach woke it meanwhile.
+func (s *Service) endUpkeep() bool {
+	s.upkeepMu.Lock()
+	defer s.upkeepMu.Unlock()
+	select {
+	case <-s.upkeepWake:
+		if !s.stopping {
+			return false
+		}
+	default:
+	}
+	s.upkeeping = false
+	return true
+}
+
+// indexRecall builds the embedding index and installs its recaller, or,
+// once one is installed, enqueues the threads it lacks. It reports
+// whether threads may remain unindexed.
+func (s *Service) indexRecall(ctx context.Context) bool {
+	s.mu.Lock()
+	r := s.recaller
+	s.mu.Unlock()
+	if r != nil {
+		return r.CatchUp(ctx) > 0
+	}
+	r = measure.NewService(s.ops, hostEmbedder{s.host})
+	if err := r.Prepare(ctx); err != nil {
+		_ = r.Close()
+		_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", "prepare: "+memops.SanitizeDetail(err.Error()))
+		return true
+	}
+	s.mu.Lock()
+	s.recaller = r
+	if s.state != nil {
+		s.state.Recaller = r
+	}
+	s.mu.Unlock()
+	return true
 }
 
 // CloseHostChannel ends the plugin's held long-poll and fails host
@@ -222,15 +289,18 @@ func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, 
 	})
 }
 
-// Stop closes the host channel, waits for an index build in flight,
+// Stop closes the host channel, waits for the index upkeep to end,
 // aborts a turn still open, stops the embedding recaller, then takes the
 // clean-stop checkpoint.
 func (s *Service) Stop(ctx context.Context) error {
-	s.prepMu.Lock()
-	s.stopping = true
-	s.prepMu.Unlock()
+	s.upkeepMu.Lock()
+	if !s.stopping {
+		s.stopping = true
+		close(s.upkeepStop)
+	}
+	s.upkeepMu.Unlock()
 	s.CloseHostChannel()
-	s.prepWG.Wait()
+	s.upkeepWG.Wait()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

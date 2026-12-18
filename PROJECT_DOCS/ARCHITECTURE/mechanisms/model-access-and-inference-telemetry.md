@@ -35,9 +35,19 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
 - **Readiness.** opencode loads its configured providers after a plugin's setup, so the plugin
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up
   to 30 seconds for `model.list` to list the embedding model, and reports the model unknown if it
-  does not. An opencode without the route never attaches for embeddings. The recall service's
-  index build (`Prepare`) starts when the plugin first attaches with the model listed, not at
-  service start.
+  does not. An opencode without the route attaches and reports `no-route`.
+- **Attach.** A long-poll attaches the plugin when it comes from a new plugin instance, or when
+  no long-poll is held and the last one ended with the plugin disconnecting or more than 5 seconds
+  ago. An attach logs the detach it ends (`recall.embed-error reason=no-plugin`) where none was
+  logged.
+- **Index build and catch-up.** At each attach with embedding available, the service builds the
+  recall index (`Prepare`) if none is built, and otherwise catches it up (`CatchUp`: an index job
+  for each thread absent from the index or whose last index job failed); the index is never built
+  at service start. A build in which threads fail to embed installs the index without them and
+  logs `recall.index-degraded missed=<n>`; an unavailable embedder ends the build with the rest
+  missed. Only a store error fails the build. While embedding stays available and the index is
+  unbuilt or threads remain unindexed, the build or catch-up runs again on a backoff from 30
+  seconds doubling to 10 minutes, until the service stops.
 - **Unavailable.** While no plugin is attached, or the attached plugin reported no embedding route
   or the model unknown (SPEC §8.2.2), the embedder reports itself unavailable at once and the
   query runs symbolic-only with no log line of its own; the service logs each change into or out
