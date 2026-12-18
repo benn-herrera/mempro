@@ -326,6 +326,16 @@ order they arrive. Settle whether `tool.execute.before` fires in issue order (it
 Code Mode's script interpreter starts calls launched together) and order by it, or get the issue
 index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
 
+### B20. A prompt carrying an image aborts its turn.
+Under the plugin route, a prompt
+whose user message holds an image (`file`) part makes opencode fail the request mempro composed
+("Failed to drain Session", `TypeError … evaluating 'e.split'`), and the service logs
+`system.turn-aborted`. Text-only prompts work. The composed answer's user message for that turn
+is the suspect: how `internal/opencodehook` and `turn.ComposeRequest` build it, and what the
+plugin's answer check (`opencode-plugin/index.ts`) passes. Settle the cause against a capture
+whose prompt carries an image, and keep a media part intact through composition. (SPEC §1.3;
+ARCHITECTURE "Integration shape".)
+
 ---
 
 ## Near-term
