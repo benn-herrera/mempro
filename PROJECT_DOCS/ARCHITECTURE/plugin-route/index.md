@@ -2,8 +2,8 @@
 
 Standard pattern: THESIS "The building blocks", rows "The opencode plugin" and "The memory service".
 
-In every leaf of Plugin route, present tense states the production design, which is not built yet
-(see "Tense").
+In every leaf of Plugin route, present tense states the production design; what is not built yet
+says so (see "Tense").
 
 This section cites six research reports, all under `OPENCODE_RESEARCH/` at the repository root:
 

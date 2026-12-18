@@ -34,7 +34,7 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
 
 - **Readiness.** opencode loads its configured providers after a plugin's setup, so the plugin
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up
-  to 30 seconds for `model.get` to list the embedding model, and reports the model unknown if it
+  to 30 seconds for `model.list` to list the embedding model, and reports the model unknown if it
   does not. An opencode without the route never attaches for embeddings. The recall service's
   index build (`Prepare`) starts when the plugin first attaches with the model listed, not at
   service start.

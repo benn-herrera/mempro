@@ -31,7 +31,7 @@ Fail open (leave the hook input unmodified; opencode's own
 composition reaches the model and memory silently misses the step) or fail closed (refuse the
 request; the session stops while the service is down). What opencode does when the `context` hook
 throws or the service refuses is unestablished (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6). Blocks
-ARCHITECTURE "Plugin route". A5 ships fail-open as the interim; **decide before A9 finalises.**
+ARCHITECTURE "Plugin route". The plugin fails open as the interim (ARCHITECTURE "Failure handling"); **decide before A9 finalises.**
 never enters memory, whatever opencode's transcript shows: mempro composes its own context,
 and the transcript does not decide what enters it.
 
@@ -74,23 +74,6 @@ in the loop. A yes adds the rung to the SPEC §9.1 ladder and settles the
 executor, for which `probe-path:internal/scenarios/opencode/` is reference only, not ported; and
 adds to SPEC §9.2 that the mock is also reachable as a model endpoint the host calls.
 
-### A5. Production memory service and plugin.
-The Go service as single writer and the
-stateless plugin over loopback HTTP+JSON, with: events tied to opencode message ids; tool
-results applied in call order (production must find a source for order, since real provider
-tool-call ids carry no index); plugin-side sequence numbers taken as events arrive; turn close on
-`session.execution.succeeded`; one non-empty system part; the `context` hook resetting
-`options.maxTokens`; provider-side request counting; Go decoding of every part type of opencode's
-provider-neutral messages, which have no machine-readable schema (opencode
-`packages/ai/src/schema/messages.ts` is mirrored by hand), pinned by a contract test against
-captured hook input (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §6 lessons
-1–6, 8; `OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §3). Complete the delta mapping: `edit` (verify opencode
-exposes post-edit file bytes for the SPEC §3.0.1 `fs.write` delta), generic `tool.result`, and
-`read` stored as file bytes, not formatted output (SPEC §3.9.1). Failure policy interim:
-fail-open (ARCHITECTURE "Failure handling"); A9 decides. The probe counterpart
-(`internal/opencodehook/service.go`, `opencode-plugin/index.ts`, `internal/scenarios/opencode/*`
-on `probe-path`) is reference only, not ported. (SPEC §1, §3.0.1; ARCHITECTURE "Plugin route".)
-
 ### A6. Injection handling.
 Instructions slot rebuilt each request from per-source
 `{key, text}` with content hashes; nested `AGENTS.md` captured as its own keyed source;
@@ -125,7 +108,7 @@ crash rollbacks and never a retracted turn (**U8**). (`OPENCODE_RESEARCH/OPENCOD
 
 ### A9. Plugin failure policy.
 Spike what opencode does when the `context` hook throws or the
-service refuses, then decide **U7** and adjust A5's fail-open interim. (ARCHITECTURE "Plugin
+service refuses, then decide **U7** and adjust the plugin's fail-open interim. (ARCHITECTURE "Plugin
 route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
 
 ### A10. Session-as-thread routing per U12, settling U3.
@@ -133,7 +116,7 @@ Turns route
 to the session's thread; the topic tag's thread list, unknown-thread-id resolution, the
 missing-tag fallback and the tag-triggered §5.5 fetch go; the session ID is stored on the thread; the sim
 generator's unit becomes the session, and the tag-fidelity measures go. Needs session IDs from
-the plugin (A5). Re-check the missing `derived_from` lineage under opencode
+the plugin. Re-check the missing `derived_from` lineage under opencode
 (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §11) now that recall fetches automatically. The
 parser and tag-fidelity residuals of the old topic-tag item apply only if U3 keeps an in-band
 tag. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1, §5.5, §9.1.)
@@ -155,10 +138,10 @@ day 20 and 1.47 from day 9 to day 31 (`ReadThreadBody` → `readExcerptText` alo
 against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day 31). (SPEC §9.1.)
 
 ### A12. Install and config.
-`mempro init` writes the opencode-side
-settings (`compaction.auto: false`, the plugin entry) in opencode's own format, and the
+`mempro init` writes the
 `~/.config/mempro/config.toml` template as SPEC §8.2.2 states it; the store directory holds no
-settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
+settings file. `mempro init` edits an opencode config that holds comments, keeping them, where today
+it leaves the file as it is and fails (SPEC §8.1). Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
 lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
 "One inspection location".)
 
@@ -170,7 +153,7 @@ though opencode's `packages/ai` carries the embedding clients. Embedding in memp
 upstream opencode route (opencode issue #62794); a local opencode build adding
 `experimental.generate.embed` is a prototyping environment for measuring embedding, not a route
 mempro runs on. No mempro-side endpoint configuration. Facts
-the plugin and service must meet (A5):
+the plugin and service must meet:
 - The OpenAI-compatible embeddings protocol drops the query/document purpose, so a model that
   wants a query instruction (Qwen3-Embedding) gets it from mempro, in the query text.
 - A plugin's `setup` runs before opencode loads configured providers; the first embed waits

@@ -20,3 +20,6 @@ the empty-response re-prompt.
    The empty cause **subsumes** the missing-tag cause: a persistent-empty response never also spends
    the missing-tag re-prompt.
 
+**Open:** U3 — under opencode stage 1 does not fire, for the reason the missing-tag fallback
+states: the turn proceeds with the empty response.
+

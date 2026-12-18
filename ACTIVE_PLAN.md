@@ -381,8 +381,10 @@ P4b applies them once it is built.
     (`../opencode/packages/core/src/tool/plugin/subagent.ts:88`), so it stays a direct key, and the service drops
     it from the answer's `tools`.
 - The plugin context gives `app.version` (`packages/plugin/src/app.ts`) and
-  `model.get(providerID, modelID)` returning `limit.context` and `limit.output`
-  (`packages/plugin/src/promise/model.ts:10`; `packages/schema/src/model.ts:196-200`).
+  `model.list({location})`, whose entries carry `limit.context` and `limit.output`
+  (`packages/client/src/effect/api/api.ts:1569-1572`; `packages/core/src/plugin/host.ts:266-274`;
+  `packages/schema/src/model.ts:196-200`); `get` exists only on the `model.transform` editor
+  (`packages/plugin/src/promise/model.ts:10`).
 - The prototype plugin is reference only:
   `git show probe-path:opencode-plugin/index.ts`. Not ported.
 
@@ -430,7 +432,7 @@ leaf.
   `vectorLength`); no other key. A missing file or table means symbolic-only recall.
 - `opencode-plugin/index.ts`: take the embedding reference from the service's setup answer;
   attach to the channel once `ctx.experimental.generate.embed` exists, wait up to 30 seconds for
-  `model.get` to list the model, and report it unknown if not; run each embed request and post its
+  `model.list` to list the model, and report it unknown if not; run each embed request and post its
   vectors or its error, telling an unknown model from other failures.
 - `internal/model/client.go`: an optional query-embedding interface beside `Embedder`, which an
   embedder that distinguishes queries implements, and an error value by which an embedder reports
@@ -464,7 +466,7 @@ leaf.
 - opencode sets plugins up as internal `pre`, then configured plugins, then internal `post`
   (`../opencode/packages/core/src/plugin/supervisor.ts:94-98`), and configured providers come
   from `ConfigProviderPlugin`, a `post` plugin (`../opencode/packages/core/src/plugin/internal.ts:298`).
-  So the plugin's setup runs before the embedding model is listed, and it waits for `model.get`.
+  So the plugin's setup runs before the embedding model is listed, and it waits for `model.list` to list it.
 - `internal/turn/turn.go:51` `Recaller measure.Recaller` is an exported `State` field;
   `NewState` defaults it to `measure.NewService(ops, nil)` (`turn.go:280`).
 - `git grep -n 'config.toml' -- '*.go'` → no output: nothing reads it yet.

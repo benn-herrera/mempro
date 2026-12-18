@@ -20,3 +20,7 @@ binding (buffered [§3.9](../3.9-working-set-content-dedup/index.md) file reads 
 
   A turn that read a file is binding-required, like one that wrote one.
 
+**Open:** U3 — under opencode stage 1 does not fire: the memory service sees a response only after
+opencode has shown it, so a binding-required turn without a valid tag goes straight to the
+owner-default.
+

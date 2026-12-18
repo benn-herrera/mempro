@@ -5,6 +5,10 @@ opencode injects content into a request besides the user's prompt: instruction f
 turns each into state rather than history, so that nothing is stale and nothing is counted twice
 (SPEC §1.3).
 
+Not built (ROADMAP A6): everything below. Until it is, opencode's system parts reach the model
+unchanged ahead of the working set, and its other injections reach the model only inside the
+turn's own messages (see "Integration shape").
+
 - **Instructions slot.** Rebuilt each request from the full per-source texts in the instructions
   system part's `metadata.experimental.instructions`, a list of `{key, text}`. A source's content
   hash decides whether the slot changes. opencode's instruction-update diff messages are not used,
