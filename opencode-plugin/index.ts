@@ -21,7 +21,7 @@ const POLL_RETRY_MS = 1_000
 const MODEL_WAIT_MS = 30_000
 const MODEL_WAIT_STEP_MS = 1_000
 
-// Registered by opencode's cross-session tool plugin; removed so no request offers them (SPEC §1.1).
+// Registered by opencode's cross-session tool plugin; removed so no request offers them.
 const WITHHELD_TOOLS = ["opencode_session_create", "opencode_session_prompt"] as const
 
 const FORWARDED_EVENTS = [
@@ -155,15 +155,55 @@ function isToolDefinitions(value: unknown): value is SessionContext["tools"] {
   )
 }
 
-function parseContextAnswer(body: unknown): ContextAnswer | undefined {
+const MEDIA_HANDLE_KEY = "mempro.media"
+
+// A media part holds opencode's `Media.Asset`, whose JSON form leaves out what opencode reads back
+// from it (`mediaType`, `kind`, `inline()`). Each one therefore travels as a handle, an index into
+// `media`, and the answer's media parts get the original object back.
+export function encodeMessageMedia(messages: readonly SessionRequestMessage[]): {
+  messages: unknown[]
+  media: unknown[]
+} {
+  const media: unknown[] = []
+  const encoded = messages.map((message) => {
+    const parts: readonly SessionRequestMessage["content"][number][] = message.content
+    if (!parts.some((part) => part.type === "media")) return message
+    const content = parts.map((part) =>
+      part.type === "media" ? { ...part, media: { [MEDIA_HANDLE_KEY]: media.push(part.media) - 1 } } : part,
+    )
+    return { ...message, content }
+  })
+  return { messages: encoded, media }
+}
+
+// A media part naming no handle from `media` becomes undefined, which no request message accepts.
+function restoreMessageMedia(message: unknown, media: readonly unknown[]): unknown {
+  if (!isRecord(message) || !Array.isArray(message.content)) return message
+  const parts: readonly unknown[] = message.content
+  const content = parts.map((part) => {
+    if (!isRecord(part) || part.type !== "media") return part
+    const handle = isRecord(part.media) ? part.media[MEDIA_HANDLE_KEY] : undefined
+    if (typeof handle !== "number" || !Number.isInteger(handle) || handle < 0 || handle >= media.length) {
+      return undefined
+    }
+    return { ...part, media: media[handle] }
+  })
+  return { ...message, content }
+}
+
+// `media` is the table `encodeMessageMedia` returned for the same call.
+export function parseContextAnswer(body: unknown, media: readonly unknown[]): ContextAnswer | undefined {
   if (!isRecord(body)) return undefined
   if (body.composed === false) return { composed: false }
-  const { composed, system, messages, tools, maxTokens } = body
+  const { composed, system, tools, maxTokens } = body
+  const messages = Array.isArray(body.messages)
+    ? body.messages.map((message: unknown) => restoreMessageMedia(message, media))
+    : undefined
   if (
     composed !== true ||
     !Array.isArray(system) ||
     !system.every(isSystemPart) ||
-    !Array.isArray(messages) ||
+    messages === undefined ||
     !messages.every(isRequestMessage) ||
     !isToolDefinitions(tools) ||
     typeof maxTokens !== "number" ||
@@ -335,8 +375,13 @@ const plugin: Plugin.Plugin = {
 
       yield* ctx.session.hook("context", (input) => {
         const s = seq++
+        const { messages, media } = encodeMessageMedia(input.messages)
         return modelLimit(input.model).pipe(
-          Effect.flatMap((limit) => call("context", { seq: s, version, directory, limit, input }, parseContextAnswer)),
+          Effect.flatMap((limit) =>
+            call("context", { seq: s, version, directory, limit, input: { ...input, messages } }, (body) =>
+              parseContextAnswer(body, media),
+            ),
+          ),
           Effect.map((answer) => {
             if (answer === undefined || !answer.composed) return
             input.system = answer.system

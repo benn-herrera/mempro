@@ -13,7 +13,7 @@
 | P7 | landed | expert | persistent | a4bbc0705e785e0b1 a1b226c53d8190c2d a7da8c8db9d029111 a8ba9f54801d500a0 ada35b9c7ddb3ead1 |  |
 | P8 | landed | expert | persistent | aecd6ecce421ed2d9 aa2b41beff92f8339 | burndown items P9–P18 drafted from ACTIVE_PLAN_REVIEW.md groups I1–I13; D1–D7 held for the next design |
 | P4b | landed | expert | shipped | a20c8134a13c0e6b4 a20b5f2de947f63a3 afb84972c061370ac |  |
-| P9 | dispatchable | expert | shipped |  |  |
+| P9 | landed | expert | shipped | a70158724207b1612 a5bc8e668d98cf60d | image media parts travel as handles; plugin-test target and tests added |
 | P10 | dispatchable | expert | shipped |  |  |
 | P11 | dispatchable | expert | shipped |  |  |
 | P12 | dispatchable | expert | shipped |  |  |

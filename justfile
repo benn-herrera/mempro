@@ -552,4 +552,29 @@ docs-check-links:
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links PROJECT_DOCS
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links README.md
 
+# PLUGIN_TOOLS holds the plugin tests' one package, effect, pinned to released
+# v2.6.3's own version: test tooling, not a plugin dependency. It lives under
+# bin/ because opencode-plugin/ ships index.ts alone.
+PLUGIN_TOOLS := justfile_directory() / BINDIR / "plugin-tools"
+
+# Rewrites the manifest and tsconfig each run; bun install is a no-op in
+# milliseconds once node_modules matches the manifest. index.ts sits under no
+# node_modules, so the tsconfig's paths resolve its `effect` import; the
+# target is a file because bun's paths resolver does not read a package
+# directory's exports.
+#
+# Run the plugin's bun tests over opencode-plugin/.
+plugin-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command mkdir -p {{ quote(PLUGIN_TOOLS) }}
+    cat > {{ quote(PLUGIN_TOOLS / "package.json") }} <<'EOF'
+    { "private": true, "dependencies": { "effect": "4.1.0" } }
+    EOF
+    cat > {{ quote(PLUGIN_TOOLS / "tsconfig.json") }} <<'EOF'
+    { "compilerOptions": { "paths": { "effect": ["{{ PLUGIN_TOOLS }}/node_modules/effect/dist/index"] } } }
+    EOF
+    bun install --cwd {{ quote(PLUGIN_TOOLS) }} --silent < /dev/null
+    bun test --tsconfig-override={{ quote(PLUGIN_TOOLS / "tsconfig.json") }} {{ quote(justfile_directory() / "opencode-plugin") }}
+
 import? '.opencode/plugins/devpro/tools/runner-snippets/devpro.just'

@@ -717,8 +717,9 @@ meets a decision says what it leaves to it, by the decision's heading in the rev
   symbol or quoted text the fact gives, not by its number.
 - **Version.** P18 is the plan's closing package and carries the PATCH bump
   (Kickoff decisions, Version).
-- **Plugin checks.** P9 adds the runner targets `plugin-check` and `plugin-test`; every later
-  package that edits `opencode-plugin/` names them in its done-line. Their cost is measured in P9.
+- **Plugin checks.** P9 adds the runner target `plugin-test`; every later package that edits
+  `opencode-plugin/` names it in its done-line. Its cost is measured in P9. No target type-checks
+  the plugin against `../opencode` sources.
 - **Event log lines.** A package that adds or changes a log line updates the row of
   ARCHITECTURE "Event log format"
   (`PROJECT_DOCS/ARCHITECTURE/testing-as-the-measurement-instrument/event-log-format.md`) in the
@@ -728,12 +729,12 @@ meets a decision says what it leaves to it, by the decision's heading in the rev
 
 **Lifetime:** persistent. **Rating:** expert.
 
-### P9 — Image prompts keep their media, and the plugin gets a type check and tests
+### P9 — Image prompts keep their media, and the plugin gets tests
 
 **Lifetime:** shipped. **Rating:** expert. **Covers:** I4, I6, and the plugin comment of I11's
 Lows (TypeScript N5).
 
-**Seats**, in this order: `devpro:shell-dsl-coder` for the two `justfile` recipes; then
+**Seats**, in this order: `devpro:shell-dsl-coder` for the `justfile` recipe; then
 `devpro:typescript-coder` for everything else in Scope, the capture in Work included.
 
 **Precondition:** P8 has landed.
@@ -747,24 +748,16 @@ Lows (TypeScript N5).
     open, as a malformed answer does now.
   - Export, as named exports, the pure functions the test reads. The host reads only the
     module's `default` (`../opencode/packages/core/src/plugin/module.ts:98-104`, `:261-269`).
-  - Declare `experimental.generate.embed` locally as an optional route on the plugin's own type,
-    so the file type-checks against released v2.6.3, whose `ExperimentalGenerateApi` has no
-    `embed` (`../opencode/packages/client/src/effect/api/api.ts:1651-1661`).
   - The comment above `WITHHELD_TOOLS` (line 24): drop "(SPEC §1.1)".
 - New `opencode-plugin/index.test.ts`, run by `bun test`.
 - New fixture `opencode-plugin/testdata/opencode-v2.6.3/session.context-media.json`: a captured
   `session.context` input holding an image, never hand-authored (see Work).
-- `justfile` (the shell-dsl seat's, written before the TypeScript work starts): two recipes.
-  `plugin-check` type-checks `opencode-plugin/index.ts` and `index.test.ts` against released
-  v2.6.3's `@opencode/plugin` source (`../opencode/packages/plugin/src`) and `effect` 4.1.0.
-  `plugin-test` runs `bun test` over `opencode-plugin/`, with `effect` resolvable for
-  `index.ts`'s runtime import. The recipes' packages are test tooling, not plugin dependencies
-  (CONVENTIONS "TypeScript usage limited to plugin" binds the plugin's imports): pin them,
-  with v2.6.3's own versions — `effect` 4.1.0, `typescript` `npm:@typescript/typescript6@6.0.2`,
-  `@types/bun` 1.4.3, `@tsconfig/bun` 1.0.9 — in a manifest the recipe writes under `bin/`.
-  Whatever they install or build goes under `bin/`. Neither writes anything into `../opencode`,
-  which is read-only (CONVENTIONS "opencode clone: referent only"). If type-checking against
-  `../opencode/packages/plugin/src` needs packages beyond these, stop and report which.
+- `justfile` (the shell-dsl seat's, written before the TypeScript work starts): one recipe,
+  `plugin-test`, runs `bun test` over `opencode-plugin/`, with `effect` resolvable for
+  `index.ts`'s runtime import. Its package is test tooling, not a plugin dependency
+  (CONVENTIONS "TypeScript usage limited to plugin" binds the plugin's imports): pin `effect`
+  4.1.0, v2.6.3's own version, in a manifest the recipe writes under `bin/`. Whatever it installs
+  goes under `bin/`. The recipe reads nothing from `../opencode`: no test verifies against it.
 - `PROJECT_DOCS/ARCHITECTURE/plugin-route/integration-shape.md`: after the sentence ending "so no
   field of opencode's message model is lost in transit" (`:20`), state that the plugin sends a
   media part's `media` as a handle and restores the original object from the answer.
@@ -788,11 +781,11 @@ Lows (TypeScript N5).
   with `JSON.stringify`, which is the form `post` sends.
 - `opencode run` attaches a file with `--file` / `-f`
   (`../opencode/packages/cli/src/commands/commands.ts:456-460`).
-- `../opencode/package.json:78` pins `"effect": "4.1.0"`, `:89` `"typescript":
-  "npm:@typescript/typescript6@6.0.2"`, `:50` `"@types/bun": "1.4.3"`, `:65` `"@tsconfig/bun":
-  "1.0.9"`; `../opencode` has `bun.lock` and no
-  `node_modules` (`command ls -d ../opencode/node_modules` → no such file). `command -v bun` →
-  `~/.bun/bin/bun` (1.4.5); `command -v tsc` → no output.
+- `../opencode/package.json:78` pins `"effect": "4.1.0"`. `command -v bun` → `~/.bun/bin/bun`
+  (1.4.5). Bun ignores `NODE_PATH` and its tsconfig `paths` resolver does not resolve a package
+  directory, so `plugin-test` maps `effect` to its `dist/index` file through a tsconfig under
+  `bin/` passed with `bun test --tsconfig-override` (tested by the shell-dsl seat; draft in
+  `.devpro-temp/p9-draft/justfile`).
 - `opencode-plugin/embed.go` embeds `index.ts` only (`//go:embed index.ts`), so the test file and
   fixture are not installed by `mempro init`. `cmd/init_test.go:94,191` read the embedded source,
   so `just test` covers the edit.
@@ -817,8 +810,8 @@ the fixture path.
 - An answer whose media part names a handle the call did not issue decodes to the fail-open
   result. Fails when the plugin applies a media part with no original object.
 
-**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`,
-`just devpro-check-roadmap`, `just roadmap-check`. Cost about 257 s plus the two plugin recipes.
+**Done-line:** `just plugin-test`, `just test`, `just docs-check-links`,
+`just devpro-check-roadmap`, `just roadmap-check`. Cost about 257 s; `plugin-test` about 1 s.
 
 ### P10 — Composed answers and session events survive the wire
 
@@ -872,7 +865,7 @@ the fixture path.
   delivers once; given one that answers 422, calls it once (`index.test.ts`). Fails when a lost
   event RPC drops the event, or a refusal is retried.
 
-**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`.
+**Done-line:** `just plugin-test`, `just test`, `just docs-check-links`.
 Cost about 257 s plus the plugin recipes.
 
 ### P11 — A refused turn says why, and stale prompts retire
@@ -1077,7 +1070,7 @@ behind, and the 2-second bound, which the `query-embed` lines re-measure. P17 fi
 
 **Not checked by a runner target:** the plugin's 120-second bound.
 
-**Done-line:** `just plugin-check`, `just plugin-test`, `just test`,
+**Done-line:** `just plugin-test`, `just test`,
 `just DURATION=1d sim-fidelity` (against the unchanged baselines), `just docs-check-links`.
 Cost about 316 s plus the plugin recipes.
 
@@ -1129,7 +1122,7 @@ Cost about 316 s plus the plugin recipes.
 **Not checked by a runner target:** the setup loop and the channel's restart; nothing runs
 opencode in the loop (ROADMAP A4).
 
-**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`.
+**Done-line:** `just plugin-test`, `just test`, `just docs-check-links`.
 Cost about 257 s plus the plugin recipes.
 
 ### P15 — Token usage per request, the ceiling's lower bound, and hook timing
@@ -1290,14 +1283,14 @@ numbers are at `5e27796`.
   - B25. The service writes no `session.started` / `session.ended` line. (I11.)
   - B26. No checkpoint is taken after a project is created. (I11.)
   `git grep -n -w -E 'B2[1-6]' -- ROADMAP.md PROJECT_DOCS` → no output: the ids are free.
-- A Maintenance ticket listing the "not built" markers in the project documents that name no
-  ticket, left as they are by this package:
-  `git grep -n -i 'not built' -- PROJECT_DOCS` → among others `career-memory.md:5`,
+- A Maintenance ticket listing the "not built" markers in ARCHITECTURE that name no ticket, left
+  as they are by this package:
+  `git grep -n -i 'not built' -- PROJECT_DOCS/ARCHITECTURE` → among others `career-memory.md:5`,
   `memory-vetting.md:5,9`, `many-projects-one-career.md:5`,
   `recall-paths-four-ordered-by-cost/index.md:18`,
-  `the-model-drafts-deterministic-code-writes.md:11,13,14`, `store-directory-layout.md:21`,
-  `SPEC/1-operating-model/index.md:19`. Re-run the search and list every hit that names no
-  ticket.
+  `the-model-drafts-deterministic-code-writes.md:11,13,14`, `store-directory-layout.md:21`.
+  Re-run the search and list every hit that names no ticket. SPEC's "not built" statements are
+  not listed: the marker is ARCHITECTURE's only.
 - "### B16. Judgments through the host.": the sentence "No such request path exists" is false;
   the host-request channel exists and carries embeddings. The ticket becomes: add a
   text-generation request kind to it (released v2.6.3 offers `generate.text`,
@@ -1348,8 +1341,17 @@ numbers are at `5e27796`.
 - CONVENTIONS "Document conventions": add this bullet, verbatim. The plan's approval is the
   owner's approval of this text.
 
-  `- **Not built (ROADMAP X)** marks a statement the code does not yet meet. X names the ROADMAP
-  ticket that holds the work: its id (A8, B17), or its heading in quotes where it has none.`
+  `- **Not built (ROADMAP X)** marks an ARCHITECTURE statement the code does not yet meet. X names
+  the ROADMAP ticket that holds the work: its id (A8, B17), or its heading in quotes where it has
+  none. SPEC states the required outcome and may be ahead of the code; it needs no such marker.`
+- SPEC: remove every "not built" statement (`git grep -n -i 'not built' -- PROJECT_DOCS/SPEC` →
+  14 hits at `5e27796`, in §1 (`index.md`, §1.3, §1.4, §1.6), §2.6.1, §3.1 "Slots for opencode
+  content", §3.4 (`index.md`, in-context exclusion), §4.1, §4.5.8, §8.1 and §8.2.1; re-run the
+  search). Remove the whole marker sentence, its "Until …" clause included, and leave the outcome
+  it qualifies as written. Where the removed text states current behavior that no ARCHITECTURE leaf
+  states, add that statement to the ARCHITECTURE leaf for that mechanism, with the marker above
+  naming the same ticket; list each such move in the report. The search re-run after the edit
+  answers nothing.
 
 Left to [D1](ACTIVE_PLAN_REVIEW.md) ("The symbolic recall measure cannot reach its bars on a
 thread with history") and [D5](ACTIVE_PLAN_REVIEW.md) ("Recognition by display line…"): SPEC
@@ -1383,7 +1385,12 @@ under 1 s each.
   provider-config change, run `opencode service stop`
   (`../opencode/packages/cli/src/commands/commands.ts:522-528`). A chat provider for long
   thinking turns needs `"timeout": false, "chunkTimeout": 120000` under its `settings`
-  (`../opencode/packages/core/src/model-resolver.ts:664`). "Containing the demo" (`:139`) moves
+  (`../opencode/packages/core/src/model-resolver.ts:664`). A model on a local endpoint needs
+  its `limit` (`context`, `output`) and `modalities` (`input` including `"image"` where the model
+  takes images) set in `opencode.json`: opencode does not take a local endpoint's capabilities
+  from its `/v1/models` listing, and otherwise caps the model at 200000 context, 32000 output and
+  text-only input. mempro's token ceiling reads `limit.context`, so an unset limit budgets
+  against the cap, not the model's window. "Containing the demo" (`:139`) moves
   before its first use and says that the contained `HOME` hides the user's usual providers and
   credentials.
 - "What the demo does not do" (`:129`): add what is still true after P9–P16, each with its

@@ -17,7 +17,10 @@ noted).
     The service decodes only what it reads (message ids and roles, text parts, tool-call ids in
     order, compaction parts) and returns the turn's messages as it received them, rewriting only
     a tool result's output that its delta bounded (SPEC §3.1 "Tool output in composed requests"),
-    so no field of opencode's message model is lost in transit. A test pins that decoding against
+    so no field of opencode's message model is lost in transit. The plugin sends a media part's
+    `media`, an object whose JSON form drops fields opencode reads, as a handle, and restores the
+    original object from the answer; an answer media part without a handle the call issued fails
+    the call open. A test pins that decoding against
     a `session.context` and a `tool.execute.after` input captured from opencode v2.6.3, never
     hand-authored. Tool-call/tool-result pairs in the returned `messages` stay intact
     (integration-options report §4, item 4).
