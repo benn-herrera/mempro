@@ -7,6 +7,7 @@ Must-see:
 - Any implementation in any language that satisfies this SPEC is valid
 - No project mechanisms or code structure are put forth – that belongs to ARCHITECTURE
 - No project-specific process is dictated – that belongs to CONVENTIONS
+- Everything that depends on opencode is host-side; the memory service is host-neutral (§1.9)
 
 Contents:
 
@@ -19,6 +20,7 @@ Contents:
   - [§1.6 Resume](1-operating-model/1.6-resume.md)
   - [§1.7 opencode storage](1-operating-model/1.7-opencode-storage.md)
   - [§1.8 Memory vetting](1-operating-model/1.8-memory-vetting.md)
+  - [§1.9 The host boundary](1-operating-model/1.9-the-host-boundary.md)
 - [§2 Data model](2-data-model/index.md)
   - [§2.1 Storage layout](2-data-model/2.1-storage-layout/index.md)
     - [§2.1 Secret-bearing content](2-data-model/2.1-storage-layout/secret-bearing-content.md)

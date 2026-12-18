@@ -12,7 +12,7 @@ Contents:
 - [Plugin route](plugin-route/index.md)
   - [Tense](plugin-route/tense.md)
   - [Boundary](plugin-route/boundary.md)
-  - [Pinned release](plugin-route/pinned-release.md)
+  - [Service protocol](plugin-route/service-protocol.md)
   - [Failure handling](plugin-route/failure-handling.md)
   - [Integration shape](plugin-route/integration-shape.md)
   - [Event observation](plugin-route/event-observation.md)

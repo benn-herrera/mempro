@@ -1,7 +1,7 @@
 ### Tense
 
 In every Plugin route leaf, present tense states the production design: the plugin in
-`opencode-plugin/`, the memory service in `internal/opencodehook/`, run by `mempro serve`, and the
+`opencode-plugin/`, the memory service in `internal/memservice/`, run by `mempro serve`, and the
 turn phases in `internal/turn`. A statement the code does not yet meet carries the "Not built" marker (CONVENTIONS "Document conventions"). Facts
 about the prototype, the throwaway implementation built to test this route, are marked "the
 prototype". The prototype lives on branch `probe-path` and is not in the code these documents
@@ -14,15 +14,18 @@ An **Open:** line marks a decision not yet made, and a tag such as U7 names it (
 mempro runs under unmodified opencode as two pieces:
 
 - **Plugin** (`opencode-plugin/`). TypeScript, loaded by opencode in its own Bun process. An
-  adapter that holds no memory state: it forwards hook inputs and events to the service and applies
-  the answers, and imports only what the host supplies, so all memory logic is in Go
-  (integration-options report §2.1). It keeps only transport counters, none of them memory: the sequence number it stamps on each forwarded event, because RPCs can reach the service out of order (see "Ordering and correlation"), and a fail-open count, logged to opencode's log with each fail-open, that the opencode-in-loop harness is to read (`oc_*` hook fail-open counts; not built, ROADMAP B17). The prototype also carries round-trip timings for the harness. All of it lives in the plugin process and starts at zero on a reload.
+  adapter that holds no memory state: it translates opencode's hooks and events into the service's
+  calls (see "Service protocol") and applies the answers to opencode, and imports only what the
+  host supplies, so all memory logic is in Go (integration-options report §2.1). Everything that
+  depends on opencode is in `opencode-plugin/`: this plugin and the Go package that installs it
+  (SPEC §1.9). It keeps only transport counters, none of them memory: the sequence number it stamps on each forwarded event, because RPCs can reach the service out of order (see "Ordering and correlation"), and a fail-open count, logged to opencode's log with each fail-open, that the opencode-in-loop harness is to read (`oc_*` hook fail-open counts; not built, ROADMAP B17). The prototype also carries round-trip timings for the harness. All of it lives in the plugin process and starts at zero on a reload.
 - **Memory service** (Go). The only writer mempro provides for memory state (see "Automatic vs
   model-controlled"); it composes every model request. The plugin reaches it over loopback HTTP +
   JSON with `fetch`, because Bun's `node:net` and child-process APIs are unverified from plugin
   code (integration-options report §5, item 6). Several opencode servers sharing one service: see
   "Concurrent sessions".
 
-Data flow: opencode's session runner calls the plugin's hooks and emits events; the plugin forwards
-each to the memory service over loopback HTTP + JSON; the handler drives an `internal/turn`
-phase, which reaches storage through the `memops` port; the answer returns the same way.
+Data flow: opencode's session runner calls the plugin's hooks and emits events; the plugin
+translates each into a call to the memory service over loopback HTTP + JSON; the handler drives an
+`internal/turn` phase, which reaches storage through the `memops` port; the answer returns the
+same way, and the plugin applies it to opencode.

@@ -1,6 +1,7 @@
 #### Slots for opencode content
 
-Three further slots carry content opencode supplies ([§1.2](../../1-operating-model/1.2-mcp.md), [§1.3](../../1-operating-model/1.3-opencode-content-in-composed-requests.md)):
+Three further slots carry content opencode supplies ([§1.2](../../1-operating-model/1.2-mcp.md), [§1.3](../../1-operating-model/1.3-opencode-content-in-composed-requests.md)).
+The plugin delivers that content already sorted into these slots ([§1.9](../../1-operating-model/1.9-the-host-boundary.md)):
 
 | Slot | Content |
 |---|---|

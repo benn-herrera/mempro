@@ -8,8 +8,8 @@ unused-share reallocation, the opencode-content slots and the tool-output cap. T
 the mechanism.
 
 - **Derivation.** `context.token-budget` is a const (`memops.DefaultTokenCeiling`) plus a
-  constructor override. The post-flight prompt token count is the real check (opencode reports it in
-  `session.step.ended`; see "Model access and inference telemetry"); the byte
+  constructor override. The post-flight prompt token count is the real check (the plugin reports it
+  in a `usage` event; see "Model access and inference telemetry"); the byte
   shares drive pre-flight truncation. A slot's byte share is the ceiling times a conservative
   ~2.5 bytes per token, counting text bytes only; the pre-flight check covers this composition plus
   the live-turn sub-policy. No §2.6.1 parameter is served by the directive files; all are

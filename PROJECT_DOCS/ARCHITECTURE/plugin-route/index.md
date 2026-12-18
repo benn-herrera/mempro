@@ -20,7 +20,7 @@ Contents:
 
 - [Tense](tense.md)
 - [Boundary](boundary.md)
-- [Pinned release](pinned-release.md)
+- [Service protocol](service-protocol.md)
 - [Failure handling](failure-handling.md)
 - [Integration shape](integration-shape.md)
 - [Event observation](event-observation.md)

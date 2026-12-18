@@ -25,8 +25,8 @@ the in-process turn.
   real numbers.
 - **Isolation.** The driver points `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and
   `XDG_CACHE_HOME` under the run's data home, so the user's opencode database is never touched, and
-  writes the isolated opencode config (the mock provider, `compaction.auto: false`, the plugin
-  entry).
+  writes the isolated opencode config (the mock provider), and installs the plugin in that config
+  directory's `plugins/`, as `mempro init` does.
 - **Workload split.** The generator is reused as is: user input goes through the driver,
   the scripted model responses are installed in the mock, and `PreEvents` (`fs.read`, `fs.write`,
   `fs.commit`) reach the service through opencode's own tools against a fixture workspace.

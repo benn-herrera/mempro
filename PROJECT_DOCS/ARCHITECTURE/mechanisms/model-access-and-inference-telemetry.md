@@ -5,8 +5,9 @@ Standard pattern: THESIS "The building blocks", row "Model access".
 opencode makes the provider call, so the memory service sees no provider response and receives none
 of the extended inference-timing block that `model.inference-telemetry` logs (`ttft_ms`,
 `prefill_ms`, `gen_ms`, `total_ms`, tokens/second and token counts; see "Event log format"). Token
-counts reach the memory service through opencode's step and usage events (`session.step.ended`); no
-source for the timing fields is established. Each step event with token counts in an open turn logs
+counts reach the memory service in the plugin's `usage` events, which it sends for opencode's
+`session.step.ended`; no source for the timing fields is established. Each `usage` event in an
+open turn logs
 `model.request-usage`: the step's input, cache-read, cache-write and output counts, the turn's token
 ceiling and the turn number.
 
@@ -27,7 +28,7 @@ Embeddings are the channel's first request kind. The service's embedder is a `mo
 over the channel, installed in the recall service (`measure.NewService`) when `[embedding] model`
 is set (SPEC §8.2.2), so the recall service's indexing and query embedding run as SPEC §3.4
 states. The service names the embedding reference, and `[embedding] vectorLength` where set, in
-its answer to the plugin's setup call; the plugin calls `experimental.generate.embed` with that
+its answer to the plugin's `connect` call; the plugin calls `experimental.generate.embed` with that
 reference split on its first `/` into provider and model, the request's texts, its purpose
 (`query` or `document`), and `dimensions` where a vector length was named. The OpenAI-compatible
 embeddings protocol drops the purpose, so a query to a model that wants a query instruction
@@ -38,7 +39,8 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up
   to 30 seconds for `model.list` to list the embedding model, and reports the model unknown if it
   does not. An opencode without the route attaches and reports `no-route`. The plugin retries an
-  unanswered setup, waiting 1 second and doubling to 30, and runs setup again whenever the channel
+  unanswered `connect` call, waiting 1 second and
+  doubling to 30, and calls `connect` again whenever the channel
   ends: at once when a poll gets no answer, after 60 seconds when the service refuses it (404 or
   422). Each channel run attaches as a new instance, so a service started after opencode, or
   restarted with another embedding model, is picked up.

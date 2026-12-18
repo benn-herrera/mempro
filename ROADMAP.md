@@ -253,8 +253,8 @@ lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, �
 ### A12a. Embeddings through opencode.
 Embedding recall runs only on a local opencode build that adds the `experimental.generate.embed`
 plugin route; no opencode release offers it. Once a release ships an embed route (opencode issue
-#62794), move embedding recall onto it and pin that release as the supported one. (ARCHITECTURE
-"Pinned release", "Model access and inference telemetry".)
+#62794), move embedding recall onto it and move the host side onto it (SPEC §1.9). (ARCHITECTURE
+"Model access and inference telemetry".)
 
 ## Part B: after the first usable build
 
