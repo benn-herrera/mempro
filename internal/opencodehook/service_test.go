@@ -217,6 +217,40 @@ func TestTurnBoundaryAtNextPrompt(t *testing.T) {
 	}
 }
 
+// TestComposeRecallsFromModelText fails when the service does not pass the
+// model's newest text to the open turn: a thread whose symbols appear only
+// in that text must be fetched before the request is composed.
+func TestComposeRecallsFromModelText(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "why does the build fail")
+	h.compose(userMsg("u1", "why does the build fail"))
+
+	anchors := []string{"src/widget/render.go", "src/widget/layout.go"}
+	rec := memops.SpineRecord{
+		ID: "thr_7", Project: h.svc.state.ActiveProject.ID, Anchors: anchors, Summary: "thr_7",
+		State: memops.ThreadActive, Created: "2026-04-01T00:00:00Z", LastEngaged: "2026-04-01T00:00:00Z",
+		StateChanged: "2026-04-01T00:00:00Z", TurnCount: 1,
+	}
+	if err := store.AppendSpineRecord(h.paths, rec); err != nil {
+		t.Fatalf("seed spine: %v", err)
+	}
+	thr := memops.Thread{
+		Meta: memops.ThreadMeta{ID: rec.ID, Project: rec.Project, Anchors: rec.Anchors, Summary: rec.Summary,
+			State: rec.State, Created: rec.Created, LastEngaged: rec.LastEngaged, StateChanged: rec.StateChanged,
+			TurnCount: rec.TurnCount},
+		Body: "# thr_7\n\n## Turn 1 · 2026-04-01T00:00:00Z · [src/widget/render.go, src/widget/layout.go]\n\n**user:** seed\n\n**agent:** seed reply\n",
+	}
+	if err := store.SeedThread(h.paths, thr); err != nil {
+		t.Fatalf("seed thread: %v", err)
+	}
+
+	h.compose(userMsg("u1", "why does the build fail"),
+		assistantMsg("a1", "The error points at src/widget/render.go and src/widget/layout.go."))
+	if active := h.svc.state.ActiveThreads; !slices.Contains(active, "thr_7") {
+		t.Errorf("thr_7 not fetched from the model's text; active = %v", active)
+	}
+}
+
 // TestLateTextOfClosedTurnDropped fails when a late session.text.ended for
 // a closed turn's assistant message attaches to the next turn.
 func TestLateTextOfClosedTurnDropped(t *testing.T) {

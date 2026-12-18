@@ -32,17 +32,21 @@ const urlTrailingPunct = `.,;:!?'"`
 // extractors. Efficiency is not yet a concern: regex passes are
 // bounded by content size which is bounded by the per-delta byte cap.
 func deterministicExtract(ctx context.Context, state *State, delta Delta) {
-	content := delta.Content
-	for _, m := range memops.URLProseRE.FindAllString(content, -1) {
-		raw := strings.TrimRight(m, urlTrailingPunct)
-		if raw == "" {
-			continue
-		}
+	for _, raw := range identifierMatches(delta.Content) {
 		emitIdentifier(ctx, state, delta, raw)
 	}
-	for _, m := range memops.FilePathProseRE.FindAllString(content, -1) {
-		emitIdentifier(ctx, state, delta, m)
+}
+
+// identifierMatches returns the identifier-category surface forms in
+// content (URLs, then file paths, then hex IDs), in match order.
+func identifierMatches(content string) []string {
+	var out []string
+	for _, m := range memops.URLProseRE.FindAllString(content, -1) {
+		if raw := strings.TrimRight(m, urlTrailingPunct); raw != "" {
+			out = append(out, raw)
+		}
 	}
+	out = append(out, memops.FilePathProseRE.FindAllString(content, -1)...)
 	for _, idx := range memops.HexIDProseRE.FindAllStringIndex(content, -1) {
 		start, end := idx[0], idx[1]
 		// Reject hex literals embedded in source: `0x<hex>` or color/
@@ -54,8 +58,9 @@ func deterministicExtract(ctx context.Context, state *State, delta Delta) {
 		if start >= 1 && content[start-1] == '#' {
 			continue
 		}
-		emitIdentifier(ctx, state, delta, content[start:end])
+		out = append(out, content[start:end])
 	}
+	return out
 }
 
 // emitIdentifier records one identifier-category symbol with

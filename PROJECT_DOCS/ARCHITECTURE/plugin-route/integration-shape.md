@@ -29,8 +29,9 @@ noted).
     them out of every request, Code Mode included.
   - A `session.context` call that no open turn of its session accounts for (a resumed turn, a
     prompt admitted without the prompt hook, a prompt the turn could not open on, or a turn whose
-    user message is missing from the input) is composed the same way with the turn's messages
-    taken from the input's last user message on; no turn records it, and the service logs
+    user message is missing from the input) is composed the same way, without recall, with the
+    turn's messages taken from the input's last user message on; no turn records it, and the
+    service logs
     `session.uncaptured-request`. The service serves one session at a time: a call from another
     session while a turn is open passes through as opencode built it (not built: concurrent
     sessions, see "Concurrent sessions"); it logs `session.uncaptured-request reason=other-session

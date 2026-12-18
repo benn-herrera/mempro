@@ -101,6 +101,7 @@ type openTurn struct {
 	bounded    map[string]string // call id → the output the request carries
 	texts      []string          // session.text.ended texts in event order
 	assistants map[string]bool
+	handed     map[string]bool // assistant ids whose text a composition gave the turn
 	usage      model.Usage
 }
 
@@ -369,14 +370,20 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 		return s.composeWithoutTurn(ctx, sess, in, msgs, "prompt-not-found", tokenCeiling, reserve)
 	}
 	own := msgs[from:]
+	var fresh []message
 	for _, m := range own {
 		if m.Role == "assistant" && m.ID != "" {
 			s.open.assistants[m.ID] = true
+			if !s.open.handed[m.ID] {
+				s.open.handed[m.ID] = true
+				fresh = append(fresh, m)
+			}
 		}
 	}
 	if err := s.applyHeld(ctx, toolCallIDs(own)); err != nil {
 		return nil, err
 	}
+	s.open.t.AddModelText(assistantText(fresh))
 	composed, err := turn.ComposeRequest(ctx, s.open.t)
 	if err != nil {
 		s.abort(ctx)
@@ -453,7 +460,7 @@ func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenC
 		return false, nil
 	}
 	delete(sess.prompts, msgID)
-	s.open = &openTurn{session: sess, t: t, userMsgID: msgID, bounded: map[string]string{}, assistants: map[string]bool{}}
+	s.open = &openTurn{session: sess, t: t, userMsgID: msgID, bounded: map[string]string{}, assistants: map[string]bool{}, handed: map[string]bool{}}
 	return true, nil
 }
 

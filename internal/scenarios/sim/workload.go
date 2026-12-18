@@ -826,7 +826,7 @@ func (g *generator) Next(feedback scenarios.StepFeedback) (scenarios.Step, bool)
 	// stays byte-identical at a fixed seed.
 	g.lastRtSnapshot = nil
 	if g.rtPending != nil {
-		g.lastRtSnapshot = g.advanceRuntimeMirror(*g.rtPending, feedback.RecallFetchedIDs)
+		g.lastRtSnapshot = g.advanceRuntimeMirror(*g.rtPending, feedback.RecallComposeFetchedIDs, feedback.RecallCloseFetchedIDs)
 		g.rtPending = nil
 	}
 	g.crossCheckLayerB(feedback)
@@ -1890,9 +1890,11 @@ type generator struct {
 	//      in to affect this cross-check), so only turn-idle decay can evict a
 	//      resident thread.
 	// It also replicates the automatic recall fetch, which promotes a thread
-	// into ActiveThreads at turn close without engaging it. The fetched ids are
-	// the runtime's observable output (StepFeedback.RecallFetchedIDs), never a
-	// prediction, so the mirror advances a turn only once its feedback arrives.
+	// into ActiveThreads without engaging it, at each request composition
+	// (before engagement) and at turn close (after it). The fetched ids are
+	// the runtime's observable output (StepFeedback.RecallComposeFetchedIDs /
+	// RecallCloseFetchedIDs), never a prediction, so the mirror advances a
+	// turn only once its feedback arrives.
 	//
 	// It is maintained at EXECUTION time in Next() (not generation time) so it
 	// observes the true turn sequence — including execution-injected refinement
@@ -2345,24 +2347,28 @@ type rtTurnStep struct {
 // advanceRuntimeMirror models one EXECUTED turn in the runtime-mirror Layer-B
 // (rtActive) and returns the post-turn snapshot for the reverse
 // cross-check. Next() calls it when the turn's feedback arrives, with the ids
-// that turn's recall fetched (StepFeedback.RecallFetchedIDs, in log order).
-// Draws no rng; pure observability.
+// that turn's recall fetched at its compositions and at its close
+// (StepFeedback.RecallComposeFetchedIDs / RecallCloseFetchedIDs, each in log
+// order). Draws no rng; pure observability.
 //
 // restart mirrors the runtime's session relaunch: LoadSession resets TurnNumber
 // to 0 (so turn-idle decay is suppressed for pre-restart threads until rtTurn
 // climbs past their stored LastEngagedTurn) but RESTORES ActiveThreads from the
 // substrate — which equals the mirror's current rtActive — so membership is
-// unchanged. It then applies the runtime's turn-close paths in the runtime's
-// order: updateLayerLRU (rtEngage), the recall fetches (promoteToLayerB,
-// rtLift — no engagement stamp), and the turn-idle decay sweep
-// (rtDecaySweep).
-func (g *generator) advanceRuntimeMirror(step rtTurnStep, fetched []string) []string {
+// unchanged. It then applies the runtime's paths in the runtime's order: the
+// composition recall fetches (promoteToLayerB, rtLift — no engagement stamp),
+// updateLayerLRU (rtEngage), the turn-close recall fetches (rtLift), and the
+// turn-idle decay sweep (rtDecaySweep).
+func (g *generator) advanceRuntimeMirror(step rtTurnStep, composeFetched, closeFetched []string) []string {
 	if step.restart {
 		g.rtTurn = 0
 	}
 	g.rtTurn++
+	for _, id := range composeFetched {
+		g.rtLift(id)
+	}
 	g.rtEngage(step.engagedID)
-	for _, id := range fetched {
+	for _, id := range closeFetched {
 		g.rtLift(id)
 	}
 	g.rtDecaySweep()

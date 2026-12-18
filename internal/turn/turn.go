@@ -163,7 +163,8 @@ type State struct {
 	// (the origin-provenance attribution source) — as opposed to direct
 	// engagement or switch. Both recall paths mark here through their shared
 	// chokepoint promoteToLayerB: the recall-accept (acceptRecallCandidate,
-	// turn-close) and the mid-turn fetch (fetchThreadForReprompt). It is
+	// at each composition and at turn close) and the mid-turn fetch
+	// (fetchThreadForReprompt). It is
 	// the "got here via recall" marker the
 	// turn-close derived_from population scores newly-emitted symbols against:
 	// a symbol coinciding with a recall-surfaced thread's symbol set acquires
@@ -175,17 +176,17 @@ type State struct {
 	// not "ever-recalled". residentRecallOrigins opportunistically prunes ids
 	// that have left ActiveThreads, bounding the map over a long session.
 	//
-	// Why a State field rather than threaded call/return: the
-	// recall-accept stack runs at turn close (surfaceRecallCandidates
-	// → acceptRecallCandidate → promoteToLayerB), which is structurally AFTER
-	// the merge sites (engageOwner update + new-thread creation) within the
-	// same Run. The accepted-recall set therefore cannot be threaded forward
-	// to those callers in the same turn — it is produced too late. It is the
-	// recall accepted in turn N (promoting parents into Layer B, which the
-	// model then sees in turn N+1) that the turn N+1 merge attributes
-	// against. (The mid-turn fetch promotes BEFORE the merge, so it
-	// attributes same-turn — but it too marks through promoteToLayerB into
-	// this same field, so the field serves both paths uniformly.) So the set
+	// Why a State field rather than threaded call/return: turn-close
+	// recall (surfaceRecallCandidates → acceptRecallCandidate →
+	// promoteToLayerB) runs structurally AFTER the merge sites (engageOwner
+	// update + new-thread creation) within the same turn. Its accepted set
+	// therefore cannot be threaded forward to those callers in the same
+	// turn — it is produced too late. It is the recall accepted at turn N's
+	// close (promoting parents into Layer B, which the model then sees in
+	// turn N+1) that the turn N+1 merge attributes against. (Composition
+	// recall and the mid-turn fetch promote BEFORE the merge, so they
+	// attribute same-turn — but they too mark through promoteToLayerB into
+	// this same field, so the field serves every path uniformly.) So the set
 	// must survive the turn boundary; a per-Run return value cannot. It is
 	// deliberately NOT cleared at turn start: residency, not turn boundary,
 	// ends eligibility. Per-symbol union remains monotonic

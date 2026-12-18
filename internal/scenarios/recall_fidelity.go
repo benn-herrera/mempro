@@ -121,7 +121,7 @@ func eventThreadID(line, marker, idPrefix string) (string, bool) {
 
 // The three `spine.*-match-fire ` log markers the harness scrapes to
 // reconstruct each recall layer's observed match set. These are the
-// contract with internal/turn's turn-close logging — a runtime edit to
+// contract with internal/turn's recall logging — a runtime edit to
 // any of these strings silently zeros the corresponding recall series.
 // markerMatchFire is the symbolic Jaccard layer; markerEmbedMatchFire the
 // layer-2 embedding-cosine analogue; markerIntraMatchFire the intra-thread
@@ -158,6 +158,27 @@ func fireSetForMarker(lines []string, marker string) []string {
 // matchFireSet returns the symbolic Jaccard layer's match set (markerMatchFire).
 func matchFireSet(lines []string) []string { return fireSetForMarker(lines, markerMatchFire) }
 
+// recallCandidateFireSet is matchFireSet without the threads the step
+// engaged (`thread.engaged` lines): the set recall-fidelity scores. An
+// engaged thread is not a recall candidate; turn-close recall already
+// excludes it, so a match-fire on one comes from a composition, where the
+// turn's engagement is not yet known.
+func recallCandidateFireSet(lines []string) []string {
+	engaged := map[string]struct{}{}
+	for _, line := range lines {
+		if id, ok := eventThreadID(line, "thread.engaged ", ""); ok {
+			engaged[id] = struct{}{}
+		}
+	}
+	var out []string
+	for _, id := range matchFireSet(lines) {
+		if _, ok := engaged[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // embedMatchFireSet returns the layer-2 embedding-cosine match set
 // (markerEmbedMatchFire). The runtime logs this line per embedding candidate
 // at turn close whenever an embedder is installed (turn/recall.go), so on an
@@ -178,21 +199,33 @@ func intraMatchFireSet(lines []string) []string {
 	return fireSetForMarker(lines, markerIntraMatchFire)
 }
 
-// markerRecallAccept is the turn-close line internal/turn logs once per
-// thread recall fetched into Layer B (`recall.accept thr=<id> layers=…`).
+// markerRecallAccept is the line internal/turn logs once per thread recall
+// fetched into Layer B (`recall.accept thr=<id> layers=… at=compose|close`):
+// at=compose for a fetch at a request's composition, before the turn's
+// engagement; at=close for one at turn close, after it.
 const markerRecallAccept = "recall.accept "
 
-// recallFetchedIDs returns the thread ids of the step's recall.accept lines
-// in log order — the runtime's promotion order, which a Layer-B mirror must
-// replay — unlike the fire sets, which are de-duplicated and sorted.
-func recallFetchedIDs(lines []string) []string {
-	var out []string
+// recallFetchedIDs returns the thread ids of the step's recall.accept lines,
+// split into composition fetches and turn-close fetches, each in log order
+// — the runtime's promotion order, which a Layer-B mirror must replay —
+// unlike the fire sets, which are de-duplicated and sorted. A line with no
+// thr= id or no recognized at= value is skipped.
+func recallFetchedIDs(lines []string) (atCompose, atClose []string) {
 	for _, line := range lines {
-		if id, ok := eventThreadID(line, markerRecallAccept, "thr="); ok {
-			out = append(out, id)
+		id, ok := eventThreadID(line, markerRecallAccept, "thr=")
+		if !ok {
+			continue
+		}
+		_, rest, _ := strings.Cut(line, " at=")
+		at, _, _ := strings.Cut(rest, " ")
+		switch at {
+		case "compose":
+			atCompose = append(atCompose, id)
+		case "close":
+			atClose = append(atClose, id)
 		}
 	}
-	return out
+	return atCompose, atClose
 }
 
 // recordEmbedRecallFidelity records the embedding layer's per-step

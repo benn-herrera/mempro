@@ -8,7 +8,7 @@
 | P2 | landed | expert | transient | a3334469e0cd6abe0 |  |
 | P3 | landed | expert | shipped | a910fcf7df90b1c29 |  |
 | P4 | landed | expert | shipped | a9e2d8978b6e2ec46 a9fff1858b0cb703f a70d737dca7daf97a |  |
-| P5 | dispatchable | expert | shipped |  |  |
+| P5 | landed | expert | shipped | a762aa7d0c930581c a9cfead86771ff4db |  |
 | P6 | dispatchable | expert | shipped |  |  |
 | P7 | dispatchable | expert | persistent |  |  |
 | P8 | drafted | expert | persistent |  | drafted from ACTIVE_PLAN_REVIEW.md once the post-plan review lands |

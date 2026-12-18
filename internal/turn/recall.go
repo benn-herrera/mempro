@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"mempro/internal/memops"
+	"mempro/internal/prompt"
 	"mempro/internal/recall/measure"
 )
 
@@ -25,6 +26,14 @@ func joinInts(ns []int) string {
 // considers for an automatic fetch. The corpus calibration measured top-1
 // recall ~73%, top-3 ~92%.
 const recallFetchK = 3
+
+// The at= values of a recall.accept line: a fetch at a request's
+// composition, or at turn close. The sim harness reads them to replay
+// the fetch order around engagement.
+const (
+	recallAtCompose = "compose"
+	recallAtClose   = "close"
+)
 
 // Recall auto-fetch bars. A candidate the matcher is confident about is
 // fetched automatically; anything under its bar leaves only the
@@ -83,19 +92,10 @@ func autoAccepts(r measure.Result) bool {
 	return r.Score >= recallAutoSymbolic
 }
 
-// surfaceRecallCandidates runs the recall stack for this turn, logs
-// the per-layer matches, and fetches each of the top recallFetchK
-// candidates that clears its tier's auto-fetch bar (autoAccepts) through
-// acceptRecallCandidate. A candidate under the bar leaves only its
-// match-fire record. A candidate already resident in Layer B is skipped:
-// it is already in context, and fetching it again would re-fire every turn
-// the topic continued. An intra-thread hit is never fetched; it still
-// takes its top-recallFetchK slot.
-//
-// Recall runs entirely behind the measure.Recaller interface — this
-// function knows nothing of symbolic Jaccard, embedding cosine, or the
-// embedding index. It hands the Recaller the turn's symbols and text
-// and logs whatever merged candidates come back, per layer.
+// surfaceRecallCandidates is turn-close recall: it queries with the turn's
+// coalesced symbols and userInput, fetches what recallAndFetch accepts, and
+// records each accepted thread's recall fire at once, since turn close is
+// already past the turn's first authoritative write.
 //
 // engagedSet (threads engaged this turn) is excluded — an engaged
 // thread doesn't shadow the turn's own engagement signal. A Recaller
@@ -110,7 +110,7 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 	if state.Recaller == nil {
 		return nil
 	}
-	results, err := state.Recaller.Recall(ctx, measure.Request{
+	accepted, err := recallAndFetch(ctx, state, measure.Request{
 		QuerySymbols: state.coalesce.symbolList(),
 		QueryText:    userInput,
 		Project:      state.ActiveProject.ID,
@@ -125,13 +125,95 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 		// pass). The cap, not the live debt, so the floor stays continuous
 		// across a debt-cap flush's in-flight window (see Request docs).
 		EngagedDebtWindow: debtWindowBound(state, engagedOwner),
-	})
+	}, recallAtClose)
+	for _, id := range accepted {
+		recordRecallFire(ctx, state, id)
+	}
+	return err
+}
+
+// recallAtComposition is the recall step of a request's composition. The
+// query is the turn's content so far: its coalesced symbols, the symbols
+// it staged, the symbols of the model's newest text (extracted for the
+// query only: that text enters the pipeline at turn close), and the prompt
+// with the tool results and model text since the last composition. The
+// turn's engaged threads are not known yet, so the active set is excluded
+// and no intra-thread pass runs. Accepted threads are fetched into the
+// active set; it returns their ids, whose recall fires the caller holds
+// until turn close. A recall failure is logged, never returned: recall
+// must not fail the request.
+func recallAtComposition(ctx context.Context, state *State, userInput string, newest []Delta, modelText string) []string {
+	if state.Recaller == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var symbols []string
+	add := func(s string) {
+		if _, dup := seen[s]; !dup && s != "" {
+			seen[s] = struct{}{}
+			symbols = append(symbols, s)
+		}
+	}
+	for k := range state.coalesce.symbols {
+		add(k)
+	}
+	for k, s := range state.staging.entries {
+		if s.StagedAt == state.TurnNumber {
+			add(k)
+		}
+	}
+	for _, raw := range identifierMatches(modelText) {
+		add(memops.Normalize(raw, memops.SymbolIdentifier))
+	}
+	if pr, err := prompt.Parse(modelText); err == nil {
+		for _, a := range pr.Tag.Anchors {
+			add(a)
+		}
+	}
+	text := []string{userInput}
+	for _, d := range newest {
+		text = append(text, d.Content)
+	}
+	if modelText != "" {
+		text = append(text, modelText)
+	}
+	exclude := make(map[string]struct{}, len(state.ActiveThreads))
+	for _, id := range state.ActiveThreads {
+		exclude[id] = struct{}{}
+	}
+	accepted, err := recallAndFetch(ctx, state, measure.Request{
+		QuerySymbols: symbols,
+		QueryText:    strings.Join(text, "\n\n"),
+		Project:      state.ActiveProject.ID,
+		Exclude:      exclude,
+	}, recallAtCompose)
 	if err != nil {
-		return fmt.Errorf("recall: %w", err)
+		_ = state.Ops.Log(ctx, memops.LogCategoryRecall, "error", memops.SanitizeDetail(err.Error()))
+	}
+	return accepted
+}
+
+// recallAndFetch runs the recall stack on req, logs the per-layer matches,
+// and fetches each of the top recallFetchK candidates that clears its
+// tier's auto-fetch bar (autoAccepts) through acceptRecallCandidate,
+// returning the ids it fetched. A candidate under the bar leaves only its
+// match-fire record. A candidate already resident in Layer B is skipped:
+// it is already in context, and fetching it again would re-fire every turn
+// the topic continued. An intra-thread hit is never fetched; it still
+// takes its top-recallFetchK slot.
+//
+// Recall runs entirely behind the measure.Recaller interface — this
+// function knows nothing of symbolic Jaccard, embedding cosine, or the
+// embedding index. It logs whatever merged candidates come back, per layer.
+// at (recallAtCompose or recallAtClose) is written on each accept line.
+func recallAndFetch(ctx context.Context, state *State, req measure.Request, at string) ([]string, error) {
+	results, err := state.Recaller.Recall(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("recall: %w", err)
 	}
 
-	querySize := len(state.coalesce.symbols)
-	queryChars := len(strings.TrimSpace(userInput))
+	querySize := len(req.QuerySymbols)
+	queryChars := len(strings.TrimSpace(req.QueryText))
 	for _, r := range results {
 		// Per-layer logging — the spine.match-fire / spine.embed-match-fire
 		// vocabulary is preserved so the recall-fidelity test harness and
@@ -141,14 +223,14 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 				r.ThreadID, r.Symbolic.Score,
 				strings.Join(r.Symbolic.MatchedSymbols, ","), querySize)
 			if err := state.Ops.Log(ctx, memops.LogCategorySpine, "match-fire", details); err != nil {
-				return fmt.Errorf("log spine.match-fire: %w", err)
+				return nil, fmt.Errorf("log spine.match-fire: %w", err)
 			}
 		}
 		if r.Embedding != nil {
 			details := fmt.Sprintf("%s score=%.3f query_chars=%d",
 				r.ThreadID, r.Embedding.Score, queryChars)
 			if err := state.Ops.Log(ctx, memops.LogCategorySpine, "embed-match-fire", details); err != nil {
-				return fmt.Errorf("log spine.embed-match-fire: %w", err)
+				return nil, fmt.Errorf("log spine.embed-match-fire: %w", err)
 			}
 		}
 		// Intra-thread fine-tier hit on the engaged thread: an early,
@@ -161,11 +243,12 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 			details := fmt.Sprintf("%s score=%.3f turns=%s query_chars=%d",
 				r.ThreadID, r.IntraThread.Score, joinInts(r.IntraThread.Turns), queryChars)
 			if err := state.Ops.Log(ctx, memops.LogCategorySpine, "intra-match-fire", details); err != nil {
-				return fmt.Errorf("log spine.intra-match-fire: %w", err)
+				return nil, fmt.Errorf("log spine.intra-match-fire: %w", err)
 			}
 		}
 	}
 
+	var accepted []string
 	for _, r := range results[:min(len(results), recallFetchK)] {
 		if !autoAccepts(r) {
 			continue
@@ -176,14 +259,17 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 		if r.IntraThread != nil || slices.Contains(state.ActiveThreads, r.ThreadID) {
 			continue
 		}
-		acceptRecallCandidate(ctx, state, r)
+		if acceptRecallCandidate(ctx, state, r, at) {
+			accepted = append(accepted, r.ThreadID)
+		}
 	}
-	return nil
+	return accepted, nil
 }
 
-// acceptRecallCandidate pulls one candidate into Layer B and records the
-// fetch. It is the ONE recall accept path, so nothing can skip the fetch
-// chokepoint or the RecallFires counter.
+// acceptRecallCandidate pulls one candidate into Layer B and logs the
+// accept, reporting whether the thread reached Layer B. It is the ONE
+// recall accept path, so nothing can skip the fetch chokepoint; every
+// thread it reports must reach recordRecallFire, which the caller times.
 //
 // A recall-accept promotion is a working-window mutation, so it goes
 // through the SAME fetch chokepoint every other Layer-B fetch does:
@@ -191,30 +277,32 @@ func surfaceRecallCandidates(ctx context.Context, state *State, userInput string
 // (an embedding/intra hit can name a foreign thread the symbolic project
 // filter never saw, so the accept path needs the same guard the mid-turn
 // reprompt has), fires the thread.fetched delta through onContextDelta,
-// and promotes into Layer B (recording the recallSurfaced origin — an
-// accept runs at
-// turn-close, so its attribution lands one turn later). On any outcome
-// that prevents promotion (fetch-miss or cross-project decline, both
-// already logged) it writes no accept log and no RecallFires bump —
+// and promotes into Layer B (recording the recallSurfaced origin). On any
+// outcome that prevents promotion (fetch-miss or cross-project decline,
+// both already logged) it writes no accept log and reports false —
 // exactly as the reprompt path skips an unpromotable thread.
 //
 // A log-write failure is logged-and-swallowed rather than returned: the
 // promotion has already happened, and aborting here would strand the
-// remaining candidates of the same turn.
-func acceptRecallCandidate(ctx context.Context, state *State, c measure.Result) {
+// remaining candidates of the same recall.
+func acceptRecallCandidate(ctx context.Context, state *State, c measure.Result, at string) bool {
 	if !fetchThroughChain(ctx, state, c.ThreadID) {
-		return
+		return false
 	}
 	if err := state.Ops.Log(ctx, memops.LogCategoryRecall, "accept",
-		fmt.Sprintf("thr=%s layers=%s", c.ThreadID, strings.Join(c.Layers(), "+"))); err != nil {
+		fmt.Sprintf("thr=%s layers=%s at=%s", c.ThreadID, strings.Join(c.Layers(), "+"), at)); err != nil {
 		_ = state.Ops.Log(ctx, memops.LogCategoryRecall, "error",
 			"accept-log thr="+c.ThreadID+" err="+memops.SanitizeDetail(err.Error()))
 	}
-	// An accept is a fetch — bump the RecallFires counter. A
-	// counter-write failure must not abort turn close or skip the remaining
-	// accepted threads: log it and continue.
-	if err := state.Ops.RecordRecallFire(ctx, c.ThreadID); err != nil {
+	return true
+}
+
+// recordRecallFire bumps an accepted thread's RecallFires counter. A
+// counter-write failure must not abort turn close or skip the remaining
+// accepted threads: it is logged and swallowed.
+func recordRecallFire(ctx context.Context, state *State, threadID string) {
+	if err := state.Ops.RecordRecallFire(ctx, threadID); err != nil {
 		_ = state.Ops.Log(ctx, memops.LogCategoryRecall, "fire-error",
-			"thr="+c.ThreadID+" err="+memops.SanitizeDetail(err.Error()))
+			"thr="+threadID+" err="+memops.SanitizeDetail(err.Error()))
 	}
 }

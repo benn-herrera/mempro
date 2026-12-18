@@ -30,6 +30,16 @@ type Turn struct {
 	canonicalStarted bool
 	aborted          bool
 
+	// newest and newestModelText are the tool results ingested and the
+	// model text handed over since the last composition: what the next
+	// composition's recall query adds to the prompt.
+	newest          []Delta
+	newestModelText []string
+	// recallFired is the threads composition recall fetched; their
+	// recall_fires increments land at turn close, so an aborted turn
+	// records none, and only for threads the turn did not engage.
+	recallFired []string
+
 	response string
 	usage    model.Usage
 	body     string
@@ -130,11 +140,16 @@ func BeginTurn(ctx context.Context, state *State, preEvents []Delta, userInput s
 	return t, nil
 }
 
-// ComposeRequest composes the working set and assembles the request's
-// messages: the system prompt, the replayed history tail, the user prompt.
-// Once a tag or empty-response re-prompt has fired this turn, every
-// composition re-appends that cause's reminder, tag before empty.
+// ComposeRequest runs recall over the turn's content so far, fetching each
+// accepted thread into the active set, then composes the working set and
+// assembles the request's messages: the system prompt, the replayed
+// history tail, the user prompt. Once a tag or empty-response re-prompt
+// has fired this turn, every composition re-appends that cause's
+// reminder, tag before empty.
 func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
+	modelText := strings.Join(t.newestModelText, "\n\n")
+	t.recallFired = append(t.recallFired, recallAtComposition(ctx, t.state, t.userInput, t.newest, modelText)...)
+	t.newest, t.newestModelText = nil, nil
 	sp, historyTail, err := ComposeContext(ctx, t.state)
 	if err != nil {
 		return nil, err
@@ -144,6 +159,16 @@ func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
 	messages = append(messages, historyTail...)
 	messages = append(messages, model.Message{Role: "user", Content: t.userInput})
 	return messages, nil
+}
+
+// AddModelText hands the turn model text produced within it since the
+// last composition, for a caller that owns the model call: the next
+// ComposeRequest's recall query carries it. Empty text is ignored. The
+// text is not a delta; the full response enters at IngestModelResponse.
+func (t *Turn) AddModelText(text string) {
+	if strings.TrimSpace(text) != "" {
+		t.newestModelText = append(t.newestModelText, text)
+	}
 }
 
 // ComposeContext composes what a request carries ahead of its turn's own
@@ -189,6 +214,7 @@ func IngestToolResult(ctx context.Context, t *Turn, deltas []Delta) ([]Delta, er
 			return nil, err
 		}
 	}
+	t.newest = append(t.newest, bounded...)
 	return bounded, nil
 }
 
@@ -253,7 +279,10 @@ func IngestModelResponse(ctx context.Context, t *Turn, content string, usage mod
 	return onContextDelta(ctx, state, Delta{Source: memops.SourceModelResponse, Content: content})
 }
 
-// CloseTurn lands the turn: engagement, closing scan, CommitTurn, gc,
+// CloseTurn lands the turn: engagement and turn-close recall, the
+// recall_fires increments of the threads composition recall fetched and
+// the turn did not engage,
+// closing scan, CommitTurn, gc,
 // working-set save and the history append. It returns the tag-stripped
 // body. A second call returns the first call's result.
 //
@@ -273,6 +302,15 @@ func closeTurn(ctx context.Context, t *Turn) (string, TurnInfo, error) {
 	t.canonicalStarted = true
 	if err := closeTurnAndUpdateEngagement(ctx, state, t.userInput, t.response); err != nil {
 		return "", TurnInfo{TurnID: t.turnID}, fmt.Errorf("turn: close: %w", err)
+	}
+	// A thread the turn engaged is not a recall candidate, so its
+	// composition fetch earns no recall fire. A held id was loaded and
+	// fetched within this project, so it resolves at engagement: being in
+	// the turn's tagged threads is being engaged.
+	for _, id := range t.recallFired {
+		if _, engaged := state.coalesce.threads[id]; !engaged {
+			recordRecallFire(ctx, state, id)
+		}
 	}
 
 	// The closure scan runs on every turn, including turns that engaged no

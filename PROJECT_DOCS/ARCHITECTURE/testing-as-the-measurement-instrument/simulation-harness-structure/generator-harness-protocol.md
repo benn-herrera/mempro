@@ -8,8 +8,10 @@ harness drive loop. The protocol is:
    `stepSetClock` sets `pinnedClock = Step.At`.
 2. After each turn, the harness passes `StepFeedback` back into `StepSource.Next`. `StepFeedback`
    carries: `RecallMatchFireIDs` / `EmbedMatchFireIDs` / `IntraMatchFireIDs` (what the memory service
-   surfaced), `RecallFetchedIDs` (the threads recall fetched into the active set, from
-   `recall.accept`, in promotion order — the active-set oracle applies them), `RuntimeLayerB` (the
+   surfaced), `RecallComposeFetchedIDs` / `RecallCloseFetchedIDs` (the threads recall fetched into
+   the active set at a request composition and at turn close, from `recall.accept` split by its
+   `at=` value, each in promotion order — the active-set oracle applies the first before the turn's
+   engagement and the second after it), `RuntimeLayerB` (the
    authoritative active-set membership for the oracle cross-check),
    `TargetRecoverable` (archival-forgiveness predicate for measurement probe scoring), and
    `RecallExpectedForgiven` (the forgiven expected count the hit/miss counter must use).

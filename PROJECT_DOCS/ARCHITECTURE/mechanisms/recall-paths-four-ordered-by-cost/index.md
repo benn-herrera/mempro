@@ -6,7 +6,7 @@ Standard pattern: THESIS "The building blocks", row "Recall".
    request; the model recognizes prior threads directly when a turn engages them. It emits the
    topic tag at turn start. Handles synonyms and paraphrases for free, since the model does the
    recognizing.
-2. **Automatic fetch** (deterministic backstop). When current-turn symbols match, above threshold, the anchors and history symbols of a thread of the active project that this turn did not engage — or, with an embedder configured, the turn's input is close in embedding similarity to a thread's indexed body — a candidate in the auto-fetch band is fetched automatically through `acceptRecallCandidate` (SPEC §3.4). The embedding scan (`measure.Service`, `coarseFine`) selects the top threads by body vector and scores each by its best chunk; it is not limited to the active project, and another project's candidate is declined at the fetch (SPEC §3.2).
+2. **Automatic fetch** (deterministic backstop). When current-turn symbols match, above threshold, the anchors and history symbols of a thread of the active project that this turn did not engage — or, with an embedder configured, the turn's input is close in embedding similarity to a thread's indexed body — a candidate in the auto-fetch band is fetched automatically through `acceptRecallCandidate` (SPEC §3.4), at every request composition (`turn.ComposeRequest`) and again at turn close (`turn.CloseTurn`). At a composition the query symbols are the turn's coalesced and staged symbols plus those extracted, for the query only, from the newest model text and tool results the request carries, and the query text is the prompt with that newest content; the turn's engaged threads are not yet known, so the exclusion set is the active set. An accepted thread goes through `fetchThroughChain` (a `thread.fetched` delta, then `promoteToLayerB`) before the working set is composed, so it is in that same request; its `recall_fires` increment is held and lands at turn close with the turn's other authoritative writes, so an aborted turn leaves none, and the pre-turn snapshot undoes its active-set change. The embedding scan (`measure.Service`, `coarseFine`) selects the top threads by body vector and scores each by its best chunk; it is not limited to the active project, and another project's candidate is declined at the fetch (SPEC §3.2).
    The symbolic scorer matches on `T(thr) = anchors ∪ {h.normalized}` over the thread's
    `history_symbols`, so a `superseded` symbol stays matchable. The Jaccard numerator is a weighted
    sum: a matched symbol counts 1.0 if `active` in that thread and `recall.superseded-weight` if
@@ -47,7 +47,7 @@ Standard pattern: THESIS "The building blocks", row "Recall".
    startup; a miss is rebuilt, so a service run re-embeds only what changed, O(changed) rather than
    O(all).
 
-   Intra-thread matches are logged (`spine.intra-match-fire`) and not fetched: nothing yet
+   Intra-thread recall runs at turn close only (SPEC §3.4, recall candidates). Intra-thread matches are logged (`spine.intra-match-fire`) and not fetched: nothing yet
    delivers a thread's earlier excerpts into the composed request (ROADMAP "Intra-thread recall
    finds but does not deliver"; SPEC §3.4 in-context exclusion).
 

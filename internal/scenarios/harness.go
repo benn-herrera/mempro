@@ -371,12 +371,15 @@ type StepFeedback struct {
 	// scrolled-out slot, scored per hop against the shadow-chunk oracle.
 	IntraMatchFireIDs []string
 
-	// RecallFetchedIDs is the thread IDs the just-run turn's recall
-	// fetched into Layer B — one per `recall.accept` line, in log order,
-	// which is the order the runtime promoted them. A StepSource that
-	// mirrors Layer-B residency applies them after the turn's engagement.
-	// nil when nothing was fetched and on the zero-feedback drainSteps path.
-	RecallFetchedIDs []string
+	// RecallComposeFetchedIDs and RecallCloseFetchedIDs are the thread IDs
+	// the just-run turn's recall fetched into Layer B — one per
+	// `recall.accept` line, split by its at= value, each in log order, which
+	// is the order the runtime promoted them. A StepSource that mirrors
+	// Layer-B residency applies the composition fetches before the turn's
+	// engagement and the turn-close fetches after it. nil when nothing was
+	// fetched and on the zero-feedback drainSteps path.
+	RecallComposeFetchedIDs []string
+	RecallCloseFetchedIDs   []string
 
 	// RecallExpected is the count of ground-truth matches the step
 	// declared (len of Step.ExpectedRecallMatches); 0 for an unmeasured

@@ -131,6 +131,28 @@ func TestArchivedSet_IndexDerived_DroppedLogLine(t *testing.T) {
 	}
 }
 
+// TestStepMeasureRecall_EngagedThreadFireKeepsPrecision: a composition
+// match-fire on the thread the turn engages is not a recall candidate, so it
+// does not lower the step's recall-fidelity precision.
+func TestStepMeasureRecall_EngagedThreadFireKeepsPrecision(t *testing.T) {
+	h := invariantHarness(t)
+	h.Metrics = metrics.New(nil)
+	lines := []string{
+		"ts spine.match-fire thr_4 score=0.83 matched=a,b query_size=2",
+		"ts spine.match-fire thr_3 score=0.83 matched=a,b query_size=2",
+		"ts thread.engaged thr_4 turn_count=2",
+	}
+	live := map[string]struct{}{"thr_3": {}, "thr_4": {}}
+	step := Step{RecallMode: RecallMeasureOnly, ExpectedRecallMatches: []string{"thr_3"}}
+
+	stepMeasureRecall(t, h, 0, "engaged-fire", step, lines, live)
+
+	got := h.Metrics.HistogramSnapshot(MetricRecallFidelityAdversarialPrecision)
+	if len(got) != 1 || got[0] != 1 {
+		t.Errorf("adversarial precision = %v, want [1]", got)
+	}
+}
+
 // TestLogTailer_MissingLogsDir confirms a tailer over a non-existent
 // logs directory returns nothing and no error — "no directory" and
 // "no events" are the same observation.
@@ -280,25 +302,29 @@ func TestMatchFireSet(t *testing.T) {
 	}
 }
 
-// TestRecallFetchedIDs: the recall.accept scraper keeps log order and
-// repeats (the Layer-B mirror replays promotions in order) and ignores
-// match-fire lines and accept lines without a thr= id.
+// TestRecallFetchedIDs: the recall.accept scraper splits at=compose from
+// at=close lines, keeping log order and repeats within each (the Layer-B
+// mirror replays promotions in order), and ignores match-fire lines and
+// accept lines without a thr= id.
 func TestRecallFetchedIDs(t *testing.T) {
 	lines := []string{
 		"ts spine.match-fire thr_1 score=0.9",
-		"ts recall.accept thr=thr_7 layers=symbolic",
-		"ts recall.accept thr=thr_2 layers=embedding+symbolic",
-		"ts recall.accept layers=symbolic",
-		"ts recall.accept thr=thr_7 layers=symbolic",
+		"ts recall.accept thr=thr_7 layers=symbolic at=compose",
+		"ts recall.accept thr=thr_2 layers=embedding+symbolic at=close",
+		"ts recall.accept layers=symbolic at=compose",
+		"ts recall.accept thr=thr_4 layers=symbolic at=compose",
+		"ts recall.accept thr=thr_7 layers=symbolic at=close",
 		"ts recall.fire-error thr=thr_3 err=x",
 	}
-	got := recallFetchedIDs(lines)
-	want := []string{"thr_7", "thr_2", "thr_7"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("recallFetchedIDs: got %v want %v", got, want)
+	gotCompose, gotClose := recallFetchedIDs(lines)
+	if want := []string{"thr_7", "thr_4"}; !reflect.DeepEqual(gotCompose, want) {
+		t.Errorf("composition fetches: got %v want %v", gotCompose, want)
 	}
-	if got := recallFetchedIDs(nil); got != nil {
-		t.Errorf("recallFetchedIDs(nil) = %v, want nil", got)
+	if want := []string{"thr_2", "thr_7"}; !reflect.DeepEqual(gotClose, want) {
+		t.Errorf("turn-close fetches: got %v want %v", gotClose, want)
+	}
+	if c, cl := recallFetchedIDs(nil); c != nil || cl != nil {
+		t.Errorf("recallFetchedIDs(nil) = %v, %v, want nil, nil", c, cl)
 	}
 }
 

@@ -158,7 +158,7 @@ func crossProjectDecline(ctx context.Context, state *State, threadID, project, a
 // (acceptRecallCandidate). It deliberately does not add thrID to
 // coalesce.threads: engagement is owed by a later response's tag, not by the
 // fetch action itself. promoteToLayerB owns the recallSurfaced marking,
-// so the attribution timing (same-turn for a pre-merge reprompt, next-turn for
+// so the attribution timing (same-turn for a reprompt or composition accept, next-turn for
 // a turn-close accept) falls out of residency for free.
 func fetchThroughChain(ctx context.Context, state *State, thrID string) bool {
 	thr, err := state.Ops.LoadThread(ctx, thrID)
@@ -209,9 +209,10 @@ func fetchThreadForReprompt(ctx context.Context, state *State, thrID string) boo
 // recallSurfaced marking for BOTH callers: fetchThreadForReprompt (mid-turn
 // fetch) and acceptRecallCandidate (recall-accept). Marking
 // here makes each path record the origin at its natural turn-lifecycle
-// point — accept runs at turn-close (after the merge), so its attribution
-// lands one turn later; a mid-turn fetch runs before the merge, so its
-// attribution lands same-turn — timing falls out of residency for free.
+// point — a turn-close accept runs after the merge, so its attribution
+// lands one turn later; a composition accept or a mid-turn fetch runs
+// before the merge, so its attribution lands same-turn — timing falls out
+// of residency for free.
 // touchActiveLRU is NOT routed through here (updateLayerLRU calls it
 // directly for engaged threads), so engagement never marks recallSurfaced.
 func promoteToLayerB(state *State, thrID string) {

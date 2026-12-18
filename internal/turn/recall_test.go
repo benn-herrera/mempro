@@ -178,7 +178,9 @@ func TestSurfaceRecallCandidates_NoCandidatesIsQuiet(t *testing.T) {
 // TestRunFiresRecallAtTurnClose — full Run integration. thr_42 is
 // seeded with anchors that overlap with the turn's coalesced symbol
 // set; the *new-topic* engagement creates thr_1 (excluded from
-// recall as engaged), and thr_42 fires a spine.match-fire log line.
+// recall as engaged), and thr_42 fires a spine.match-fire log line at
+// the composition (the prompt's two symbols, under the fetch bar) and
+// again at turn close (all four).
 func TestRunFiresRecallAtTurnClose(t *testing.T) {
 	paths, meta := newTestHome(t)
 	// Seed thr_42 with anchors whose four symbols all appear in the
@@ -207,8 +209,12 @@ func TestRunFiresRecallAtTurnClose(t *testing.T) {
 	if strings.Contains(logBody, "spine.match-fire thr_1 ") {
 		t.Errorf("engaged thread thr_1 leaked into recall fires:\n%s", logBody)
 	}
-	if got := strings.Count(logBody, "spine.match-fire"); got != 1 {
-		t.Errorf("spine.match-fire count: got %d want 1", got)
+	composeLine := "spine.match-fire thr_42 score=0.50 matched=alpha,beta query_size=2"
+	if !strings.Contains(logBody, composeLine) {
+		t.Errorf("expected composition match-fire for thr_42:\n  want substring: %q\n  log body:\n%s", composeLine, logBody)
+	}
+	if got := strings.Count(logBody, "spine.match-fire"); got != 2 {
+		t.Errorf("spine.match-fire count: got %d want 2", got)
 	}
 }
 
@@ -306,8 +312,8 @@ func TestRecall_AutoBandCandidateIsFetched(t *testing.T) {
 	}
 
 	logBody := readDayLog(t, paths)
-	if !strings.Contains(logBody, "recall.accept thr=thr_1 layers=symbolic\n") {
-		t.Errorf("want recall.accept thr=thr_1 layers=symbolic; log:\n%s", logBody)
+	if !strings.Contains(logBody, "recall.accept thr=thr_1 layers=symbolic at=close\n") {
+		t.Errorf("want recall.accept thr=thr_1 layers=symbolic at=close; log:\n%s", logBody)
 	}
 	if got := strings.Count(logBody, "context.modified source=thread.fetched"); got != 1 {
 		t.Errorf("thread.fetched delta count = %d, want 1 (thr_1 only); log:\n%s", got, logBody)
@@ -416,5 +422,113 @@ func TestRecall_FetchesAtMostThree(t *testing.T) {
 	}
 	if got := strings.Count(logBody, "recall.accept "); got != 3 {
 		t.Errorf("fetched %d candidates, want 3; log:\n%s", got, logBody)
+	}
+}
+
+// toolResultRecallTurn seeds thr_7, whose anchors are two file paths, and
+// opens a turn whose prompt names neither; a tool result then names both,
+// and the request is composed. It returns the composed system prompt.
+func toolResultRecallTurn(t *testing.T) (store.MemproPaths, *State, *Turn, string) {
+	t.Helper()
+	paths, meta := newTestHome(t)
+	seedThreadWithAnchors(t, paths, meta.ID, "thr_7",
+		[]string{"src/widget/render.go", "src/widget/layout.go"})
+	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
+	ctx := context.Background()
+
+	tr, err := BeginTurn(ctx, state, nil, "why does the build fail")
+	if err != nil {
+		t.Fatalf("BeginTurn: %v", err)
+	}
+	if _, err := IngestToolResult(ctx, tr, []Delta{{
+		Source:  memops.SourceToolResult,
+		Content: "error in src/widget/render.go: undefined: layoutBox (see src/widget/layout.go)",
+	}}); err != nil {
+		t.Fatalf("IngestToolResult: %v", err)
+	}
+	messages, err := ComposeRequest(ctx, tr)
+	if err != nil {
+		t.Fatalf("ComposeRequest: %v", err)
+	}
+	return paths, state, tr, messages[0].Content
+}
+
+// TestComposeRequest_RecallsFromNewestToolResult: a thread whose symbols
+// appear only in the turn's newest tool result is fetched into the active
+// set before that request's working set is composed, so the request
+// carries it. Its recall_fires increment lands at turn close, not before.
+func TestComposeRequest_RecallsFromNewestToolResult(t *testing.T) {
+	paths, state, tr, system := toolResultRecallTurn(t)
+	ctx := context.Background()
+
+	if !slices.Contains(state.ActiveThreads, "thr_7") {
+		t.Fatalf("thr_7 not fetched at composition; active = %v", state.ActiveThreads)
+	}
+	if !strings.Contains(system, "# thr_7") {
+		t.Errorf("composed system prompt lacks thr_7's body:\n%s", system)
+	}
+	if got := recallFires(t, paths, "thr_7"); got != 0 {
+		t.Errorf("recall_fires before close = %d, want 0", got)
+	}
+	if err := IngestModelResponse(ctx, tr, "*topic: *new-topic* [qux]*\nLooking.", model.Usage{}); err != nil {
+		t.Fatalf("IngestModelResponse: %v", err)
+	}
+	if _, _, err := CloseTurn(ctx, tr); err != nil {
+		t.Fatalf("CloseTurn: %v", err)
+	}
+	if got := recallFires(t, paths, "thr_7"); got != 1 {
+		t.Errorf("recall_fires after close = %d, want 1", got)
+	}
+}
+
+// TestCloseTurn_OwnerFetchedAtCompositionGainsNoRecallFire: a thread
+// fetched at composition that the turn then engages is not a recall
+// candidate, so it gains no recall_fires at close; the fetch stays.
+func TestCloseTurn_OwnerFetchedAtCompositionGainsNoRecallFire(t *testing.T) {
+	paths, state, tr, _ := toolResultRecallTurn(t)
+	ctx := context.Background()
+	if !slices.Contains(state.ActiveThreads, "thr_7") {
+		t.Fatalf("precondition: thr_7 not fetched at composition; active = %v", state.ActiveThreads)
+	}
+	if err := IngestModelResponse(ctx, tr, "*topic: thr_7 [qux]*\nLooking.", model.Usage{}); err != nil {
+		t.Fatalf("IngestModelResponse: %v", err)
+	}
+	if _, _, err := CloseTurn(ctx, tr); err != nil {
+		t.Fatalf("CloseTurn: %v", err)
+	}
+	if got := recallFires(t, paths, "thr_7"); got != 0 {
+		t.Errorf("engaged thr_7 recall_fires after close = %d, want 0", got)
+	}
+}
+
+// TestRecallAccept_LogsAtCompose: an accept at a composition logs
+// at=compose, the field the sim harness splits the fetch order on.
+// TestRecall_AutoBandCandidateIsFetched pins at=close for a turn-close
+// accept.
+func TestRecallAccept_LogsAtCompose(t *testing.T) {
+	paths, _, _, _ := toolResultRecallTurn(t)
+	logBody := readDayLog(t, paths)
+	if !strings.Contains(logBody, "recall.accept thr=thr_7 layers=symbolic at=compose\n") {
+		t.Errorf("want recall.accept thr=thr_7 layers=symbolic at=compose; log:\n%s", logBody)
+	}
+}
+
+// TestAbortTurn_RetractsCompositionRecall: an aborted turn whose request
+// accepted a recall candidate leaves the thread's recall_fires unchanged
+// and the active set as it was before the turn.
+func TestAbortTurn_RetractsCompositionRecall(t *testing.T) {
+	paths, state, tr, _ := toolResultRecallTurn(t)
+	if !slices.Contains(state.ActiveThreads, "thr_7") {
+		t.Fatalf("precondition: thr_7 not fetched at composition; active = %v", state.ActiveThreads)
+	}
+
+	AbortTurn(context.Background(), tr)
+
+	if len(state.ActiveThreads) != 0 {
+		t.Errorf("active set after abort = %v, want the pre-turn empty set", state.ActiveThreads)
+	}
+	if got := recallFires(t, paths, "thr_7"); got != 0 {
+		t.Errorf("recall_fires after abort = %d, want 0", got)
 	}
 }

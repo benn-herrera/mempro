@@ -200,16 +200,18 @@ func runStep(t *testing.T, h *Harness, idx int, step Step) StepFeedback {
 	runInvariants(t, h, perStepInvariants(h, step), label)
 	stepCloseDays(h)
 
+	composeFetched, closeFetched := recallFetchedIDs(stepLines)
 	return StepFeedback{
-		Index:                  idx,
-		RecallMatchFires:       len(rec.matchFires),
-		RecallMatchFireIDs:     rec.matchFires,
-		EmbedMatchFireIDs:      rec.embedFireIDs,
-		IntraMatchFireIDs:      rec.intraFires,
-		RecallFetchedIDs:       recallFetchedIDs(stepLines),
-		RecallExpected:         len(step.ExpectedRecallMatches),
-		TargetRecoverable:      stepRecoverable(h, livePost),
-		RecallExpectedForgiven: rec.expectedForgiven,
+		Index:                   idx,
+		RecallMatchFires:        len(rec.matchFires),
+		RecallMatchFireIDs:      rec.matchFires,
+		EmbedMatchFireIDs:       rec.embedFireIDs,
+		IntraMatchFireIDs:       rec.intraFires,
+		RecallComposeFetchedIDs: composeFetched,
+		RecallCloseFetchedIDs:   closeFetched,
+		RecallExpected:          len(step.ExpectedRecallMatches),
+		TargetRecoverable:       stepRecoverable(h, livePost),
+		RecallExpectedForgiven:  rec.expectedForgiven,
 		// Expose the runtime's authoritative Layer-B set so a
 		// shadow-keeping StepSource can cross-check. Copy it — ActiveThreads is
 		// turn.State's live, mutable slice; the source must read a stable
@@ -432,7 +434,7 @@ func stepMeasureRecall(t *testing.T, h *Harness, idx int, label string, step Ste
 	if step.RecallOpportunityResident {
 		h.Metrics.Counter(MetricRecallFidelityOpportunitiesResident, 1)
 	} else {
-		keptExpected, expectedForgiven = recordRecallFidelity(t, h, idx, label, step.RecallMode, step.ExpectedRecallMatches, matchFires, livePost)
+		keptExpected, expectedForgiven = recordRecallFidelity(t, h, idx, label, step.RecallMode, step.ExpectedRecallMatches, recallCandidateFireSet(stepLines), livePost)
 	}
 
 	// Embedding-in-loop head-to-head: when an embedder is installed the
