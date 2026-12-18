@@ -650,7 +650,12 @@ steps exactly as the new README states them, which the session relays. The proje
 `opencode.json` gives opencode the embedding provider, copied from the local build's probe
 config (`.devpro-temp/opencode-embed-work/xdg/config/opencode/opencode.json`: provider `reaper`,
 OpenAI-compatible at `http://reaper.local:4000/v1`, model `Qwen3-Embedding-8B` with
-`type: "embedding"`). The user then:
+`type: "embedding"`). The demo touches none of the user's own configuration: `mempro init`,
+`mempro serve` and the local opencode build all run with `HOME`, the `XDG_*` directories and
+`OPENCODE_CONFIG_DIR` set under `.devpro-temp/demo/` (the agent reads `cmd/init.go`,
+`cmd/serve.go` and opencode's config discovery to confirm which variables each reads, and the
+steps it returns set all of them). The user's global `~/.config/opencode` holds comments, which
+`init` refuses by design, and must not be rewritten by a demo. The user then:
 1. runs `bin/mempro init`, sets `[embedding] model = "reaper/Qwen3-Embedding-8B"` in
    `~/.config/mempro/config.toml`, and starts `bin/mempro serve` with `MEMPRO_HOME` set to
    `.devpro-temp/demo/home`;
