@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"mempro/internal/memops"
@@ -67,6 +68,27 @@ func TestDeterministicExtractHexID(t *testing.T) {
 		if _, ok := buf2.symbols[reject]; ok {
 			t.Errorf("hex %q should be rejected (code/color literal); symbols=%v", reject, buf2.symbols)
 		}
+	}
+}
+
+func TestIdentifierMatchesMarkdownAndDecimal(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{"bold code path", "edit **`tophat/app.js`** next", []string{"tophat/app.js"}},
+		{"parenthesized code path", "the server (`griddle/server.py`) runs", []string{"griddle/server.py"}},
+		{"bold URL", "open http://127.0.0.1:8000** now", []string{"http://127.0.0.1:8000"}},
+		{"decimal number", "it took 12937731 cycles", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := identifierMatches(tc.content)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("identifierMatches(%q) = %q, want %q", tc.content, got, tc.want)
+			}
+		})
 	}
 }
 

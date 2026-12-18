@@ -48,20 +48,22 @@ var (
 	// URLProseRE matches an http(s) URL. The terminating character
 	// class is permissive — surrounding prose punctuation is kept on
 	// the match and trimmed by the caller; explicit closers `)` and
-	// `]` are excluded so a parenthesized URL doesn't capture them.
-	URLProseRE = regexp.MustCompile(`https?://[^\s)\]]+`)
+	// `]` and the markdown delimiters `` ` `` and `*` are excluded so a
+	// parenthesized or markdown-wrapped URL doesn't capture them.
+	URLProseRE = regexp.MustCompile("https?://[^\\s)\\]`*]+")
 
 	// FilePathProseRE matches tokens that look like file paths ending
 	// in one of the curated extensions. Two accept shapes:
 	// any non-whitespace token containing at least one `/`, or a token
-	// starting with `./` or `~/`. The extension list is intentionally
-	// narrow; broadening later is low-risk, over-matching now pollutes
-	// the symbol store.
+	// starting with `./` or `~/`. Markdown delimiters (`` ` ``, `*`,
+	// brackets, parentheses) end a path. The extension list is
+	// intentionally narrow; broadening later is low-risk, over-matching
+	// now pollutes the symbol store.
 	FilePathProseRE = regexp.MustCompile(
 		`(?:` +
-			`(?:\./|~/)[^\s<>"']*` + // ./README.md or ~/.config/foo.yaml
+			`(?:\./|~/)` + pathChars + `*` + // ./README.md or ~/.config/foo.yaml
 			`|` +
-			`[^\s<>"']*/[^\s<>"']+` + // internal/turn/turn.go, /etc/foo.toml
+			pathChars + `*/` + pathChars + `+` + // internal/turn/turn.go, /etc/foo.toml
 			`)` +
 			`\.(?:go|md|jsonl?|ya?ml|toml|txt|sh|py|c|h|cpp|hpp|rs|tsx|ts|jsx|js|html|css)\b`,
 	)
@@ -70,9 +72,19 @@ var (
 	// chars. Word boundaries on both sides keep it from snipping the
 	// middle of a longer hex run; rejection of `0x...`/`#...`
 	// neighborhoods happens in the extractor caller (Go regexp has no
-	// lookbehind).
+	// lookbehind), and rejection of all-decimal runs in IsHexID.
 	HexIDProseRE = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
 )
+
+// pathChars is the character class of a file-path token.
+const pathChars = "[^\\s<>\"'`*()\\[\\]]"
+
+// IsHexID reports whether raw is, end to end, a hex ID: a HexIDProseRE
+// run with at least one letter a–f. An all-decimal run is a number far
+// more often than a SHA.
+func IsHexID(raw string) bool {
+	return matchWhole(HexIDProseRE, raw) && strings.ContainsAny(raw, "abcdef")
+}
 
 // IsHighSpecificity reports whether raw is a high-discrimination
 // identifier surface form — a URL, file path, or git-SHA-shaped hex ID.
@@ -95,7 +107,7 @@ func IsHighSpecificity(raw string) bool {
 	}
 	return matchWhole(URLProseRE, raw) ||
 		matchWhole(FilePathProseRE, raw) ||
-		matchWhole(HexIDProseRE, raw)
+		IsHexID(raw)
 }
 
 // matchWhole reports whether re matches raw end-to-end. The prose

@@ -13,7 +13,7 @@ import (
 // memops.URLProseRE / memops.FilePathProseRE / memops.HexIDProseRE.
 // They were lifted there so the same single definition backs both this
 // extractor and the history-eviction specificity classifier
-// (memops.IsHighSpecificity) — see memops_symbols.go.
+// (memops.IsHighSpecificity); memops.IsHexID is the hex-ID rule both apply.
 
 // urlTrailingPunct is the set of trailing prose-punctuation runes
 // stripped from a captured URL before emit.
@@ -56,6 +56,9 @@ func identifierMatches(content string) []string {
 			continue
 		}
 		if start >= 1 && content[start-1] == '#' {
+			continue
+		}
+		if !memops.IsHexID(content[start:end]) {
 			continue
 		}
 		out = append(out, content[start:end])
