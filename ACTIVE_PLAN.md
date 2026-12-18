@@ -518,6 +518,26 @@ covers them on the local build.
 - `internal/turn/turn.go`: the `recallSurfaced` field comment only (`turn.go:162-195`), which
   states the recall-accept stack runs only at turn close.
 - `internal/turn/rollback.go`, if the pre-turn snapshot needs the held increments.
+- The `Turn` type in `internal/turn/phases.go`: the turn's newest content since the last
+  composition (tool results appended by `IngestToolResult`, and the model's newest text), and the
+  held `recall_fires` ids. An exported way for the service to hand the turn the model's newest
+  text before composing, since `ComposeRequest(ctx, t)` cannot read it from the hook input itself.
+- `internal/opencodehook/service.go`: pass the newest assistant text in the `session.context`
+  input to the open turn before its `turn.ComposeRequest` call.
+- The `recall.accept` log line gains `at=compose` or `at=close`, so a reader of the log tells a
+  composition fetch from a turn-close fetch without inferring it from line order; the ARCHITECTURE
+  "Event log format" `recall` row states the field.
+- Sim harness, so the Layer-B mirror follows the new fetch order:
+  `internal/scenarios/recall_fidelity.go` (`recallFetchedIDs` returns the composition and the
+  turn-close fetches separately, by `at=`; the `markerRecallAccept` comment),
+  `internal/scenarios/harness_run.go` (its `recallFetchedIDs` call at `StepFeedback`
+  construction), `internal/scenarios/harness.go` (`StepFeedback` carries both), and
+  `internal/scenarios/sim/workload.go` (`advanceRuntimeMirror` lifts composition fetches before
+  `rtEngage`, turn-close fetches after it, then `rtDecaySweep` as now; its comments that say
+  recall fetches only at turn close).
+- The ARCHITECTURE "Simulation-harness structure" leaves `file-layout-internal-scenarios.md` (the
+  active-set oracle row) and `generator-harness-protocol.md` (the `StepFeedback` item), for the
+  split fetch fields and the mirror's order.
 - `internal/scenarios/testdata/baselines/sim-1d.json` and `sim-1w.json`.
 - The tests and harness files named below.
 - The `PROJECT_DOCS/` leaves the entries above target, listed by
@@ -540,12 +560,33 @@ covers them on the local build.
   `recall_fidelity_test.go`, `internal/turn/derived_from_test.go`, `embed_recall_test.go`,
   `recall_test.go`. These pin when recall runs. Updating them for per-request recall is in scope.
   A failure in any other test is a finding.
+- `git grep -n 'RecallFetchedIDs\|recallFetchedIDs' -- '*.go'` → `internal/scenarios/harness.go:374-379`
+  (field), `harness_run.go:209` (producer), `recall_fidelity.go:185-188` (definition),
+  `recall_fidelity_test.go:283-301` (`TestRecallFetchedIDs`), `sim/workload.go:829` (the one
+  reader, into `advanceRuntimeMirror`), `sim/workload.go:1894,2348` (comments). Other
+  `StepFeedback{…}` literals (`sim/clock_test.go`, `sim/sim_test.go`, `sim/tagfidelity.go`,
+  `harness_run.go:96,177`) set fields by name and are unaffected unless `RecallFetchedIDs` is
+  removed. The `recall.accept` line is written at `internal/turn/recall.go:259`; it is read by
+  `recall_fidelity.go` (`markerRecallAccept`) and matched as a string in
+  `internal/turn/recall_test.go:315,346,370,423` and `embed_recall_test.go:204` — `recall_test.go:315`
+  matches the exact line, so adding `at=` changes it; both files are in scope above. SPEC §2.8 does
+  not mention the line.
 
 **Tests** (each named by the defect it fails on):
 - A thread whose symbols appear only in the turn's newest tool result is fetched into the active
   set before that request's working set is composed. Fails when recall lags a turn.
 - An aborted turn whose request accepted a recall candidate leaves the thread's `recall_fires`
   unchanged and the active set as before the turn. Fails when a retracted turn's recall survives.
+- A thread whose symbols appear only in the model's newest text, passed to the open turn by the
+  service from the `session.context` input, is fetched before that request is composed
+  (`internal/opencodehook/service_test.go`). Fails when the service does not pass the model's text
+  to the turn.
+- A recall accept at a composition logs `at=compose` and one at turn close logs `at=close`
+  (`internal/turn/recall_test.go`). Fails when the field is missing or carries the wrong value.
+- `TestRecallFetchedIDs` (`recall_fidelity_test.go`) splits `at=compose` from `at=close` lines,
+  keeping log order within each. Fails when a composition fetch is counted as a turn-close fetch.
+- The mirror's fetch order has no unit test (nothing calls `advanceRuntimeMirror` directly): the
+  done-line's `sim-baseline` run asserts Layer-B shadow divergence == 0, which observes it.
 
 **Done-line**, in this order:
 1. `just test`
