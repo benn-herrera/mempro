@@ -8,6 +8,6 @@
 | P4 | landed | expert | shipped | ac6a179b355a8cd0a |  |
 | P5 | landed | mechanical | shipped | af7a1e8ab779ee45e |  |
 | P6 | landed | mechanical | persistent | a39a17575c8e35d93 |  |
-| P7 | dispatchable | expert | shipped |  |  |
+| P7 | landed | expert | shipped | affc86e8c2ba5b7d8 |  |
 | P8 | dispatchable | expert | persistent |  |  |
 | P9 | drafted | expert | persistent |  | Scoped from P8's review document once it exists. |

@@ -490,7 +490,8 @@ Each fact below was re-run at plan time. Each package re-runs the ones it acts o
   - `README.md`:
     - Lines 31–36 call v2.6.3 "the supported release (ARCHITECTURE.md "Pinned release")" and
       say the service logs a version warning under the embed build. Rewrite them: the host side
-      follows opencode v2.6.3, and the service logs the version without comparing it.
+      follows opencode v2.6.4; the embed build is branch `embed-v2.6.4`, commit `31655ce2d3`; and
+      the service logs the version without comparing it.
     - Line 91 says init "sets `compaction.auto` to `false` and adds the plugin's directory to
       `plugins`". Lines 89–93 and the table rows at lines 229–230 describe that config writer
       and the plugin path `~/.config/mempro/opencode-plugin/index.ts`. Rewrite them: init
