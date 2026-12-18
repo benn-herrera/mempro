@@ -1,8 +1,8 @@
 # README – mempro
 
-> **Work in progress.** mempro is being rebuilt to run under opencode. The opencode plugin and
-> memory service are not built yet, and parts of this document describe the target, not the
-> current tree. Progress: [`ROADMAP.md`](ROADMAP.md) Part A.
+> **Work in progress.** mempro runs under opencode as a demo, not a finished product: one session
+> at a time, with the gaps listed under "What the demo does not do". Progress:
+> [`ROADMAP.md`](ROADMAP.md).
 
 mempro is a memory system for a coding agent, designed to run under unmodified
 [opencode](https://opencode.ai) as a server plugin plus a Go memory service. It owns what enters
@@ -26,33 +26,141 @@ The aim is a durable assistant with one continuous career.
 
 ## Requirements and Supported Platforms
 
-- Go 1.27.3+ (`go.mod`)
-- macOS or Linux
+- Go 1.27.3+ (`go.mod`) and [`just`](https://github.com/casey/just).
+- macOS or Linux.
+- opencode **v2.6.3**, the supported release ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Pinned
+  release"). Released v2.6.3 runs the whole demo with symbolic-only recall. Embedding recall needs
+  opencode's `experimental.generate.embed` plugin route, which no release offers yet (opencode
+  issue #62794). It runs only on a local v2.6.3 build that adds the route (the maintainer's build:
+  branch `embed-v2.6.3`, commit `54e16fedfa`). That build reports a version other than v2.6.3, so
+  the service logs a version warning under it.
+- For embedding recall: an OpenAI-compatible embeddings endpoint, configured in opencode as a
+  provider whose model has `type: "embedding"`.
 - Development only: Python 3, standard library only. `just recall-madlibs` runs it, and every
   test and sim recipe depends on that recipe. Running mempro does not need Python.
-- To run the plugin route: opencode at the pinned release. The plugin and the production service are
-  not built yet, so the pin is not yet stated anywhere; see
-  [`ARCHITECTURE.md`](ARCHITECTURE.md) "Plugin route".
 
 ## Quick Start Guide
 
-**The plugin route is under construction.** There is no plugin to install and no service to start
-under opencode yet. What is built and what remains: [`ROADMAP.md`](ROADMAP.md) Part A; the design:
-[`ARCHITECTURE.md`](ARCHITECTURE.md) "Plugin route".
+The demo runs mempro's memory service beside opencode: the plugin composes each opencode request
+from memory, and the service writes the memory.
 
-What the current tree builds and runs:
+Steps 2 to 4 write opencode's global configuration, `~/.config/mempro/` and `~/.mempro/`. To keep
+the demo out of your own configuration, set the variables in "Containing the demo" in every shell
+before running them.
+
+1. Build:
+
+   ```sh
+   git clone <repo>
+   cd mempro
+   just build          # compiles every package and produces bin/mempro
+   ```
+
+2. Install the plugin and write opencode's settings:
+
+   ```sh
+   bin/mempro init
+   ```
+
+   This creates the memory store (`$MEMPRO_HOME`, default `~/.mempro/`), installs the plugin as
+   `~/.config/mempro/opencode-plugin/index.ts`, and sets `compaction.auto` to `false` and adds the
+   plugin's directory to `plugins` in opencode's global `opencode.json`. Other keys are kept. A global
+   config that holds comments is left as it is and `init` fails, naming the two settings to add by
+   hand. Re-running is safe.
+
+3. For embedding recall, name the embedding model in `~/.config/mempro/config.toml`:
+
+   ```toml
+   [embedding]
+   model = "reaper/Qwen3-Embedding-8B"   # "<opencode provider>/<model>"
+   ```
+
+   and give opencode that provider, with the model marked `type: "embedding"`, in its config (a
+   project `opencode.json` works):
+
+   ```json
+   {
+     "providers": {
+       "reaper": {
+         "name": "reaper",
+         "package": "@opencode/ai/providers/openai-compatible",
+         "settings": { "baseURL": "http://reaper.local:4000/v1", "apiKey": "dummy" },
+         "models": {
+           "Qwen3-Embedding-8B": {
+             "type": "embedding",
+             "package": "@opencode/ai/providers/openai-compatible/embeddings"
+           }
+         }
+       }
+     }
+   }
+   ```
+
+   Without `[embedding]`, or when opencode does not serve the model as an embedding model, recall
+   runs symbolic-only ([`SPEC.md`](SPEC.md) §8.2.2).
+
+4. Start the memory service in its own terminal, **before** opencode:
+
+   ```sh
+   bin/mempro serve
+   ```
+
+   It listens on `127.0.0.1:47820` and runs in the foreground until Ctrl-C. Expect
+   `mempro serve: listening on 127.0.0.1:47820`. `MEMPRO_SERVICE_ADDR` overrides the address; a
+   non-loopback address is refused.
+
+5. Open opencode in a project directory, with released v2.6.3 for symbolic-only recall or the local
+   build with the embed route for embedding recall. The plugin loads from opencode's global config.
+
+### What to expect
+
+- The memory event log, `$MEMPRO_HOME/logs/YYYY-MM-DD.log`, gains one
+  `context.modified source=user.prompt` line per prompt you send ([`SPEC.md`](SPEC.md) §2.8).
+- Recall runs on every request. At most 3 threads are active at once, so a thread comes back through
+  recall only after work on at least 3 other topics. To see it, give the first task a distinctive
+  identifier, move through three or more other topics, then return to the identifier. The log then
+  holds `recall.accept thr=<id> ...` on that turn.
+- With embedding recall working, the log holds no `recall.embed-error` line, and opencode's log
+  holds the plugin's `mempro: setup` and `mempro: embedding` lines.
+- Each recorded turn is a commit in the day's turn repository:
+  `git --git-dir="$MEMPRO_HOME/.git-daily" log --oneline`
+  ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout").
+
+### What the demo does not do
+
+- One session at a time, and no cross-session tools (ROADMAP B5).
+- No subagents (B6).
+- No thread closes, and no model-written summaries or judgments: text generation through the host
+  is not built (B16).
+- opencode's `/goal` requests are not composed (B18).
+- Injections between turns are not carried (A6).
+- Embedding recall does not run on released opencode (A12a).
+
+### Containing the demo
+
+`init`, `serve` and opencode read these variables. Set all of them and every write lands under
+`$DEMO`, any directory you choose:
 
 ```sh
-git clone <repo>
-cd mempro
-just build          # compiles every package and produces bin/mempro
-./bin/mempro init      # creates the memory store at ~/.mempro/
-./bin/mempro version
+export DEMO=$PWD/demo
+export HOME=$DEMO/userhome                          # mempro: ~/.config/mempro/*; opencode: ~/.claude, ~/.agents
+export XDG_CONFIG_HOME=$HOME/.config                # opencode's global config root
+export XDG_DATA_HOME=$HOME/.local/share
+export XDG_STATE_HOME=$HOME/.local/state
+export XDG_CACHE_HOME=$HOME/.cache
+export OPENCODE_CONFIG_DIR=$HOME/.config/opencode   # where init writes opencode's settings
+export MEMPRO_HOME=$DEMO/home                       # the memory store
+export MEMPRO_SERVICE_ADDR=127.0.0.1:47820          # service and plugin must agree
 ```
 
-`bin/mempro` carries the memory-store commands (`init`, `index`, `verify`, `archive`, `version`;
-the full command surface: [`SPEC.md`](SPEC.md) §4.1). Memory initializes at `~/.mempro/` as a git repository; override with
-`$MEMPRO_HOME` or `--home`.
+`mempro serve` reads `HOME` (for `config.toml`), `MEMPRO_HOME` and `MEMPRO_SERVICE_ADDR`.
+`mempro init` reads `HOME`, `MEMPRO_HOME`, `OPENCODE_CONFIG_DIR` and `XDG_CONFIG_HOME`. The plugin
+reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
+
+## Other Commands
+
+`bin/mempro` also carries the store-maintenance commands (`index`, `verify`, `archive`,
+`version`); the full command surface: [`SPEC.md`](SPEC.md) §4.1.
 
 ## How an opencode Session Relates to Memory
 

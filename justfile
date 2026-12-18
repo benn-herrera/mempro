@@ -547,8 +547,9 @@ roadmap-check:
            next } \
          END { exit bad }' '{{ ROADMAP_FILE }}'
 
-# Check that every relative link in PROJECT_DOCS/ resolves.
+# Check that every relative link in PROJECT_DOCS/ and README.md resolves.
 docs-check-links:
     {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links PROJECT_DOCS
+    {{ quote(justfile_directory() / ".opencode/plugins/devpro/tools/devpro.sh") }} check-links README.md
 
 import? '.opencode/plugins/devpro/tools/runner-snippets/devpro.just'
