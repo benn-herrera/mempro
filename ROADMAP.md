@@ -671,6 +671,24 @@ content need human verification at prep time.
 
 ### Phrasal-concept symbol extraction.
 
+### Memory store backend: SQLite in place of git-backed files.
+Taken up only after the memory service is host-neutral (SPEC §1.9). Start with a throwaway
+SQLite adapter behind the store's adapter interface (ARCHITECTURE "Port-and-adapter at the memory
+store boundary"). The scenario harness also reads the store directly (`h.Paths`,
+`store.LoadArchiveIndex`); those reads go behind the interface first, or the adapter cannot run
+under the harness. A design follows only if the adapter passes every check:
+- `just DURATION=1d sim-fidelity` and `just DURATION=1w sim-fidelity` pass against the committed
+  baselines;
+- every thread and directive file read back is byte-identical to what was written;
+- the crash-recovery tests (`internal/crashpoint`, `internal/recovery`) pass;
+- at `DURATION=1w` and `4w`, wall time and store size are no worse than the git store's, measured
+  by the same `just sim` run on both.
+
+A passing adapter replaces the turn journal, the recovery cells, the turn and history
+repositories and gc scheduling with SQLite transactions. History is append-only, with provenance;
+no row is overwritten. Merging a sub-mind's memory back (B6) replays its deltas through the main
+store's pipeline, and a sub-mind branches from a copy of the store.
+
 ---
 
 ## Far-horizon
