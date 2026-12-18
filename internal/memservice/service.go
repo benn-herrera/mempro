@@ -7,11 +7,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +18,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -30,17 +27,6 @@ import (
 // DefaultAddr is the address the service listens on and the plugin calls
 // when MEMPRO_SERVICE_ADDR is unset.
 const DefaultAddr = "127.0.0.1:47820"
-
-// SupportedOpencode is the opencode release the hook shapes were read from.
-const SupportedOpencode = "2.6.3"
-
-// checkpointCadence is how many closed turns of a session make its next
-// checkpoint compaction due.
-const checkpointCadence = 8
-
-// checkpointSummary is the fixed summary a checkpoint compaction stores;
-// composition never replays it.
-const checkpointSummary = "mempro checkpoint compaction"
 
 const maxBodyBytes = 64 << 20
 
@@ -81,8 +67,7 @@ type Service struct {
 	connected map[string]bool  // plugin loads with an answered connect call
 	// restartAdvised is set once the restart-required warning is logged.
 	restartAdvised bool
-	registered     int64           // prompts registered so far; orders them across plugin loads
-	versionWarned  map[string]bool // reported opencode versions already warned unsupported
+	registered     int64 // prompts registered so far; orders them across plugin loads
 
 	upkeepMu   sync.Mutex
 	upkeeping  bool          // upkeepRecall is running
@@ -138,7 +123,7 @@ type heldTool struct {
 func New(ops memops.MemoryOps, embedding Embedding) *Service {
 	s := &Service{
 		ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{},
-		connected: map[string]bool{}, versionWarned: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
+		connected: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
 	}
 	if embedding.Model != "" {
 		s.host = newHostChannel(ops, embedding, s.pluginAttached)
@@ -244,66 +229,6 @@ func (s *Service) CloseHostChannel() {
 	}
 }
 
-// oldHandler routes the old hook calls, one path per hook or event kind,
-// and the host channel's long-poll and result post where embedding is
-// configured.
-func (s *Service) oldHandler() http.Handler {
-	mux := http.NewServeMux()
-	routes := map[string]func(context.Context, envelope) (any, error){
-		"setup":      s.setup,
-		"prompt":     s.prompt,
-		"context":    s.compose,
-		"tool":       s.tool,
-		"event":      s.event,
-		"idle":       s.idle,
-		"compaction": s.compaction,
-		"title":      s.title,
-	}
-	for name, h := range routes {
-		mux.Handle("POST /"+name, s.endpoint(name, h))
-	}
-	if s.host != nil {
-		mux.HandleFunc("POST /host/poll", s.host.poll)
-		mux.HandleFunc("POST /host/result", s.host.result)
-	}
-	return mux
-}
-
-func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, error)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A plugin timeout must not cancel a phase midway.
-		ctx := context.WithoutCancel(r.Context())
-		start := clock.Profiling()
-		var env envelope
-		refused := func(err error) {
-			s.log(ctx, "hook-refused", fmt.Sprintf("hook=%s seq=%d version=%s error=%s",
-				name, env.Seq, memops.SanitizeDetail(env.Version), memops.SanitizeDetail(err.Error())))
-		}
-		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&env)
-		if err == nil && len(env.Input) == 0 {
-			err = errors.New("no input")
-		}
-		var out any
-		if err == nil {
-			s.mu.Lock()
-			out, err = h(ctx, env)
-			s.mu.Unlock()
-		}
-		if took := clock.Since(start); took > slowHook {
-			s.log(ctx, "hook-slow", fmt.Sprintf("hook=%s ms=%d", name, took.Milliseconds()))
-		}
-		if err != nil {
-			refused(err)
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(out); err != nil {
-			refused(err)
-		}
-	})
-}
-
 // Stop closes the host channel, waits for the index upkeep to end,
 // aborts a turn still open, stops the embedding recaller, then takes the
 // clean-stop checkpoint.
@@ -348,20 +273,6 @@ func (s *Service) sessionFor(id, directory string) *session {
 	return sess
 }
 
-func (s *Service) setup(ctx context.Context, env envelope) (any, error) {
-	var in struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("setup input: %w", err)
-	}
-	if v := strings.TrimPrefix(in.Version, "v"); v != SupportedOpencode && !s.versionWarned[in.Version] {
-		s.versionWarned[in.Version] = true
-		s.log(ctx, "warning", "reason=unsupported-opencode version="+memops.SanitizeDetail(in.Version)+" supported="+SupportedOpencode)
-	}
-	return setupAnswer{Embedding: s.setupEmbedding()}, nil
-}
-
 // setupAnswer names the embedding model the plugin embeds with, when one
 // is configured.
 type setupAnswer struct {
@@ -380,58 +291,9 @@ func (s *Service) setupEmbedding() *setupEmbedding {
 	return &setupEmbedding{Model: s.embedding.Model, VectorLength: s.embedding.VectorLength}
 }
 
-// prompt registers a prompt; its turn opens at the first context call
-// whose input holds its message. Queued delivery keeps it out of a
-// running turn.
-func (s *Service) prompt(_ context.Context, env envelope) (any, error) {
-	var in promptInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("prompt input: %w", err)
-	}
-	if in.SessionID == "" || in.MessageID == "" {
-		return nil, errors.New("prompt input: no sessionID or messageID")
-	}
-	s.registerPrompt(in.SessionID, env.Directory, in.MessageID, in.Prompt.Text)
-	return struct {
-		Delivery string `json:"delivery"`
-	}{"queue"}, nil
-}
-
 func (s *Service) registerPrompt(sessionID, directory, msgID, text string) {
 	s.registered++
 	s.sessionFor(sessionID, directory).prompts[msgID] = &registeredPrompt{text: text, order: s.registered}
-}
-
-type contextAnswer struct {
-	Composed  bool                       `json:"composed"`
-	System    []textPart                 `json:"system"`
-	Messages  []json.RawMessage          `json:"messages"`
-	Tools     map[string]json.RawMessage `json:"tools"`
-	MaxTokens int                        `json:"maxTokens,omitempty"`
-}
-
-// compose answers a session.context call: the transcript of its messages
-// drives the turn, and the answer carries the request in opencode's shape.
-func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
-	var in contextInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("context input: %w", err)
-	}
-	if in.SessionID == "" {
-		return nil, errors.New("context input: no sessionID")
-	}
-	msgs, err := decodeMessages(in.Messages)
-	if err != nil {
-		return nil, fmt.Errorf("context input: %w", err)
-	}
-	c, err := s.composeTranscript(ctx, in.SessionID, env.Directory, env.Limit, transcriptOf(msgs))
-	if err != nil {
-		return nil, err
-	}
-	if c == nil {
-		return contextAnswer{}, nil
-	}
-	return answer(in, c.workingSet, c.history, msgs[c.from:], c.bounded, c.reserve)
 }
 
 // composition is a composed request: the working set, the transcript
@@ -650,68 +512,12 @@ func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, msgs []
 	return &composition{workingSet: sp, history: tail, from: lastUserIndex(msgs), reserve: reserve}, nil
 }
 
-func answer(in contextInput, workingSet string, tail []model.Message, own []message, bounded map[string]string, reserve int) (contextAnswer, error) {
-	system, err := systemPart(in.System, workingSet)
-	if err != nil {
-		return contextAnswer{}, err
-	}
-	history, err := historyMessages(tail)
-	if err != nil {
-		return contextAnswer{}, err
-	}
-	current, err := turnMessages(own, bounded)
-	if err != nil {
-		return contextAnswer{}, err
-	}
-	tools := make(map[string]json.RawMessage, len(in.Tools))
-	for name, def := range in.Tools {
-		if name != "subagent" {
-			tools[name] = def
-		}
-	}
-	return contextAnswer{
-		Composed:  true,
-		System:    system,
-		Messages:  append(history, current...),
-		Tools:     tools,
-		MaxTokens: reserve,
-	}, nil
-}
-
-func (s *Service) tool(_ context.Context, env envelope) (any, error) {
-	var in toolInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("tool input: %w", err)
-	}
-	if in.SessionID == "" || in.ID == "" {
-		return nil, errors.New("tool input: no sessionID or call id")
-	}
-	if o := s.openTurnOf(in.SessionID); o != nil {
-		o.held = append(o.held, heldTool{seq: env.Seq, id: in.ID, delta: toolDelta(o.session.directory, in)})
-	}
-	return struct{}{}, nil
-}
-
 // openTurnOf returns the open turn when it is the session's, else nil.
 func (s *Service) openTurnOf(sessionID string) *openTurn {
 	if s.open == nil || s.open.session.id != sessionID {
 		return nil
 	}
 	return s.open
-}
-
-// toolDelta maps a tool result to its delta: a successful read is
-// fs.read and a successful write or edit fs.write, of the path its input
-// names; anything else is tool.result.
-func toolDelta(directory string, in toolInput) memops.Delta {
-	source := map[string]string{"read": memops.SourceFSRead, "write": memops.SourceFSWrite, "edit": memops.SourceFSWrite}[in.Tool]
-	var args struct {
-		Path string `json:"path"`
-	}
-	if in.Status != "completed" || source == "" || json.Unmarshal(in.Input, &args) != nil {
-		source = memops.SourceToolResult
-	}
-	return sourceDelta(directory, source, args.Path, toolText(in))
 }
 
 // sourceDelta is the delta of a tool result of source. A file source
@@ -831,39 +637,6 @@ func (o *openTurn) markClosed() {
 	}
 }
 
-// event applies one forwarded session event. A retried duplicate is
-// dropped; an envelope with no load is always applied.
-func (s *Service) event(ctx context.Context, env envelope) (any, error) {
-	var ev eventInput
-	if err := json.Unmarshal(env.Input, &ev); err != nil {
-		return nil, fmt.Errorf("event input: %w", err)
-	}
-	if env.Load != "" && s.retriedEvent(env.Load, env.Seq) {
-		return struct{}{}, nil
-	}
-	o := s.openTurnOf(ev.Data.SessionID)
-	if o == nil {
-		return struct{}{}, nil
-	}
-	switch ev.Type {
-	case "session.text.ended":
-		if o.attach(ev.Data.AssistantMessageID) {
-			o.texts = append(o.texts, ev.Data.Text)
-		}
-	case "session.step.ended":
-		if tk := ev.Data.Tokens; o.attach(ev.Data.AssistantMessageID) && tk != nil {
-			s.recordUsage(ctx, o, tk.Input, tk.Cache.Read, tk.Cache.Write, tk.Output)
-		}
-	case "session.execution.succeeded":
-		if err := s.closeTurn(ctx, strings.Join(o.texts, "")); err != nil {
-			return nil, err
-		}
-	case "session.execution.failed", "session.execution.interrupted":
-		s.abort(ctx)
-	}
-	return struct{}{}, nil
-}
-
 // retriedEvent reports whether an event at seq of load is a retried
 // duplicate: a load sends its events one at a time in seq order, so one
 // at or below the highest seq applied for the load is. Otherwise it
@@ -897,47 +670,4 @@ func (s *Service) recordUsage(ctx context.Context, o *openTurn, input, cacheRead
 	if prompt := input + cacheRead + cacheWrite; prompt > o.usage.PromptTokens {
 		o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: output, TotalTokens: prompt + output}
 	}
-}
-
-// idle answers whether the session's checkpoint compaction is due.
-func (s *Service) idle(_ context.Context, env envelope) (any, error) {
-	var in sessionInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("idle input: %w", err)
-	}
-	return struct {
-		Checkpoint bool `json:"checkpoint"`
-	}{s.sessionFor(in.SessionID, env.Directory).sinceCkpt >= checkpointCadence}, nil
-}
-
-// compaction answers every compaction with the fixed summary, which skips
-// the model call; it restarts the session's cadence count.
-func (s *Service) compaction(_ context.Context, env envelope) (any, error) {
-	var in sessionInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("compaction input: %w", err)
-	}
-	s.sessionFor(in.SessionID, env.Directory).sinceCkpt = 0
-	type result struct {
-		Summary string `json:"summary"`
-	}
-	return struct {
-		Result result `json:"result"`
-	}{result{checkpointSummary}}, nil
-}
-
-// title answers the session title with the first line of its first user
-// message, which skips the model call.
-func (s *Service) title(_ context.Context, env envelope) (any, error) {
-	var in sessionInput
-	if err := json.Unmarshal(env.Input, &in); err != nil {
-		return nil, fmt.Errorf("title input: %w", err)
-	}
-	msgs, err := decodeMessages(in.Messages)
-	if err != nil {
-		return nil, fmt.Errorf("title input: %w", err)
-	}
-	return struct {
-		Result string `json:"result"`
-	}{firstUserLine(msgs)}, nil
 }

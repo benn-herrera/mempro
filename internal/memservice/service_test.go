@@ -65,13 +65,12 @@ func (r *recordingOps) loggedWith(prefix string) []string {
 	return out
 }
 
-// harness drives one service through its protocol calls (h) and through
-// the old hook routes (old), with h's load connected.
+// harness drives one service through its protocol calls (h), with h's
+// load connected.
 type harness struct {
 	t     *testing.T
 	svc   *Service
 	h     http.Handler
-	old   http.Handler
 	rec   *recordingOps
 	paths store.MemproPaths
 	dir   string
@@ -92,7 +91,7 @@ func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	}
 	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
 	svc := New(rec, embedding)
-	h := &harness{t: t, svc: svc, h: svc.Handler(), old: svc.oldHandler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
+	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
 	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
 	return h
 }
@@ -123,23 +122,6 @@ func (h *harness) serve(path string, body map[string]any) *httptest.ResponseReco
 func (h *harness) postEnvelope(path string, body map[string]any) []byte {
 	h.t.Helper()
 	w := h.serve(path, body)
-	if w.Code != http.StatusOK {
-		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
-	}
-	return w.Body.Bytes()
-}
-
-// postOld sends input to the old hook route in the old envelope and
-// returns the answer body; a refusal fails the test.
-func (h *harness) postOld(path string, input []byte) []byte {
-	h.t.Helper()
-	h.seq++
-	raw, err := json.Marshal(envelope{Seq: h.seq, Directory: h.dir, Input: input})
-	if err != nil {
-		h.t.Fatalf("marshal envelope: %v", err)
-	}
-	w := httptest.NewRecorder()
-	h.old.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(raw)))
 	if w.Code != http.StatusOK {
 		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
 	}
@@ -216,74 +198,6 @@ func (h *harness) history() []model.Message {
 		h.t.Fatal("no session state")
 	}
 	return h.svc.state.History
-}
-
-func readFixture(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "opencode-v2.6.3", name))
-	if err != nil {
-		t.Fatalf("read fixture: %v", err)
-	}
-	return b
-}
-
-// TestDecodeCapturedHookInputs drives the service with the hook inputs
-// opencode v2.6.3 produced for one read-then-edit turn. It fails when the
-// prompt's messageID does not locate the turn's user message in the
-// session.context input, when a tool-call part's id does not match the
-// tool.execute.after id, or when the turn's messages do not return as
-// received.
-func TestDecodeCapturedHookInputs(t *testing.T) {
-	h := newHarness(t)
-	var p promptInput
-	if err := json.Unmarshal(readFixture(t, "0001-session.prompt.json"), &p); err != nil {
-		t.Fatalf("decode prompt: %v", err)
-	}
-	h.postOld("prompt", readFixture(t, "0001-session.prompt.json"))
-
-	h.postOld("context", readFixture(t, "0002-session.context.json"))
-	if h.svc.open == nil || h.svc.open.userMsgID != p.MessageID {
-		t.Fatalf("no turn opened on the prompt's message %s", p.MessageID)
-	}
-
-	var last []byte
-	for _, step := range [][2]string{
-		{"0003-tool.execute.after.json", "0004-session.context.json"},
-		{"0005-tool.execute.after.json", "0006-session.context.json"},
-	} {
-		h.postOld("tool", readFixture(t, step[0]))
-		last = h.postOld("context", readFixture(t, step[1]))
-		if h.svc.open == nil {
-			t.Fatalf("%s: the turn closed", step[1])
-		}
-		if n := len(h.svc.open.held); n != 0 {
-			t.Errorf("%s: %d tool results still held; the tool-call id did not match", step[1], n)
-		}
-	}
-
-	var in contextInput
-	if err := json.Unmarshal(readFixture(t, "0006-session.context.json"), &in); err != nil {
-		t.Fatalf("decode context: %v", err)
-	}
-	var ans contextAnswer
-	if err := json.Unmarshal(last, &ans); err != nil {
-		t.Fatalf("decode answer: %v", err)
-	}
-	if len(ans.Messages) != len(in.Messages) {
-		t.Fatalf("answer carries %d messages; want the input's %d", len(ans.Messages), len(in.Messages))
-	}
-	for i := range in.Messages {
-		var want, got bytes.Buffer
-		if err := json.Compact(&want, in.Messages[i]); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Compact(&got, ans.Messages[i]); err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(want.Bytes(), got.Bytes()) {
-			t.Errorf("message %d changed in transit:\n got %s\nwant %s", i, got.Bytes(), want.Bytes())
-		}
-	}
 }
 
 // TestTurnBoundaryAtNextPrompt fails when turn N's response is missing or
@@ -406,38 +320,6 @@ func TestFileDeltaCarriesDiskBytes(t *testing.T) {
 	}
 }
 
-// TestAnswerWithholdsSubagent fails when a child session can start.
-func TestAnswerWithholdsSubagent(t *testing.T) {
-	h := newHarness(t)
-	h.postOld("prompt", readFixture(t, "0001-session.prompt.json"))
-	var ans contextAnswer
-	if err := json.Unmarshal(h.postOld("context", readFixture(t, "0002-session.context.json")), &ans); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := ans.Tools["subagent"]; ok {
-		t.Error("answer offers subagent")
-	}
-	if _, ok := ans.Tools["read"]; !ok {
-		t.Error("answer dropped read along with subagent")
-	}
-}
-
-// TestComposedAnswerKeepsEmptyTools fails when an empty field is dropped
-// from a composed answer, which the plugin refuses.
-func TestComposedAnswerKeepsEmptyTools(t *testing.T) {
-	h := newHarness(t)
-	h.postOld("prompt", []byte(`{"sessionID":"ses_1","messageID":"u1","prompt":{"text":"first prompt"}}`))
-	body := h.postOld("context", []byte(`{"sessionID":"ses_1","system":[],"tools":{"subagent":{}},`+
-		`"messages":[{"id":"u1","role":"user","content":[{"type":"text","text":"first prompt"}]}]}`))
-	var ans map[string]json.RawMessage
-	if err := json.Unmarshal(body, &ans); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(ans["tools"]); got != "{}" {
-		t.Errorf("tools = %q; want {}", got)
-	}
-}
-
 // TestRetriedEventAppliedOnce fails when a retried event duplicates
 // response text.
 func TestRetriedEventAppliedOnce(t *testing.T) {
@@ -505,19 +387,6 @@ func TestRestartAdvisedOnceAfterCommitFailure(t *testing.T) {
 	}
 }
 
-// TestUnsupportedVersionWarnedOncePerVersion fails when each re-setup
-// repeats the unsupported-version warning.
-func TestUnsupportedVersionWarnedOncePerVersion(t *testing.T) {
-	h := newHarness(t)
-	for _, v := range []string{"v2.5.0", "v2.5.0", "v2.7.0", SupportedOpencode} {
-		h.postOld("setup", []byte(`{"version":"`+v+`"}`))
-	}
-	got := h.rec.loggedWith("session.warning reason=unsupported-opencode")
-	if len(got) != 2 || !strings.Contains(got[0], "version=v2.5.0 ") || !strings.Contains(got[1], "version=v2.7.0 ") {
-		t.Errorf("unsupported-opencode warnings = %q; want one for v2.5.0, then one for v2.7.0", got)
-	}
-}
-
 // TestStalePromptRetiresWhenNewerOpens fails when a prompt registered
 // before the one that opened a turn later opens a turn from its old
 // message ahead of the new one.
@@ -578,21 +447,6 @@ func TestStepUsageLoggedPerRequest(t *testing.T) {
 		if !strings.Contains(got[i], " "+w) {
 			t.Errorf("line %q; want counts %q", got[i], w)
 		}
-	}
-}
-
-// TestRefusalCarriesEnvelope fails when a refused call's log line carries
-// no envelope details.
-func TestRefusalCarriesEnvelope(t *testing.T) {
-	h := newHarness(t)
-	w := httptest.NewRecorder()
-	h.old.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/prompt", strings.NewReader(`{"seq":7,"version":"2.6.3"}`)))
-	if w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("call with no input answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
-	}
-	got := h.rec.loggedWith("session.hook-refused ")
-	if len(got) != 1 || !strings.Contains(got[0], " seq=7 ") || !strings.Contains(got[0], " version=2.6.3 ") || !strings.Contains(got[0], "error=no input") {
-		t.Errorf("hook-refused lines = %q; want one for no input with seq=7 and version=2.6.3", got)
 	}
 }
 

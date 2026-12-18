@@ -1,9 +1,0 @@
-{
-  "sessionID": "ses_d797e913cffev6Omnk2HqFGhkq",
-  "messageID": "msg_286816ec8001DziKp7PfTvuK6w",
-  "prompt": {
-    "text": "Read notes.txt, then use the edit tool to append the line done to it.",
-    "files": []
-  },
-  "delivery": "steer"
-}

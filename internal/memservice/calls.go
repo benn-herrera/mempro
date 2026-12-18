@@ -19,6 +19,15 @@ type callHead struct {
 	Seq  int64  `json:"seq"`
 }
 
+// modelLimit is the requesting model's limits from opencode's model
+// domain. An absent context is not reported; a reported one is checked
+// against the output reserve, however small. An output of zero is not
+// reported.
+type modelLimit struct {
+	Context *int `json:"context"`
+	Output  int  `json:"output"`
+}
+
 // protocolCall is one protocol call: the body fields it requires beyond
 // load and seq, and its handler, which reads the whole body.
 type protocolCall struct {
