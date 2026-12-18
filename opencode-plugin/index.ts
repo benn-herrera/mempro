@@ -19,6 +19,11 @@ const EVENT_RETRY_WAITS_MS = [1_000, 2_000, 4_000] as const
 // The service holds a long-poll for up to 25 s; the poll's own timeout must outlast that.
 const POLL_TIMEOUT_MS = 35_000
 const POLL_RETRY_MS = 1_000
+// A setup that gets no HTTP answer is re-posted after a wait that starts at the first and doubles up
+// to the last.
+const SETUP_RETRY_FIRST_MS = 1_000
+const SETUP_RETRY_MAX_MS = 30_000
+const CHANNEL_REFUSED_WAIT_MS = 60_000
 // Configured providers set up after this plugin, so the embedding model may be listed late.
 const MODEL_WAIT_MS = 30_000
 const MODEL_WAIT_STEP_MS = 1_000
@@ -237,6 +242,35 @@ export function retryUnanswered<E, R>(
   })
 }
 
+// How a run of the host channel ended: the service stopped answering, or refused the poll (404 or 422).
+export type ChannelEnd = "unanswered" | "refused"
+
+// Posts setup until the service answers and hands the answer to `answered`, which runs the host channel
+// where the answer names an embedding model. A channel that ends sends the loop back to setup, so a
+// restarted service is set up afresh; the loop ends when an answer starts no channel.
+export function runSetupLoop<E, R>(
+  setup: Effect.Effect<PostResult, E, R>,
+  answered: (res: PostResult) => Effect.Effect<ChannelEnd | undefined, E, R>,
+  wait: (ms: number) => Effect.Effect<void> = (ms) => Effect.sleep(ms),
+): Effect.Effect<void, E, R> {
+  return Effect.gen(function* () {
+    let retryMs = SETUP_RETRY_FIRST_MS
+    for (;;) {
+      const res = yield* setup
+      if (!res.ok && res.status === undefined) {
+        if (retryMs === SETUP_RETRY_FIRST_MS) yield* Effect.logWarning("mempro: setup unanswered", { error: res.error })
+        yield* wait(retryMs)
+        retryMs = Math.min(retryMs * 2, SETUP_RETRY_MAX_MS)
+        continue
+      }
+      retryMs = SETUP_RETRY_FIRST_MS
+      const end = yield* answered(res)
+      if (end === undefined) return
+      if (end === "refused") yield* wait(CHANNEL_REFUSED_WAIT_MS)
+    }
+  })
+}
+
 const plugin: Plugin.Plugin = {
   id: "mempro",
   effect: (ctx) =>
@@ -309,7 +343,8 @@ const plugin: Plugin.Plugin = {
         )
 
       // Takes the service's embed requests by long-poll and posts each one's vectors or error. Never fails;
-      // it ends when the service has no embedding model, refuses the poll, or the plugin's scope closes.
+      // it ends when a poll gets no HTTP answer, the service refuses the poll or has no embedding model,
+      // or the plugin's scope closes. Each run is a new `instance`, which the service takes as an attach.
       const hostChannel = (embedding: NonNullable<SetupAnswer["embedding"]>) =>
         Effect.gen(function* () {
           const slash = embedding.model.indexOf("/")
@@ -327,7 +362,7 @@ const plugin: Plugin.Plugin = {
               ? postResult({
                   id: req.id,
                   instance,
-                  error: { kind: "unknown-model", message: `embed status ${status}` },
+                  error: { kind: status, message: `embed status ${status}` },
                 })
               : embed({
                   model: { providerID: info.providerID, id: info.id },
@@ -356,14 +391,14 @@ const plugin: Plugin.Plugin = {
                   Effect.flatMap(postResult),
                 )
 
-          let unreachable = false
+          let failing = false
           for (;;) {
             const res = yield* Effect.promise((signal) =>
               post(`${base}/host/poll`, { instance, embed: status }, POLL_TIMEOUT_MS, signal),
             )
             if (res.ok) {
-              if (unreachable) yield* Effect.logInfo("mempro: embed channel reattached")
-              unreachable = false
+              if (failing) yield* Effect.logInfo("mempro: embed poll recovered")
+              failing = false
               if (res.status === 204) continue
               const req = parseHostRequest(res.body)
               if (req === undefined) {
@@ -373,18 +408,31 @@ const plugin: Plugin.Plugin = {
               yield* Effect.forkChild(run(req))
               continue
             }
+            if (res.status === undefined) {
+              yield* Effect.logWarning("mempro: embed channel lost the service", { error: res.error })
+              return "unanswered" as const
+            }
             if (res.status === 404 || res.status === 422) {
               yield* Effect.logWarning("mempro: embed channel stopped", { error: res.error })
-              return
+              return "refused" as const
             }
-            if (!unreachable) yield* Effect.logWarning("mempro: embed channel unreachable", { error: res.error })
-            unreachable = true
+            if (!failing) yield* Effect.logWarning("mempro: embed poll failed", { error: res.error })
+            failing = true
             yield* Effect.sleep(POLL_RETRY_MS)
           }
         })
 
-      const setup = yield* call("setup", { seq: seq++, version, input: { version } }, parseSetupAnswer)
-      if (setup?.embedding !== undefined) yield* Effect.forkScoped(hostChannel(setup.embedding))
+      yield* Effect.forkScoped(
+        runSetupLoop(
+          Effect.suspend(() => send("setup", { seq: seq++, version, input: { version } })),
+          (res) =>
+            settle("setup", parseSetupAnswer)(res).pipe(
+              Effect.flatMap((answer) =>
+                answer?.embedding === undefined ? Effect.succeed(undefined) : hostChannel(answer.embedding),
+              ),
+            ),
+        ),
+      )
 
       yield* ctx.tool.transform((editor) => {
         for (const id of WITHHELD_TOOLS) editor.remove(id)

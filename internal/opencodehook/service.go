@@ -75,7 +75,8 @@ type Service struct {
 	eventSeq map[string]int64 // highest event seq applied, by plugin load
 	// restartAdvised is set once the restart-required warning is logged.
 	restartAdvised bool
-	registered     int64 // prompts registered so far; orders them across plugin loads
+	registered     int64           // prompts registered so far; orders them across plugin loads
+	versionWarned  map[string]bool // reported opencode versions already warned unsupported
 
 	upkeepMu   sync.Mutex
 	upkeeping  bool          // upkeepRecall is running
@@ -131,7 +132,7 @@ type heldTool struct {
 func New(ops memops.MemoryOps, embedding Embedding) *Service {
 	s := &Service{
 		ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{},
-		upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
+		versionWarned: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
 	}
 	if embedding.Model != "" {
 		s.host = newHostChannel(ops, embedding, s.pluginAttached)
@@ -340,7 +341,8 @@ func (s *Service) setup(ctx context.Context, env envelope) (any, error) {
 	if err := json.Unmarshal(env.Input, &in); err != nil {
 		return nil, fmt.Errorf("setup input: %w", err)
 	}
-	if v := strings.TrimPrefix(in.Version, "v"); v != SupportedOpencode {
+	if v := strings.TrimPrefix(in.Version, "v"); v != SupportedOpencode && !s.versionWarned[in.Version] {
+		s.versionWarned[in.Version] = true
 		s.log(ctx, "warning", "reason=unsupported-opencode version="+memops.SanitizeDetail(in.Version)+" supported="+SupportedOpencode)
 	}
 	return setupAnswer{Embedding: s.setupEmbedding()}, nil

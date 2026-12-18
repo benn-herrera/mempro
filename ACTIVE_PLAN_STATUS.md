@@ -18,7 +18,7 @@
 | P11 | landed | expert | shipped | ab90ab912eddd4252 | refusal cause and restart warning logged; prompts retire in service registration order |
 | P12 | landed | expert | shipped | aaca7205b934356b1 a9b1686af1c3f08ea | index builds degraded on per-thread failure; rebuild or catch-up on every attach with backoff |
 | P13 | landed | expert | shipped | a68ad3ef584a03388 a9593299f9c8fdf85 | query embedding keeps the newest 8000 bytes; recall.query-embed logs time and outcome; plugin bounds embed calls at 120 s |
-| P14 | dispatchable | expert | shipped |  |  |
+| P14 | landed | expert | shipped | ae63330a3840ad543 a81442edfc6fd7d44 | plugin retries setup and re-runs it when the host channel ends; no-route reported as no-route; version warning once per version |
 | P15 | dispatchable | expert | shipped |  |  |
 | P16 | dispatchable | expert | shipped |  |  |
 | P18 | dispatchable | expert | shipped |  |  |

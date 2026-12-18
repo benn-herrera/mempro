@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/model"
 	"mempro/internal/prompt"
 )
 
@@ -346,6 +348,32 @@ func TestTurnsCloseWhileIndexBuilds(t *testing.T) {
 	h.turn(4, "fourth question about the cache")
 	h.turn(5, "fifth question about the cache")
 	h.waitPrepared()
+}
+
+// TestNoRouteResultIsNotUnknownModel fails when a missing embed route is
+// reported as an unknown model, or fails its request other than as
+// unavailable.
+func TestNoRouteResultIsNotUnknownModel(t *testing.T) {
+	h, url := newChannelHarness(t, "lab/embed-small")
+	attachPlugin(t, url, "i1", embedReady, func(embedRequest) hostResult {
+		return hostResult{Error: &hostError{Kind: embedNoRoute, Message: "opencode has no embed route"}}
+	})
+	h.waitReason("")
+
+	_, err := (hostEmbedder{h.svc.host}).EmbedQuery(context.Background(), []string{"where is the retry budget set"})
+	if !errors.Is(err, model.ErrEmbedderUnavailable) {
+		t.Errorf("EmbedQuery error = %v; want one wrapping model.ErrEmbedderUnavailable", err)
+	}
+	if got := h.logLines("reason=unknown-model"); len(got) != 0 {
+		t.Errorf("unknown-model lines = %q; want none", got)
+	}
+	c := h.svc.host
+	c.mu.Lock()
+	refused := c.refused
+	c.mu.Unlock()
+	if refused {
+		t.Error("a no-route result marked the attachment refused")
+	}
 }
 
 // TestUnknownModelStopsRequestsUntilNextAttach fails when every recall

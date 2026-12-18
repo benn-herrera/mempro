@@ -75,7 +75,7 @@ type hostResult struct {
 }
 
 type hostError struct {
-	Kind    string `json:"kind"` // "unknown-model" or "failed"
+	Kind    string `json:"kind"` // "unknown-model", "no-route" or "failed"
 	Message string `json:"message"`
 }
 
@@ -305,6 +305,8 @@ func (c *hostChannel) embed(ctx context.Context, input []string, purpose string,
 	switch {
 	case res.Error != nil && res.Error.Kind == embedUnknownModel:
 		return nil, fmt.Errorf("embed request %s: opencode serves no embedding model %s: %w", req.ID, c.embedding.Model, model.ErrEmbedderUnavailable)
+	case res.Error != nil && res.Error.Kind == embedNoRoute:
+		return nil, fmt.Errorf("embed request %s: opencode has no embed route: %w", req.ID, model.ErrEmbedderUnavailable)
 	case res.Error != nil:
 		return nil, fmt.Errorf("embed request %s: %s", req.ID, memops.SanitizeDetail(res.Error.Message))
 	case len(res.Embeddings) != len(input):

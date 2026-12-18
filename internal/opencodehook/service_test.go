@@ -477,6 +477,19 @@ func TestRestartAdvisedOnceAfterCommitFailure(t *testing.T) {
 	}
 }
 
+// TestUnsupportedVersionWarnedOncePerVersion fails when each re-setup
+// repeats the unsupported-version warning.
+func TestUnsupportedVersionWarnedOncePerVersion(t *testing.T) {
+	h := newHarness(t)
+	for _, v := range []string{"v2.5.0", "v2.5.0", "v2.7.0", SupportedOpencode} {
+		h.post("setup", map[string]any{"version": v}, modelLimit{})
+	}
+	got := h.rec.loggedWith("session.warning reason=unsupported-opencode")
+	if len(got) != 2 || !strings.Contains(got[0], "version=v2.5.0 ") || !strings.Contains(got[1], "version=v2.7.0 ") {
+		t.Errorf("unsupported-opencode warnings = %q; want one for v2.5.0, then one for v2.7.0", got)
+	}
+}
+
 // TestStalePromptRetiresWhenNewerOpens fails when a prompt registered
 // before the one that opened a turn later opens a turn from its old
 // message ahead of the new one.

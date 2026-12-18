@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import captured from "./testdata/opencode-v2.6.3/session.context-media.json" with { type: "json" }
 import { Effect } from "effect"
-import { encodeMessageMedia, parseContextAnswer, type PostResult as Result, retryUnanswered } from "./index.ts"
+import {
+  type ChannelEnd,
+  encodeMessageMedia,
+  parseContextAnswer,
+  type PostResult as Result,
+  retryUnanswered,
+  runSetupLoop,
+} from "./index.ts"
 
 interface MediaSource {
   readonly type: string
@@ -103,5 +110,43 @@ describe("event forwarding retry", () => {
     expect(res.ok).toBe(false)
     expect(s.calls()).toBe(1)
     expect(s.waits).toEqual([])
+  })
+})
+
+describe("setup and host channel recovery", () => {
+  const unanswered: Result = { ok: false, error: "connection refused" }
+  const answered: Result = { ok: true, status: 200, body: {} }
+
+  // Each setup answer is followed by the next scripted channel end; undefined starts no channel.
+  function scripted(setups: readonly Result[], channelEnds: readonly (ChannelEnd | undefined)[]) {
+    let setupCalls = 0
+    let channelRuns = 0
+    const waits: number[] = []
+    const setup = Effect.sync(() => {
+      const res = setups[setupCalls++]
+      if (res === undefined) throw new Error("set up more often than scripted")
+      return res
+    })
+    const channel = () => Effect.sync(() => channelEnds[channelRuns++])
+    const wait = (ms: number) => Effect.sync(() => void waits.push(ms))
+    return {
+      run: () => Effect.runPromise(runSetupLoop(setup, channel, wait)),
+      setupCalls: () => setupCalls,
+      waits,
+    }
+  }
+
+  test("a setup the service does not answer is retried after 1 s, doubling to 30 s", async () => {
+    const s = scripted([...Array<Result>(7).fill(unanswered), answered], [undefined])
+    await s.run()
+    expect(s.setupCalls()).toBe(8)
+    expect(s.waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
+  })
+
+  test("a channel that ends runs setup again, after 60 s where the service refused it", async () => {
+    const s = scripted([answered, answered, unanswered, answered], ["refused", "unanswered", undefined])
+    await s.run()
+    expect(s.setupCalls()).toBe(4)
+    expect(s.waits).toEqual([60_000, 1_000])
   })
 })

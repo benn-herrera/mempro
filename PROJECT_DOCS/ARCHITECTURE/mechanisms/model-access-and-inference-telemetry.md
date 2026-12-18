@@ -35,7 +35,11 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
 - **Readiness.** opencode loads its configured providers after a plugin's setup, so the plugin
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up
   to 30 seconds for `model.list` to list the embedding model, and reports the model unknown if it
-  does not. An opencode without the route attaches and reports `no-route`.
+  does not. An opencode without the route attaches and reports `no-route`. The plugin retries an
+  unanswered setup, waiting 1 second and doubling to 30, and runs setup again whenever the channel
+  ends: at once when a poll gets no answer, after 60 seconds when the service refuses it (404 or
+  422). Each channel run attaches as a new instance, so a service started after opencode, or
+  restarted with another embedding model, is picked up.
 - **Attach.** A long-poll attaches the plugin when it comes from a new plugin instance, or when
   no long-poll is held and the last one ended with the plugin disconnecting or more than 5 seconds
   ago. An attach logs the detach it ends (`recall.embed-error reason=no-plugin`) where none was
@@ -53,7 +57,8 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
   query runs symbolic-only with no log line of its own; the service logs each change into or out
   of that state once (`recall.embed-error reason=no-plugin|no-route|unknown-model`). The plugin
   reports an unknown model as its own error kind, which the service records against the
-  attachment.
+  attachment; a missing route it reports as `no-route`, which fails the request as unavailable
+  and leaves the attachment unrecorded.
 - **Timeouts.** A query waits at most 2 seconds for its vector, well inside the plugin's 10-second
   per-RPC timeout; a document batch waits at most 120 seconds, and the plugin ends an embed call
   at 120 seconds with a `failed` result. A query that fails or times out
