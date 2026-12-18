@@ -8,6 +8,3 @@ Three further slots carry content opencode supplies ([§1.2](../../1-operating-m
 | opencode expectations | The todo list, the agent mode, an open question or permission request, reminders still in force, child session IDs, background-job results — rendered as current state. |
 | Tool definitions | The built-in and MCP tool definitions sent with each request. They count against the token ceiling. |
 
-Not built (ROADMAP A6, A7): these three slots. Until they are, opencode's system text and tool
-definitions reach the model unchanged and are charged to no slot.
-

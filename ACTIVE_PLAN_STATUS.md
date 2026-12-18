@@ -20,6 +20,6 @@
 | P13 | landed | expert | shipped | a68ad3ef584a03388 a9593299f9c8fdf85 | query embedding keeps the newest 8000 bytes; recall.query-embed logs time and outcome; plugin bounds embed calls at 120 s |
 | P14 | landed | expert | shipped | ae63330a3840ad543 a81442edfc6fd7d44 | plugin retries setup and re-runs it when the host channel ends; no-route reported as no-route; version warning once per version |
 | P15 | landed | expert | shipped | a2f988056b48d5680 | model.request-usage per step; ceiling check reads the largest step; window at or below the reserve refused; hook-slow and refusal envelope fields logged |
-| P16 | dispatchable | expert | shipped |  |  |
+| P16 | in progress | expert | shipped | a927a0ca25a49325c | go-coder dispatched |
 | P18 | dispatchable | expert | shipped |  |  |
-| P17 | dispatchable | expert | persistent |  |  |
+| P17 | landed | expert | persistent | a24c1199ecef9c3d3 af642bb23d58dccc1 a308f030712f91bba | demo findings and D1–D7 filed in ROADMAP; ARCHITECTURE-only Not built marker in CONVENTIONS; SPEC not-built statements removed except §1.4 |

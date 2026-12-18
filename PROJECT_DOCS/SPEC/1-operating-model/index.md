@@ -16,10 +16,6 @@ components and their wiring: ARCHITECTURE "Plugin route".
 
 An **Open:** line marks a decision not yet made; a tag such as U7, B6a or A12a names it.
 
-Not built: composing a request of a second opencode session while a turn of another is open
-(ROADMAP B5), and composing opencode's `/goal` judge requests (ROADMAP B18). Both reach the model
-as opencode built them.
-
 **Open:** U7 — plugin failure policy: fail open (opencode's own composition reaches the model;
 the memory service misses the step) or fail closed (the request is refused).
 

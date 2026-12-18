@@ -8,6 +8,10 @@ constants. A seam failure (a renamed metric key,
 a drifted log line name or a second clock path) makes a check pass vacuously, and the
 acceptance criterion is only as sound as the harness.
 
+The in-process loop composes once per attempt, with no tool steps or model text between
+compositions, so the simulation does not measure the production composition query, which recalls
+over the turn's content so far (see "Hook-driven turn phases"; ROADMAP B24).
+
 Contents:
 
 - [Harness ↔ system-under-test coupling rule](harness-system-under-test-coupling-rule.md)

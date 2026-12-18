@@ -5,10 +5,10 @@ these opencode mechanisms:
 
 | Context change | opencode mechanism |
 |---|---|
-| `user.prompt` | `session.prompt` hook, before the prompt is stored, registers it; its turn opens at the first `session.context` call whose input holds its message |
+| `user.prompt` | `session.prompt` hook, before the prompt is stored, registers it; when its turn opens: see "Hook-driven turn phases" |
 | `tool.result`, `fs.read`, `fs.write` | `tool.execute.after` |
-| `fs.commit` | `tool.execute.after` of the shell tool, for a commit of a tracked path (not built) |
-| `user.shell-capture` | `session.shell.ended` event (context-injections report; not built) |
+| `fs.commit` | `tool.execute.after` of the shell tool, for a commit of a tracked path (not built, ROADMAP B23) |
+| `user.shell-capture` | `session.shell.ended` event (context-injections report; not built, ROADMAP B23) |
 | `model.response` | the turn's assistant text in the next turn's `session.context` input, else its `session.text.ended` events; `session.step.ended` for usage; ingested at turn close (see "Close ordering") |
 | turn close | the next turn's `session.context` call, else `session.execution.succeeded` (see "Close ordering") |
 | turn abort | `session.execution.failed`, `session.execution.interrupted` |

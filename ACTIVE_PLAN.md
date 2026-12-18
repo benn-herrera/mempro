@@ -1290,8 +1290,11 @@ numbers are at `5e27796`.
   `memory-vetting.md:5,9`, `many-projects-one-career.md:5`,
   `recall-paths-four-ordered-by-cost/index.md:18`,
   `the-model-drafts-deterministic-code-writes.md:11,13,14`, `store-directory-layout.md:21`.
-  Re-run the search and list every hit that names no ticket. SPEC's "not built" statements are
-  not listed: the marker is ARCHITECTURE's only.
+  Re-run the search after the SPEC item's edits below and list every hit that names no ticket.
+  Any move of the §2.6.1 cross-project clause names ROADMAP "Cross-project recall". The ticket
+  also lists hits that name a ticket in neither of the CONVENTIONS bullet's two forms, such as
+  `integration-shape.md:12` ("not built: the instructions and tool-definition slots, ROADMAP
+  A6, A7").
 - "### B16. Judgments through the host.": the sentence "No such request path exists" is false;
   the host-request channel exists and carries embeddings. The ticket becomes: add a
   text-generation request kind to it (released v2.6.3 offers `generate.text`,
@@ -1342,21 +1345,58 @@ numbers are at `5e27796`.
 - CONVENTIONS "Document conventions": add this bullet, verbatim. The plan's approval is the
   owner's approval of this text.
 
-  `- **Not built (ROADMAP X)** marks an ARCHITECTURE statement the code does not yet meet. X names
-  the ROADMAP ticket that holds the work: its id (A8, B17), or its heading in quotes where it has
-  none. SPEC states the required outcome and may be ahead of the code; it needs no such marker.`
-- SPEC: remove every "not built" statement (`git grep -n -i 'not built' -- PROJECT_DOCS/SPEC` →
-  14 hits at `5e27796`, in §1 (`index.md`, §1.3, §1.4, §1.6), §2.6.1, §3.1 "Slots for opencode
-  content", §3.4 (`index.md`, in-context exclusion), §4.1, §4.5.8, §8.1 and §8.2.1; re-run the
-  search). Remove the whole marker sentence, its "Until …" clause included, and leave the outcome
-  it qualifies as written. Where the removed text states current behavior that no ARCHITECTURE leaf
-  states, add that statement to the ARCHITECTURE leaf for that mechanism, with the marker above
-  naming the same ticket; list each such move in the report. The search re-run after the edit
-  answers nothing.
+  `- **Not built** marks an ARCHITECTURE statement the code does not yet meet, in one of two
+  forms: a sentence opening "Not built (ROADMAP X):", or "(not built, ROADMAP X)" inside a
+  sentence. X names the ROADMAP ticket that holds the work: its id (A8, B17), or its heading in
+  quotes where it has none. SPEC states the required outcome and may be ahead of the code; it
+  needs no such marker.`
+- SPEC: remove every "not built" statement except §1.4's (`git grep -n -i 'not built' --
+  PROJECT_DOCS/SPEC` → 14 hits at `5e27796`; re-run the search). Each hit takes one of three
+  forms; the outcome text around each removal stays as written.
+  - (a) A marker sentence or paragraph: delete it, its "Until …" clause included. §1.3
+    (`1.3-opencode-content-in-composed-requests.md:10-11`), §1.6 (`1.6-resume.md:8-9`), §1
+    (`index.md:19-21`, the whole "Not built:" paragraph), §3.1 "Slots for opencode content"
+    (`:11-12`), §8.2.1 (`:11-14`).
+  - (b) A marker clause inside a sentence that states an outcome: delete only the parenthetical
+    or clause, with the punctuation that joins it. §2.6.1 (`:11`, the YAML comment's
+    "; cross-project recall is not built (§3.2)"), §4.1 (`:19-21`, each "(not built, ROADMAP
+    A12)"), §8.1 (`index.md:5`, "(not built, ROADMAP A12)"), §4.5.8 (`:150-151`: the sentence
+    ends at "is never re-ingested.").
+  - (c) A sentence that states only current behavior: delete it. §3.4 (`index.md:40-41`, "Signal
+    3 is not built … signals 1 and 2 alone."); in-context exclusion
+    (`recall-skips-content-already-in-the-request-in-context-exclusion.md:5-7`, from "An
+    intra-thread match" to the sentence's end, "nothing yet delivers" included).
+
+  Where removed text states current behavior, find the ARCHITECTURE leaf for it: run
+  `git grep -n -i 'not built' -- PROJECT_DOCS/ARCHITECTURE` and take a leaf whose marker names
+  the same ticket; failing that, a leaf that cites the same SPEC §. If that leaf already states
+  the current behavior, add nothing; check whether it carries the marker with the ticket, and
+  report which. Otherwise add to it two sentences: `Not built (ROADMAP X): <the outcome the SPEC
+  text required>, SPEC §n.`, then the current behavior in plain present tense; X is the ticket
+  the SPEC text named, and the marker form is the CONVENTIONS "Document conventions" bullet's.
+  Where no leaf names the ticket or cites the §, create no leaf: report the hit as unplaced,
+  quoting the removed text. At `3b8d2a9` every hit's behavior is already stated (§4.1 removes
+  no behavior statement):
+
+  | SPEC hit | Already stated at (ARCHITECTURE) |
+  |---|---|
+  | §1.3, §3.1 slots (A6, A7) | `plugin-route/injection-handling.md:8-10`, `plugin-route/integration-shape.md:12` |
+  | §1 `index.md` (B5, B18) | `plugin-route/integration-shape.md:39,47` |
+  | §1.6, §4.5.8 (A8) | `plugin-route/start-order-and-resume.md:11-12,17-18` |
+  | §2.6.1 | `mechanisms/recall-paths-four-ordered-by-cost/index.md:18` |
+  | §3.4 `index.md` | `recurring-patterns/the-model-drafts-deterministic-code-writes.md:12` (names no ticket) |
+  | In-context exclusion | `mechanisms/recall-paths-four-ordered-by-cost/index.md:50-52` |
+  | §8.1 (A12) | `plugin-route/integration-shape.md:85` |
+  | §8.2.1 (B16) | `mechanisms/closing-a-thread.md:9-10`, `mechanisms/model-access-and-inference-telemetry.md:73` |
+
+  Report every hit with its outcome: moved to <leaf>, already stated at <leaf>:<line> (marker
+  with ticket: yes or no), or unplaced. The search re-run after the edit answers only §1.4
+  (`1.4-evicted-content.md:13`).
 
 Left to [D1](ACTIVE_PLAN_REVIEW.md) ("The symbolic recall measure cannot reach its bars on a
 thread with history") and [D5](ACTIVE_PLAN_REVIEW.md) ("Recognition by display line…"): SPEC
-§1.4 and §5.5 stating recall as an unconditional outcome. They are not edited here.
+§1.4 and §5.5 stating recall as an unconditional outcome. They are not edited here, §1.4's "Not
+built (ROADMAP A6)" sentence and its "for which no mechanism yet exists" clause included.
 
 **Done-line:** `just docs-check-links`, `just devpro-check-roadmap`, `just roadmap-check`. Cost
 under 1 s each.

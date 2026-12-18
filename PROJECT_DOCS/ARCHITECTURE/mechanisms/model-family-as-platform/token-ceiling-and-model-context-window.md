@@ -1,6 +1,6 @@
 #### Token ceiling and model context window
 
-The default `context.token-budget` (200000, SPEC §2.6.1) is the token ceiling composition enforces.
+The token ceiling composition enforces is `memops.DefaultTokenCeiling` (200000). Not built (ROADMAP "Directive-file plumbing for the §2.6.1 parameters"): reading `context.token-budget` (SPEC §2.6.1) in its place.
 256K is the model context window the simulation and working-set sizing assume, so the ceiling sits
 below it. The window figure affects active-threads slot byte budgets, the pressure to close threads,
 recall query depth, and the mock client's need to simulate token counts for budget-exhaustion
@@ -10,11 +10,10 @@ Under the plugin route the model's limits come from opencode. For the model a `s
 input names, the plugin adds that model's `limit.context` and `limit.output` from its model domain
 to the input it forwards. The service sets the request's output reserve, `options.maxTokens`, to
 the smaller of `memops.DefaultResponseReserveTokens` and `limit.output`, and enforces as the token
-ceiling the smaller of `context.token-budget` and `limit.context` less that reserve
+ceiling the smaller of `memops.DefaultTokenCeiling` and `limit.context` less that reserve
 (`memops.BudgetForCeiling`). A `limit.context` at or below that reserve leaves no room for a
 request: the service refuses the `context` call (see "Failure handling"). The working-set slots take their byte budgets from that ceiling
-(SPEC §3.1), and the transcript tail and the current turn's messages are bounded with the rest of
-the request against that ceiling (SPEC §3.1), as follows.
+(SPEC §3.1), as follows.
 
 What composition bounds before the request is sent: each slot, truncated to its byte budget; the
 transcript tail (`boundHistoryTail`); each task-class tool result (`boundTaskResultDeltas`). What

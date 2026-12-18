@@ -14,6 +14,40 @@ particularly house rules. some or all of the conventions
 may have undergone some rot or may have become superseded/duplicates to changes in global
 CLAUDE.md/AGENTS.md or agent definitions
 
+### "Not built" markers outside the CONVENTIONS form
+CONVENTIONS "Document conventions" defines the ARCHITECTURE "Not built" marker: a sentence opening
+"Not built (ROADMAP X):", or "(not built, ROADMAP X)" inside a sentence, X naming the ROADMAP
+ticket. These ARCHITECTURE statements predate it. Bring each to the form, naming its ticket, or
+file the ticket it lacks.
+
+Name no ticket:
+- "Career memory": "Cross-project recall … is not built (recall path 3)".
+- "Concurrent sessions": the opening "Not built." (B5 is named in the next sentence), and
+  `session.started active=` "(not built)", which is B25.
+- "Many projects, one career": "Cross-project recall is not built (recall path 3)".
+- "Memory vetting": "Not built; outcomes and open items: SPEC §1.8.", and "consolidation's content
+  review is not built".
+- "Thread lifecycle": fallback dissection "is not built (see "Fallback dissection")".
+- "The model drafts, deterministic code writes": the table's "Not built." rows for the clusterer's
+  grouping, model judgment on recall candidates, memory-vetting review and the lifetime tag, and
+  "Memory vetting"'s write path, "which is not built".
+- "Store directory layout": `logs/archive/`, "moving old day files there is not built".
+- "Integration shape": a second session's call "(not built: concurrent sessions, see "Concurrent
+  sessions")".
+
+Name a ticket, in neither form:
+- "Integration shape": "(not built: the instructions and tool-definition slots, ROADMAP A6, A7)".
+- "Recall paths (four, ordered by cost)", path 3: "Not built: … (SPEC §3.1, §3.2; ROADMAP
+  "Cross-project recall")".
+- "Fallback dissection (worst-case path)": "Not built: … the work is ROADMAP B11."
+- "Memory consolidation": "is not built (ROADMAP Far-horizon, "Memory consolidation")".
+- "Start order and resume": "not built for opencode's managed background server, ROADMAP A8";
+  "Not built (ROADMAP A8)." closing with a period; "is not built (ROADMAP A8)" on the retraction
+  record.
+
+The Plugin route index's "what is not built yet says so (see "Tense")" restates the marker rule;
+"Tense" now cites CONVENTIONS for it.
+
 ## Pending decisions
 SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once a decision is made,
 the tagged clauses get a follow-up pass. Each entry states when it must be decided.
@@ -31,15 +65,17 @@ Fail open (leave the hook input unmodified; opencode's own
 composition reaches the model and memory silently misses the step) or fail closed (refuse the
 request; the session stops while the service is down). What opencode does when the `context` hook
 throws or the service refuses is unestablished (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6). Blocks
-ARCHITECTURE "Plugin route". The plugin fails open as the interim (ARCHITECTURE "Failure handling"); **decide before A9 finalises.**
-never enters memory, whatever opencode's transcript shows: mempro composes its own context,
-and the transcript does not decide what enters it.
+ARCHITECTURE "Plugin route". The plugin fails open as the interim (ARCHITECTURE "Failure handling"); **Decide in A9.**
 
 ### U9 Restart persistence
 After a service restart the model sees no earlier conversation
 while the TUI shows all of it (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §3); today only the working set
-reloads. (a) Persist in-run history and the turn counter. (b) Rebuild them from opencode's stored
-messages. (c) Accept: threads carry the memory. Sets a SPEC continuity outcome (SPEC §1.6,
+reloads. The in-run history and the turn counter live only in the service's memory: in the first
+demo run, "please continue" after a restart was answered against an earlier thread, not the one
+in progress. (a) Persist in-run history and the turn counter. (b) Rebuild them from opencode's stored
+messages. (c) Accept: threads carry the memory. (d) Recommended: rebuild in-run history and the turn
+counter from memory's committed turn excerpts, and state the owner-default thread (the head of
+active-set order) to the model. Sets a SPEC continuity outcome (SPEC §1.6,
 §4.5.8), and settles SPEC §4.3.3's rollback, which restores run-volatile state whose restart
 persistence is this question. The same counter drives turn-based decay and the unknown-thread-id
 owner fallback through the stored `last_engaged_turn` (`internal/turn/closure.go`
@@ -57,6 +93,77 @@ lives inside `~/.mempro/` or a test store directory, because crash recovery quar
 The requirement for opencode's data home holds either way (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §5,
 ARCHITECTURE "Start order and resume"); the question is whether it becomes a general CONVENTIONS
 rule. Yes or no; adopt into CONVENTIONS if yes.
+
+### U13 Symbolic recall on a thread with history
+The symbolic score is |Q∩T| / |Q∪T|, with T a thread's anchors plus its history symbols, up to 40
+(`internal/recall/scoring/scoring.go`, `internal/turn/history.go`). With every query symbol in T
+the score is at most |Q|/|T|: on threads of 37–42 symbols, as in the first demo run, a query needs
+about 16 shared symbols to reach the 0.4 floor and 26–28 to reach the 0.65 auto-fetch bar. A
+natural-language prompt carries few or none, and composition recall adds unrelated identifiers to
+Q, lowering the score further. The simulation's recall steps are shaped to avoid this dilution
+(`internal/scenarios/sim/campaign.go`), so its recall-fidelity series do not show it. In
+symbolic-only mode (released opencode v2.6.3) SPEC §3.4's findability does not hold for a dormant
+thread. Open: which overlap measure scores symbolic recall. Recommended option: an asymmetric,
+specificity-weighted overlap — query-side containment weighted by symbol rarity (`symbols.jsonl`
+gives each symbol's thread count; `memops.IsHighSpecificity` exists) — with thresholds
+recalibrated on live-shaped queries. It changes THESIS "The building blocks" Recall row ("Symbolic
+(Jaccard)"), SPEC §3.4 signal 1 and SPEC §3.4 "Superseded symbols still match in recall". With
+U16, settles SPEC §1.4 and §5.5. **Decide in the next design.**
+
+### U14 Failed executions and execution-event correlation
+`session.execution.failed` and every `session.execution.interrupted` reason take SPEC §4.3.3's
+retraction path (`internal/opencodehook/service.go`; `interrupted.reason` is never decoded), so a
+failed execution loses the user's prompt and the record of tool effects already on disk, as a user
+interrupt does. The first demo run logged 11 `system.turn-aborted` in about 45 turns, and
+`turn-aborted` carries no cause. opencode v2.6.3's execution events carry only `sessionID`, so they
+cannot be matched to a turn by message ID, and a late `succeeded` can close the next turn. Open:
+what a failed execution leaves in memory, and how an execution event finds its turn. Recommended
+option: SPEC §4.3.3 distinguishes a user interrupt (retracted) from a failure (the prompt and the
+landed effects kept, committed with a failure marker or with the prompt carried as pending); the
+plugin forwards `session.execution.started` to give each execution an identity; the service
+decodes `interrupted.reason`; `turn-aborted` gains `cause=`. **Decide in the next design.**
+
+### U15 What a turn is, and step-boundary delivery
+SPEC §3.0.4 makes a turn the user's prompt through the model's final answer, every tool step
+inside it. Seen in the first demo run: a queued prompt (opencode's `delivery: queue`) waits for the
+whole multi-step task, so the user cannot redirect between steps; an aborted turn costs the whole
+task; the model emits a topic tag per step while SPEC §5.1 assumes one per response (17
+`topic.warning … ignored`; the first tag wins though the last is the settled view; step texts are
+joined with no separator). Open: (a) a turn is one model step, as in an agent loop; or (b) the turn
+stays prompt-to-final-answer and a message is delivered at a step boundary, joining the running
+turn or splitting it. Either way: which step's topic tag binds, and whether later steps tag.
+**Decide in the next design.**
+
+### U16 Recognition by display line
+The first demo run's return to an earlier project came from that thread's dormant display line and
+the model's topic tag naming it, engaging it at turn close: recognition, which is not one of SPEC
+§3.4's three signals and which nothing measures. Its inputs are weak: placeholder closing summaries
+(B16); display lines render `summary`, not `description` (`internal/workset/workset.go`); a fixed
+10% registry slot; and display lines render thread state `ACTIVE` for every open thread, which the
+model read as active-set membership. Composition recall discards the thread ids the model's tag
+names (`internal/turn/recall.go`), so a dormant thread named in one step is not fetched for the
+next. SPEC §1.4 and §5.5 state recall as an unconditional outcome, though recall fetches only an
+auto-fetch candidate; this decision and U13 settle them. Open: whether SPEC owns recognition as a
+recall outcome. Recommended option: SPEC states a recognition outcome, measured on the
+opencode-in-loop rung (A4); a dormant thread the model's tag names is fetched at the next
+composition with no threshold, the model being the matcher, which settles that part of U3; display
+lines use `description` until closing summaries exist. **Decide in the next design.**
+
+### U17 Finished threads holding active slots
+An active thread rides along in the composed request near-verbatim, about 78 KB each of a 500 KB
+budget in the first demo run. A finished or one-turn thread holds its active slot by recency alone,
+and non-owner engagement re-admits a thread merely mentioned. Open: whether a finished thread —
+retired, or marked finished by the model's tag — leaves the active set early. Measure first: the
+per-step `model.request-usage` line gives each request's tokens against the ceiling.
+**Decide in the next design.**
+
+### U18 `mempro init` and an opencode config with comments
+SPEC §8.1 "opencode settings" states as the outcome that init leaves an opencode config holding
+comments as it is, names the two settings to add, and fails. ARCHITECTURE "Integration shape" and
+A12 treat keeping the comments as the intended behavior, not yet built, so an A12 executor would
+break SPEC as written. Open: which outcome SPEC §8.1 states. Recommended option: SPEC §8.1 states
+the intended outcome, the comments kept, and ARCHITECTURE "Integration shape" keeps the current
+behavior under its "Not built (ROADMAP A12)" marker. **Decide in the next design.**
 
 ## Sequence
 
@@ -115,8 +222,7 @@ route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
 Turns route
 to the session's thread; the topic tag's thread list, unknown-thread-id resolution, the
 missing-tag fallback and the tag-triggered §5.5 fetch go; the session ID is stored on the thread; the sim
-generator's unit becomes the session, and the tag-fidelity measures go. Needs session IDs from
-the plugin. Re-check the missing `derived_from` lineage under opencode
+generator's unit becomes the session, and the tag-fidelity measures go. Re-check the missing `derived_from` lineage under opencode
 (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §11) now that recall fetches automatically. The
 parser and tag-fidelity residuals of the old topic-tag item apply only if U3 keeps an in-band
 tag. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1, §5.5, §9.1.)
@@ -298,9 +404,11 @@ decided then. (SPEC §3.1, §2.6.1.)
 ### B16. Judgments through the host.
 The memory service never calls a model (SPEC
 §8.2.1); every model judgment it needs — the closing summary, fallback clustering, recall's
-model-judgment signal — is requested through opencode. No such request path exists, so no thread
-closes and nothing that needs a judgment runs under opencode. Build the path from the service
-through the plugin to opencode and back, and route the judgments through it. Recall's
+model-judgment signal — is requested through opencode. The host-request channel from the service
+through the plugin to opencode and back exists and carries embeddings, but has no text-generation
+request kind, so no thread closes and nothing that needs a judgment runs under opencode. Add a
+text-generation request kind to the channel (released v2.6.3 offers `generate.text`,
+`../opencode/packages/client/src/effect/api/api.ts`) and route the judgments over it. Recall's
 model-judgment signal is built under "Recall's model-judgment signal is not built" and uses this
 path; "Deterministic-only memory" would remove the need for it. (SPEC §3.5, §5.2, §5.3, §8.2.1.)
 
@@ -325,6 +433,47 @@ Code Mode assigns at issue reaches no plugin hook, so those results apply at tur
 order they arrive. Settle whether `tool.execute.before` fires in issue order (it depends on how
 Code Mode's script interpreter starts calls launched together) and order by it, or get the issue
 index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
+
+### B21. The embedding query runs on the composition's critical path.
+With embedding available, each composition waits up to 2 seconds for its query vector
+(`internal/opencodehook/hostchannel.go` `queryTimeout`) while holding the service lock that every
+hook call takes. In the first demo run every query timeout was a reply wait, clustered with chat
+generation on the same local inference server. Candidate: embed the query off the critical path
+and compose with a vector one step behind, which may need SPEC §3.4 wording. Re-measure the
+2-second bound from the `recall.query-embed` lines (`ms=`, `outcome=`) first. (SPEC §3.4;
+ARCHITECTURE "Model access and inference telemetry".)
+
+### B22. Turn close and the day barrier run inside the next prompt's hook RPC.
+Closing the previous turn (its commit, post-commit gc and the working-set save) and the day barrier
+run inside the next prompt's hook call, under the service lock and within the plugin's 10-second
+per-RPC timeout; a slow one fails the plugin open for that prompt. Move post-commit gc and the save
+off the RPC path where crash recovery allows; size it from the `session.hook-slow` lines (`hook=`,
+`ms=`, logged past 5 seconds). (ARCHITECTURE "Close ordering", "Failure handling".)
+
+### B23. Shell-tool commits and shell output are not observed.
+Nothing produces `fs.commit` (a shell-tool commit of a tracked path) or `user.shell-capture`
+(opencode's `session.shell.ended`), so neither enters memory. A background `!` shell command's
+completion is admitted to the session as a synthetic message without the prompt hook, so the model
+steps that answer it compose with no turn (`session.uncaptured-request reason=no-prompt`) and
+enter no turn's record; the first demo run lost five steps so. Build both producers and give a
+shell completion a turn; the turnless composition is A8's recovery turn on a context call with no
+preceding prompt. (ARCHITECTURE "Event observation".)
+
+### B24. The simulation does not drive tool steps or model text through the phases.
+The in-process loop composes once per attempt, with no tool steps or model text between
+compositions, and `turn.AddModelText` has one caller, the memory service. The simulation therefore
+does not exercise the production composition query, and its recall-fidelity series cannot detect
+a recall failure that query produces. Drive tool steps and model text through the phases in the
+simulation. (SPEC §9.1; ARCHITECTURE "Testing as the measurement instrument".)
+
+### B25. The service writes no `session.started` / `session.ended` line.
+The event log format defines `session.started` (a service run started, with `active=`) and
+`session.ended` (a service run ended); the memory service writes neither. (SPEC §1.1; ARCHITECTURE
+"Event log format".)
+
+### B26. No checkpoint is taken after a project is created.
+SPEC §3.11 requires a checkpoint after a project is created; the memory service takes none then.
+(ARCHITECTURE "Turn transaction and journal".)
 
 ---
 
@@ -401,11 +550,6 @@ decision, not an incremental fill-in. (SPEC §3.0.2 step 4, §9.1.)
 Node keys are deterministic
 exemplar sets (`recall/measure.ExemplarSummarizer`); an LLM-authored key at the same seam is
 deferred. (SPEC §3.4.)
-
-### Recall precision/recall tuning, deferred until data demands it.
-Enrich the stored-thread
-symbol set beyond the current 5 anchors; evaluate an asymmetric overlap coefficient in place of
-symmetric Jaccard. (SPEC §3.4.)
 
 ### Non-ASCII symbols in the lexical completeness floor.
 `exact.isWordRune`

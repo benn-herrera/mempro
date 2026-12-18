@@ -2,11 +2,11 @@
 
 In every Plugin route leaf, present tense states the production design: the plugin in
 `opencode-plugin/`, the memory service in `internal/opencodehook/`, run by `mempro serve`, and the
-turn phases in `internal/turn`. A statement the code does not yet meet says "not built". Facts
+turn phases in `internal/turn`. A statement the code does not yet meet carries the "Not built" marker (CONVENTIONS "Document conventions"). Facts
 about the prototype, the throwaway implementation built to test this route, are marked "the
 prototype". The prototype lives on branch `probe-path` and is not in the code these documents
 describe: every path, recipe and executor this document names as the prototype's
-(`internal/turn/probe_phases.go`, `internal/scenarios/opencode/`, the `phases` and `opencode` sim
+(`internal/scenarios/opencode/`, the `phases` and `opencode` sim
 executors, `sim-opencode`, `probe-smoke`, `probe-resume`) resolves there (probe results §§6–7).
 
 An **Open:** line marks a decision not yet made, and a tag such as U7 names it (CONVENTIONS "Document conventions"); ROADMAP "Pending decisions" lists the U-tags, and ids such as A3 or B9 are ROADMAP items.
