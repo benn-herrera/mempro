@@ -119,52 +119,29 @@ func decodeMessages(raws []json.RawMessage) ([]message, error) {
 	return out, nil
 }
 
-func indexOfMessage(msgs []message, id string) int {
+// transcriptOf is msgs as the protocol's transcript: an assistant
+// message's text parts joined in order, and every message's tool-call
+// part ids.
+func transcriptOf(msgs []message) []transcriptEntry {
+	out := make([]transcriptEntry, len(msgs))
 	for i, m := range msgs {
-		if m.ID != "" && m.ID == id {
-			return i
+		e := transcriptEntry{ID: m.ID, Role: "other"}
+		if m.Role == "user" || m.Role == "assistant" {
+			e.Role = m.Role
 		}
-	}
-	return -1
-}
-
-func lastUserIndex(msgs []message) int {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "user" {
-			return i
-		}
-	}
-	return len(msgs)
-}
-
-// toolCallIDs lists the ids of msgs' tool-call parts in message order.
-func toolCallIDs(msgs []message) []string {
-	var ids []string
-	for _, m := range msgs {
+		var text strings.Builder
 		for _, p := range m.Parts {
-			if p.Type == "tool-call" {
-				ids = append(ids, p.ID)
+			switch {
+			case p.Type == "tool-call":
+				e.ToolCalls = append(e.ToolCalls, p.ID)
+			case p.Type == "text" && p.Text != nil && m.Role == "assistant":
+				text.WriteString(*p.Text)
 			}
 		}
+		e.Text = text.String()
+		out[i] = e
 	}
-	return ids
-}
-
-// assistantText joins the text parts of msgs' assistant messages in
-// message order.
-func assistantText(msgs []message) string {
-	var b strings.Builder
-	for _, m := range msgs {
-		if m.Role != "assistant" {
-			continue
-		}
-		for _, p := range m.Parts {
-			if p.Type == "text" && p.Text != nil {
-				b.WriteString(*p.Text)
-			}
-		}
-	}
-	return b.String()
+	return out
 }
 
 func firstUserLine(msgs []message) string {

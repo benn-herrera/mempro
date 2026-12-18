@@ -65,13 +65,17 @@ func (r *recordingOps) loggedWith(prefix string) []string {
 	return out
 }
 
+// harness drives one service through its protocol calls (h) and through
+// the old hook routes (old), with h's load connected.
 type harness struct {
 	t     *testing.T
 	svc   *Service
 	h     http.Handler
+	old   http.Handler
 	rec   *recordingOps
 	paths store.MemproPaths
 	dir   string
+	load  string
 	seq   int64
 }
 
@@ -88,51 +92,64 @@ func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	}
 	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
 	svc := New(rec, embedding)
-	return &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir()}
+	h := &harness{t: t, svc: svc, h: svc.callHandler(), old: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
+	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
+	return h
 }
 
-// post sends input to the hook path in the plugin's envelope and returns
-// the answer body; a refusal fails the test.
-func (h *harness) post(path string, input any, limit modelLimit) []byte {
+// post sends body to the call path with the harness's load and next seq
+// and returns the answer body; a refusal fails the test.
+func (h *harness) post(path string, body map[string]any) []byte {
 	h.t.Helper()
-	raw, ok := input.([]byte)
-	if !ok {
-		var err error
-		if raw, err = json.Marshal(input); err != nil {
-			h.t.Fatalf("marshal input: %v", err)
-		}
-	}
 	h.seq++
-	return h.postEnvelope(path, envelope{Seq: h.seq, Directory: h.dir, Limit: limit, Input: raw})
+	body["load"], body["seq"] = h.load, h.seq
+	return h.postEnvelope(path, body)
 }
 
-// serve sends env to the hook path as given and returns the response.
-func (h *harness) serve(path string, env envelope) *httptest.ResponseRecorder {
+// serve sends body to the call path as given and returns the response.
+func (h *harness) serve(path string, body map[string]any) *httptest.ResponseRecorder {
 	h.t.Helper()
-	body, err := json.Marshal(env)
+	raw, err := json.Marshal(body)
 	if err != nil {
-		h.t.Fatalf("marshal envelope: %v", err)
+		h.t.Fatalf("marshal body: %v", err)
 	}
 	w := httptest.NewRecorder()
-	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(body)))
+	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(raw)))
 	return w
 }
 
-// postEnvelope sends env to the hook path as given and returns the answer
-// body; a refusal fails the test.
-func (h *harness) postEnvelope(path string, env envelope) []byte {
+// postEnvelope sends body to the call path as given and returns the
+// answer body; a refusal fails the test.
+func (h *harness) postEnvelope(path string, body map[string]any) []byte {
 	h.t.Helper()
-	w := h.serve(path, env)
+	w := h.serve(path, body)
 	if w.Code != http.StatusOK {
 		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
 	}
 	return w.Body.Bytes()
 }
 
-func (h *harness) compose(msgs ...any) contextAnswer {
+// postOld sends input to the old hook route in the old envelope and
+// returns the answer body; a refusal fails the test.
+func (h *harness) postOld(path string, input []byte) []byte {
 	h.t.Helper()
-	var ans contextAnswer
-	body := h.post("context", map[string]any{"sessionID": "ses_1", "system": []any{}, "messages": msgs, "tools": map[string]any{}}, modelLimit{})
+	h.seq++
+	raw, err := json.Marshal(envelope{Seq: h.seq, Directory: h.dir, Input: input})
+	if err != nil {
+		h.t.Fatalf("marshal envelope: %v", err)
+	}
+	w := httptest.NewRecorder()
+	h.old.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(raw)))
+	if w.Code != http.StatusOK {
+		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
+	}
+	return w.Body.Bytes()
+}
+
+func (h *harness) compose(msgs ...transcriptEntry) composeAnswer {
+	h.t.Helper()
+	var ans composeAnswer
+	body := h.post("compose", map[string]any{"session": "ses_1", "directory": h.dir, "limit": map[string]any{}, "transcript": msgs})
 	if err := json.Unmarshal(body, &ans); err != nil {
 		h.t.Fatalf("decode answer: %v", err)
 	}
@@ -141,21 +158,30 @@ func (h *harness) compose(msgs ...any) contextAnswer {
 
 func (h *harness) prompt(msgID, text string) {
 	h.t.Helper()
-	h.post("prompt", map[string]any{"sessionID": "ses_1", "messageID": msgID, "prompt": map[string]any{"text": text}, "delivery": "steer"}, modelLimit{})
+	h.post("prompt", map[string]any{"session": "ses_1", "directory": h.dir, "messageID": msgID, "text": text})
 }
 
-func (h *harness) event(typ, assistantID, text string) {
+// event posts an event of kind for ses_1 carrying fields.
+func (h *harness) event(kind string, fields map[string]any) {
 	h.t.Helper()
-	h.post("event", map[string]any{"type": typ, "data": map[string]any{"sessionID": "ses_1", "assistantMessageID": assistantID, "text": text}}, modelLimit{})
+	fields["kind"], fields["session"] = kind, "ses_1"
+	h.post("event", fields)
 }
 
-// step posts a session.step.ended event carrying the step's token counts.
+func (h *harness) text(assistantID, text string) {
+	h.t.Helper()
+	h.event("response-text", map[string]any{"messageID": assistantID, "text": text})
+}
+
+func (h *harness) ended(outcome string) {
+	h.t.Helper()
+	h.event("ended", map[string]any{"outcome": outcome})
+}
+
+// step posts a usage event carrying one model request's token counts.
 func (h *harness) step(assistantID string, input, cacheRead, cacheWrite, output int) {
 	h.t.Helper()
-	h.post("event", map[string]any{"type": "session.step.ended", "data": map[string]any{
-		"sessionID": "ses_1", "assistantMessageID": assistantID,
-		"tokens": map[string]any{"input": input, "output": output, "cache": map[string]any{"read": cacheRead, "write": cacheWrite}},
-	}}, modelLimit{})
+	h.event("usage", map[string]any{"messageID": assistantID, "input": input, "cacheRead": cacheRead, "cacheWrite": cacheWrite, "output": output})
 }
 
 // twoStepTurn runs one turn of two steps, the first over the default
@@ -163,31 +189,25 @@ func (h *harness) step(assistantID string, input, cacheRead, cacheWrite, output 
 func twoStepTurn(h *harness) {
 	h.t.Helper()
 	h.prompt("u1", "first prompt")
-	h.compose(userMsg("u1", "first prompt"))
+	h.compose(user("u1"))
 	h.step("a1", memops.DefaultTokenCeiling, 2000, 300, 40)
 	h.step("a2", 1000, 200, 30, 4)
-	h.event("session.text.ended", "a2", "first answer")
-	h.event("session.execution.succeeded", "", "")
+	h.text("a2", "first answer")
+	h.ended("completed")
 }
 
-func userMsg(id, text string) map[string]any {
-	return map[string]any{"id": id, "role": "user", "content": []any{map[string]any{"type": "text", "text": text}}}
+func user(id string) transcriptEntry {
+	return transcriptEntry{ID: id, Role: "user", ToolCalls: []string{}}
 }
 
-func assistantMsg(id, text string, calls ...map[string]any) map[string]any {
-	content := []any{map[string]any{"type": "text", "text": text}}
-	for _, c := range calls {
-		content = append(content, c)
-	}
-	return map[string]any{"id": id, "role": "assistant", "content": content}
+func assistant(id, text string, calls ...string) transcriptEntry {
+	return transcriptEntry{ID: id, Role: "assistant", Text: text, ToolCalls: append([]string{}, calls...)}
 }
 
-func toolCall(id, name, path string) map[string]any {
-	return map[string]any{"type": "tool-call", "id": id, "name": name, "input": map[string]any{"path": path}}
-}
-
-func toolMsg(id, name, value string) map[string]any {
-	return map[string]any{"role": "tool", "content": []any{map[string]any{"type": "tool-result", "id": id, "name": name, "result": map[string]any{"type": "text", "value": value}}}}
+// toolResults is a message carrying tool results, which the transcript
+// holds as role other.
+func toolResults() transcriptEntry {
+	return transcriptEntry{Role: "other", ToolCalls: []string{}}
 }
 
 func (h *harness) history() []model.Message {
@@ -219,9 +239,9 @@ func TestDecodeCapturedHookInputs(t *testing.T) {
 	if err := json.Unmarshal(readFixture(t, "0001-session.prompt.json"), &p); err != nil {
 		t.Fatalf("decode prompt: %v", err)
 	}
-	h.post("prompt", readFixture(t, "0001-session.prompt.json"), modelLimit{})
+	h.postOld("prompt", readFixture(t, "0001-session.prompt.json"))
 
-	h.post("context", readFixture(t, "0002-session.context.json"), modelLimit{})
+	h.postOld("context", readFixture(t, "0002-session.context.json"))
 	if h.svc.open == nil || h.svc.open.userMsgID != p.MessageID {
 		t.Fatalf("no turn opened on the prompt's message %s", p.MessageID)
 	}
@@ -231,8 +251,8 @@ func TestDecodeCapturedHookInputs(t *testing.T) {
 		{"0003-tool.execute.after.json", "0004-session.context.json"},
 		{"0005-tool.execute.after.json", "0006-session.context.json"},
 	} {
-		h.post("tool", readFixture(t, step[0]), modelLimit{})
-		last = h.post("context", readFixture(t, step[1]), modelLimit{})
+		h.postOld("tool", readFixture(t, step[0]))
+		last = h.postOld("context", readFixture(t, step[1]))
 		if h.svc.open == nil {
 			t.Fatalf("%s: the turn closed", step[1])
 		}
@@ -271,11 +291,11 @@ func TestDecodeCapturedHookInputs(t *testing.T) {
 func TestTurnBoundaryAtNextPrompt(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "first prompt")
-	h.compose(userMsg("u1", "first prompt"))
+	h.compose(user("u1"))
 	h.prompt("u2", "second prompt")
-	h.compose(userMsg("u1", "first prompt"), assistantMsg("a1", "first answer"), userMsg("u2", "second prompt"))
-	h.event("session.text.ended", "a2", "second answer")
-	h.event("session.execution.succeeded", "", "")
+	h.compose(user("u1"), assistant("a1", "first answer"), user("u2"))
+	h.text("a2", "second answer")
+	h.ended("completed")
 
 	want := []model.Message{
 		{Role: "user", Content: "first prompt"},
@@ -294,7 +314,7 @@ func TestTurnBoundaryAtNextPrompt(t *testing.T) {
 func TestComposeRecallsFromModelText(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "why does the build fail")
-	h.compose(userMsg("u1", "why does the build fail"))
+	h.compose(user("u1"))
 
 	anchors := []string{"src/widget/render.go", "src/widget/layout.go"}
 	rec := memops.SpineRecord{
@@ -315,8 +335,8 @@ func TestComposeRecallsFromModelText(t *testing.T) {
 		t.Fatalf("seed thread: %v", err)
 	}
 
-	h.compose(userMsg("u1", "why does the build fail"),
-		assistantMsg("a1", "The error points at src/widget/render.go and src/widget/layout.go."))
+	h.compose(user("u1"),
+		assistant("a1", "The error points at src/widget/render.go and src/widget/layout.go."))
 	if active := h.svc.state.ActiveThreads; !slices.Contains(active, "thr_7") {
 		t.Errorf("thr_7 not fetched from the model's text; active = %v", active)
 	}
@@ -327,12 +347,12 @@ func TestComposeRecallsFromModelText(t *testing.T) {
 func TestLateTextOfClosedTurnDropped(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "first prompt")
-	h.compose(userMsg("u1", "first prompt"))
+	h.compose(user("u1"))
 	h.prompt("u2", "second prompt")
-	h.compose(userMsg("u1", "first prompt"), assistantMsg("a1", "first answer"), userMsg("u2", "second prompt"))
-	h.event("session.text.ended", "a1", "first answer")
-	h.event("session.text.ended", "a2", "second answer")
-	h.event("session.execution.succeeded", "", "")
+	h.compose(user("u1"), assistant("a1", "first answer"), user("u2"))
+	h.text("a1", "first answer")
+	h.text("a2", "second answer")
+	h.ended("completed")
 
 	got := h.history()
 	if last := got[len(got)-1]; last.Content != "second answer" {
@@ -350,15 +370,12 @@ func TestToolResultsApplyInToolCallOrder(t *testing.T) {
 		}
 	}
 	h.prompt("u1", "read both")
-	h.compose(userMsg("u1", "read both"))
+	h.compose(user("u1"))
 	for _, c := range []struct{ id, path string }{{"c2", "b.txt"}, {"c1", "a.txt"}} {
-		h.post("tool", map[string]any{"tool": "read", "sessionID": "ses_1", "messageID": "a1", "id": c.id,
-			"input": map[string]any{"path": c.path}, "status": "completed", "result": map[string]any{"content": "page"}}, modelLimit{})
+		h.post("tool", map[string]any{"session": "ses_1", "callID": c.id, "source": memops.SourceFSRead, "path": c.path, "text": "page"})
 	}
 	h.rec.emitted = nil
-	h.compose(userMsg("u1", "read both"),
-		assistantMsg("a1", "", toolCall("c1", "read", "a.txt"), toolCall("c2", "read", "b.txt")),
-		toolMsg("c1", "read", "page"), toolMsg("c2", "read", "page"))
+	h.compose(user("u1"), assistant("a1", "", "c1", "c2"), toolResults(), toolResults())
 
 	var order []string
 	for _, d := range h.rec.emitted {
@@ -377,16 +394,14 @@ func TestFileDeltaCarriesDiskBytes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "out.txt"), []byte(onDisk), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	in := toolInput{Tool: "write", Status: "completed", Input: json.RawMessage(`{"path":"out.txt","content":"unformatted"}`)}
-	in.Result.Content = json.RawMessage(`[{"type":"text","text":"Wrote file successfully."}]`)
+	const confirmation = "Wrote file successfully."
 
-	d := toolDelta(dir, in)
+	d := sourceDelta(dir, memops.SourceFSWrite, "out.txt", confirmation)
 	if d.Source != memops.SourceFSWrite || d.Content != onDisk || d.Meta["path"] != "out.txt" {
 		t.Errorf("delta = %+v; want fs.write of out.txt carrying %q", d, onDisk)
 	}
 
-	in.Tool, in.Input = "read", json.RawMessage(`{"path":"missing.txt"}`)
-	if d := toolDelta(dir, in); d.Source != memops.SourceToolResult {
+	if d := sourceDelta(dir, memops.SourceFSRead, "missing.txt", confirmation); d.Source != memops.SourceToolResult {
 		t.Errorf("read of a missing file = %s; want tool.result", d.Source)
 	}
 }
@@ -394,9 +409,9 @@ func TestFileDeltaCarriesDiskBytes(t *testing.T) {
 // TestAnswerWithholdsSubagent fails when a child session can start.
 func TestAnswerWithholdsSubagent(t *testing.T) {
 	h := newHarness(t)
-	h.post("prompt", readFixture(t, "0001-session.prompt.json"), modelLimit{})
+	h.postOld("prompt", readFixture(t, "0001-session.prompt.json"))
 	var ans contextAnswer
-	if err := json.Unmarshal(h.post("context", readFixture(t, "0002-session.context.json"), modelLimit{}), &ans); err != nil {
+	if err := json.Unmarshal(h.postOld("context", readFixture(t, "0002-session.context.json")), &ans); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ans.Tools["subagent"]; ok {
@@ -411,9 +426,9 @@ func TestAnswerWithholdsSubagent(t *testing.T) {
 // from a composed answer, which the plugin refuses.
 func TestComposedAnswerKeepsEmptyTools(t *testing.T) {
 	h := newHarness(t)
-	h.prompt("u1", "first prompt")
-	body := h.post("context", map[string]any{"sessionID": "ses_1", "system": []any{},
-		"messages": []any{userMsg("u1", "first prompt")}, "tools": map[string]any{"subagent": map[string]any{}}}, modelLimit{})
+	h.postOld("prompt", []byte(`{"sessionID":"ses_1","messageID":"u1","prompt":{"text":"first prompt"}}`))
+	body := h.postOld("context", []byte(`{"sessionID":"ses_1","system":[],"tools":{"subagent":{}},`+
+		`"messages":[{"id":"u1","role":"user","content":[{"type":"text","text":"first prompt"}]}]}`))
 	var ans map[string]json.RawMessage
 	if err := json.Unmarshal(body, &ans); err != nil {
 		t.Fatal(err)
@@ -428,17 +443,12 @@ func TestComposedAnswerKeepsEmptyTools(t *testing.T) {
 func TestRetriedEventAppliedOnce(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "first prompt")
-	h.compose(userMsg("u1", "first prompt"))
-	raw, err := json.Marshal(map[string]any{"type": "session.text.ended",
-		"data": map[string]any{"sessionID": "ses_1", "assistantMessageID": "a1", "text": "first answer"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.compose(user("u1"))
 	h.seq++
-	env := envelope{Seq: h.seq, Load: "load-1", Directory: h.dir, Input: raw}
-	h.postEnvelope("event", env)
-	h.postEnvelope("event", env)
-	h.event("session.execution.succeeded", "", "")
+	body := map[string]any{"load": h.load, "seq": h.seq, "kind": "response-text", "session": "ses_1", "messageID": "a1", "text": "first answer"}
+	h.postEnvelope("event", body)
+	h.postEnvelope("event", body)
+	h.ended("completed")
 
 	got := h.history()
 	if last := got[len(got)-1]; last.Content != "first answer" {
@@ -452,8 +462,8 @@ func TestRefusedTurnLogsCause(t *testing.T) {
 	h := newHarness(t)
 	big := strings.Repeat("x", memops.BudgetForCeiling(memops.DefaultTokenCeiling).LiveTurnReserve)
 	h.prompt("u1", big)
-	h.compose(userMsg("u1", big))
-	h.compose(userMsg("u1", big), assistantMsg("a1", "answer"))
+	h.compose(user("u1"))
+	h.compose(user("u1"), assistant("a1", "answer"))
 
 	lines := h.rec.loggedWith("session.uncaptured-request ")
 	if len(lines) != 2 {
@@ -472,23 +482,19 @@ func TestRefusedTurnLogsCause(t *testing.T) {
 func TestRestartAdvisedOnceAfterCommitFailure(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "first prompt")
-	h.compose(userMsg("u1", "first prompt"))
-	h.event("session.text.ended", "a1", "first answer")
-	raw, err := json.Marshal(map[string]any{"type": "session.execution.succeeded", "data": map[string]any{"sessionID": "ses_1"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.compose(user("u1"))
+	h.text("a1", "first answer")
 	h.rec.failCommit = true
 	h.seq++
-	if w := h.serve("event", envelope{Seq: h.seq, Directory: h.dir, Input: raw}); w.Code != http.StatusUnprocessableEntity {
+	if w := h.serve("event", map[string]any{"load": h.load, "seq": h.seq, "kind": "ended", "session": "ses_1", "outcome": "completed"}); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("close with a failed commit answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
 	}
 	h.rec.failCommit = false
 
-	msgs := []any{userMsg("u1", "first prompt"), assistantMsg("a1", "first answer")}
+	msgs := []transcriptEntry{user("u1"), assistant("a1", "first answer")}
 	for _, id := range []string{"u2", "u3", "u4"} {
 		h.prompt(id, id+" prompt")
-		msgs = append(msgs, userMsg(id, id+" prompt"))
+		msgs = append(msgs, user(id))
 		h.compose(msgs...)
 		if h.svc.open != nil {
 			t.Fatalf("%s opened a turn over the retained marker", id)
@@ -504,7 +510,7 @@ func TestRestartAdvisedOnceAfterCommitFailure(t *testing.T) {
 func TestUnsupportedVersionWarnedOncePerVersion(t *testing.T) {
 	h := newHarness(t)
 	for _, v := range []string{"v2.5.0", "v2.5.0", "v2.7.0", SupportedOpencode} {
-		h.post("setup", map[string]any{"version": v}, modelLimit{})
+		h.postOld("setup", []byte(`{"version":"`+v+`"}`))
 	}
 	got := h.rec.loggedWith("session.warning reason=unsupported-opencode")
 	if len(got) != 2 || !strings.Contains(got[0], "version=v2.5.0 ") || !strings.Contains(got[1], "version=v2.7.0 ") {
@@ -519,8 +525,8 @@ func TestStalePromptRetiresWhenNewerOpens(t *testing.T) {
 	h := newHarness(t)
 	h.prompt("u1", "stale prompt")
 	h.prompt("u2", "new prompt")
-	h.compose(userMsg("u2", "new prompt"))
-	h.compose(userMsg("u1", "stale prompt"), userMsg("u2", "new prompt"))
+	h.compose(user("u2"))
+	h.compose(user("u1"), user("u2"))
 	if h.svc.open == nil || h.svc.open.userMsgID != "u2" {
 		t.Errorf("open turn = %+v; want u2's", h.svc.open)
 	}
@@ -531,18 +537,15 @@ func TestStalePromptRetiresWhenNewerOpens(t *testing.T) {
 // survives a newer prompt's turn and later opens one from its old message.
 func TestStalePromptRetiresAcrossPluginLoads(t *testing.T) {
 	h := newHarness(t)
+	h.postEnvelope("connect", map[string]any{"load": "load-2", "seq": 0, "hostVersion": "2.6.4"})
 	for _, p := range []struct {
 		id, load string
 		seq      int64
-	}{{"u1", "load-1", 100}, {"u2", "load-2", 1}} {
-		raw, err := json.Marshal(map[string]any{"sessionID": "ses_1", "messageID": p.id, "prompt": map[string]any{"text": p.id + " prompt"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.postEnvelope("prompt", envelope{Seq: p.seq, Load: p.load, Directory: h.dir, Input: raw})
+	}{{"u1", h.load, 100}, {"u2", "load-2", 1}} {
+		h.postEnvelope("prompt", map[string]any{"load": p.load, "seq": p.seq, "session": "ses_1", "directory": h.dir, "messageID": p.id, "text": p.id + " prompt"})
 	}
-	h.compose(userMsg("u2", "u2 prompt"))
-	h.compose(userMsg("u1", "u1 prompt"), userMsg("u2", "u2 prompt"))
+	h.compose(user("u2"))
+	h.compose(user("u1"), user("u2"))
 	if h.svc.open == nil || h.svc.open.userMsgID != "u2" {
 		t.Errorf("open turn = %+v; want u2's", h.svc.open)
 	}
@@ -583,7 +586,7 @@ func TestStepUsageLoggedPerRequest(t *testing.T) {
 func TestRefusalCarriesEnvelope(t *testing.T) {
 	h := newHarness(t)
 	w := httptest.NewRecorder()
-	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/prompt", strings.NewReader(`{"seq":7,"version":"2.6.3"}`)))
+	h.old.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/prompt", strings.NewReader(`{"seq":7,"version":"2.6.3"}`)))
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("call with no input answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
 	}
@@ -612,11 +615,8 @@ func TestCeilingFromModelLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.prompt("u1", "hello")
-			input, err := json.Marshal(map[string]any{"sessionID": "ses_1", "messages": []any{userMsg("u1", "hello")}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			w := h.serve("context", envelope{Seq: 99, Directory: h.dir, Limit: tc.limit, Input: input})
+			w := h.serve("compose", map[string]any{"load": h.load, "seq": 99, "session": "ses_1", "directory": h.dir,
+				"limit": tc.limit, "transcript": []transcriptEntry{user("u1")}})
 			if tc.refused {
 				if w.Code != http.StatusUnprocessableEntity {
 					t.Errorf("context answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
@@ -626,7 +626,7 @@ func TestCeilingFromModelLimits(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("context answered %d %s", w.Code, w.Body.String())
 			}
-			var ans contextAnswer
+			var ans composeAnswer
 			if err := json.Unmarshal(w.Body.Bytes(), &ans); err != nil {
 				t.Fatal(err)
 			}
@@ -638,4 +638,133 @@ func TestCeilingFromModelLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestUnconnectedLoadRefused fails when the service applies a call from a
+// plugin load that has no answered connect, as after a service restart.
+func TestUnconnectedLoadRefused(t *testing.T) {
+	h := newHarness(t)
+	w := h.serve("prompt", map[string]any{"load": "load-2", "seq": 3, "session": "ses_1", "directory": h.dir, "messageID": "u1", "text": "hello"})
+	if w.Code != http.StatusConflict {
+		t.Errorf("prompt from an unconnected load answered %d; want %d", w.Code, http.StatusConflict)
+	}
+	if got := h.rec.loggedWith("session.call-refused call=prompt seq=3 "); len(got) != 1 {
+		t.Errorf("call-refused lines = %q; want one for the prompt", got)
+	}
+	if sess := h.svc.sessions["ses_1"]; sess != nil && sess.prompts["u1"] != nil {
+		t.Error("the unconnected load's prompt was registered")
+	}
+}
+
+// TestMalformedCallRefused fails when a call body missing a required
+// field, or naming a source, kind or outcome the protocol does not, is
+// applied instead of refused.
+func TestMalformedCallRefused(t *testing.T) {
+	cases := []struct {
+		name, call string
+		body       map[string]any
+	}{
+		{"prompt without text", "prompt", map[string]any{"session": "ses_1", "directory": "/w", "messageID": "u1"}},
+		{"tool without callID", "tool", map[string]any{"session": "ses_1", "source": memops.SourceToolResult, "text": "out"}},
+		{"tool with an unknown source", "tool", map[string]any{"session": "ses_1", "callID": "c1", "source": "fs.list", "text": "out"}},
+		{"file source without path", "tool", map[string]any{"session": "ses_1", "callID": "c1", "source": memops.SourceFSRead, "text": "out"}},
+		{"event with an unknown kind", "event", map[string]any{"kind": "response-txt", "session": "ses_1", "messageID": "a1", "text": "out"}},
+		{"ended with an unknown outcome", "event", map[string]any{"kind": "ended", "session": "ses_1", "outcome": "complete"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			tc.body["load"], tc.body["seq"] = h.load, 5
+			if w := h.serve(tc.call, tc.body); w.Code != http.StatusUnprocessableEntity {
+				t.Errorf("answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
+			}
+			if got := h.rec.loggedWith("session.call-refused call=" + tc.call + " seq=5 "); len(got) != 1 {
+				t.Errorf("call-refused lines = %q; want 1", got)
+			}
+		})
+	}
+}
+
+// TestConnectLogsEachHostVersion fails when the service's handling of a
+// plugin depends on the host version it reports.
+func TestConnectLogsEachHostVersion(t *testing.T) {
+	h := newHarness(t)
+	for _, v := range []string{"2.5.0", "2.7.0"} {
+		h.post("connect", map[string]any{"hostVersion": v})
+	}
+	got := h.rec.loggedWith("session.plugin-connected ")
+	if len(got) != 3 || !strings.HasSuffix(got[1], "host_version=2.5.0") || !strings.HasSuffix(got[2], "host_version=2.7.0") {
+		t.Errorf("plugin-connected lines = %q; want the harness's, then 2.5.0, then 2.7.0", got)
+	}
+	if warned := h.rec.loggedWith("session.warning "); len(warned) != 0 {
+		t.Errorf("warnings = %q; want none", warned)
+	}
+}
+
+// TestSessionStatusCountsSinceMark fails when the turns since the last
+// session-mark are miscounted, so the plugin's checkpoint compaction never
+// comes due, or comes due at every idle.
+func TestSessionStatusCountsSinceMark(t *testing.T) {
+	h := newHarness(t)
+	status := func() int {
+		t.Helper()
+		var ans struct {
+			TurnsSinceMark int `json:"turnsSinceMark"`
+		}
+		if err := json.Unmarshal(h.post("session-status", map[string]any{"session": "ses_1"}), &ans); err != nil {
+			t.Fatal(err)
+		}
+		return ans.TurnsSinceMark
+	}
+	h.turn(1, "first question about the cache")
+	h.turn(2, "second question about the cache")
+	if got := status(); got != 2 {
+		t.Errorf("after two turns: turnsSinceMark = %d; want 2", got)
+	}
+	h.post("session-mark", map[string]any{"session": "ses_1"})
+	if got := status(); got != 0 {
+		t.Errorf("after the mark: turnsSinceMark = %d; want 0", got)
+	}
+	h.turn(3, "third question about the cache")
+	if got := status(); got != 1 {
+		t.Errorf("after one more turn: turnsSinceMark = %d; want 1", got)
+	}
+}
+
+// TestNonTextFileReadIsToolResult fails when an fs.read of a non-text file
+// is stored as a file delta with no usable content.
+func TestNonTextFileReadIsToolResult(t *testing.T) {
+	h := newHarness(t)
+	if err := os.WriteFile(filepath.Join(h.dir, "shot.png"), []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const text = "Image read successfully"
+	h.prompt("u1", "look at the screenshot")
+	h.compose(user("u1"))
+	h.post("tool", map[string]any{"session": "ses_1", "callID": "c1", "source": memops.SourceFSRead, "path": "shot.png", "text": text})
+
+	if held := h.svc.open.held; len(held) != 1 || held[0].delta.Source != memops.SourceToolResult || held[0].delta.Content != text {
+		t.Errorf("held = %+v; want one tool.result carrying %q", held, text)
+	}
+}
+
+// TestComposeFromIndexesTurnStart fails when a composed request carries an
+// earlier turn's messages, or drops the current turn's own.
+func TestComposeFromIndexesTurnStart(t *testing.T) {
+	t.Run("open turn", func(t *testing.T) {
+		h := newHarness(t)
+		h.prompt("u1", "first prompt")
+		// x1 is a user message the plugin never registered, after the turn's own.
+		ans := h.compose(user("u0"), assistant("a0", "earlier answer"), user("u1"), assistant("a1", "working"), user("x1"))
+		if h.svc.open == nil || !ans.Composed || ans.From != 2 {
+			t.Errorf("composed = %v, from = %d; want a turn open on u1 and from 2", ans.Composed, ans.From)
+		}
+	})
+	t.Run("uncaptured request", func(t *testing.T) {
+		h := newHarness(t)
+		ans := h.compose(user("x1"), assistant("b1", "earlier answer"), user("x2"), assistant("b2", "working"))
+		if !ans.Composed || ans.From != 2 {
+			t.Errorf("composed = %v, from = %d; want from 2, the last user message", ans.Composed, ans.From)
+		}
+	})
 }

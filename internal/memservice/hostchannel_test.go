@@ -166,10 +166,10 @@ func (h *harness) turn(n int, text string) time.Duration {
 	h.t.Helper()
 	u := "u" + string(rune('0'+n))
 	h.prompt(u, text)
-	h.compose(userMsg(u, text))
-	h.event("session.text.ended", "a"+u, "*topic: "+prompt.NewTopicLiteral+" [cache, retry]*\nanswer to "+text)
+	h.compose(user(u))
+	h.text("a"+u, "*topic: "+prompt.NewTopicLiteral+" [cache, retry]*\nanswer to "+text)
 	start := clock.Profiling()
-	h.event("session.execution.succeeded", "", "")
+	h.ended("completed")
 	return clock.Since(start)
 }
 

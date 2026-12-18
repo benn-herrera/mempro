@@ -72,12 +72,13 @@ type Service struct {
 	embedding Embedding
 	host      *hostChannel // nil when no embedding model is configured
 
-	mu       sync.Mutex
-	state    *turn.State
-	sessions map[string]*session
-	open     *openTurn
-	recaller *measure.Service // the embedding recaller once its index is built
-	eventSeq map[string]int64 // highest event seq applied, by plugin load
+	mu        sync.Mutex
+	state     *turn.State
+	sessions  map[string]*session
+	open      *openTurn
+	recaller  *measure.Service // the embedding recaller once its index is built
+	eventSeq  map[string]int64 // highest event seq applied, by plugin load
+	connected map[string]bool  // plugin loads with an answered connect call
 	// restartAdvised is set once the restart-required warning is logged.
 	restartAdvised bool
 	registered     int64           // prompts registered so far; orders them across plugin loads
@@ -104,7 +105,7 @@ type session struct {
 	prompts   map[string]*registeredPrompt // by user message id
 	opened    map[string]bool              // user message ids that opened a turn
 	closed    map[string]bool              // assistant message ids of closed turns
-	sinceCkpt int                          // turns closed since the last compaction
+	sinceCkpt int                          // turns closed since the last compaction or session-mark
 }
 
 type registeredPrompt struct {
@@ -137,7 +138,7 @@ type heldTool struct {
 func New(ops memops.MemoryOps, embedding Embedding) *Service {
 	s := &Service{
 		ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{},
-		versionWarned: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
+		connected: map[string]bool{}, versionWarned: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
 	}
 	if embedding.Model != "" {
 		s.host = newHostChannel(ops, embedding, s.pluginAttached)
@@ -390,11 +391,15 @@ func (s *Service) prompt(_ context.Context, env envelope) (any, error) {
 	if in.SessionID == "" || in.MessageID == "" {
 		return nil, errors.New("prompt input: no sessionID or messageID")
 	}
-	s.registered++
-	s.sessionFor(in.SessionID, env.Directory).prompts[in.MessageID] = &registeredPrompt{text: in.Prompt.Text, order: s.registered}
+	s.registerPrompt(in.SessionID, env.Directory, in.MessageID, in.Prompt.Text)
 	return struct {
 		Delivery string `json:"delivery"`
 	}{"queue"}, nil
+}
+
+func (s *Service) registerPrompt(sessionID, directory, msgID, text string) {
+	s.registered++
+	s.sessionFor(sessionID, directory).prompts[msgID] = &registeredPrompt{text: text, order: s.registered}
 }
 
 type contextAnswer struct {
@@ -405,9 +410,8 @@ type contextAnswer struct {
 	MaxTokens int                        `json:"maxTokens,omitempty"`
 }
 
-// compose answers a session.context call: it opens and closes turns as
-// the input's prompts show, applies held tool results in tool-call order
-// and returns the composed request.
+// compose answers a session.context call: the transcript of its messages
+// drives the turn, and the answer carries the request in opencode's shape.
 func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	var in contextInput
 	if err := json.Unmarshal(env.Input, &in); err != nil {
@@ -416,18 +420,44 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	if in.SessionID == "" {
 		return nil, errors.New("context input: no sessionID")
 	}
-	tokenCeiling, reserve, err := ceilingFor(env.Limit)
-	if err != nil {
-		return nil, fmt.Errorf("context input: %w", err)
-	}
 	msgs, err := decodeMessages(in.Messages)
 	if err != nil {
 		return nil, fmt.Errorf("context input: %w", err)
 	}
-	sess := s.sessionFor(in.SessionID, env.Directory)
+	c, err := s.composeTranscript(ctx, in.SessionID, env.Directory, env.Limit, transcriptOf(msgs))
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return contextAnswer{}, nil
+	}
+	return answer(in, c.workingSet, c.history, msgs[c.from:], c.bounded, c.reserve)
+}
+
+// composition is a composed request: the working set, the transcript
+// tail, the index of the first transcript entry the request carries, the
+// output each bounded tool result carries by call id, and the output
+// reserve.
+type composition struct {
+	workingSet string
+	history    []model.Message
+	from       int
+	bounded    map[string]string
+	reserve    int
+}
+
+// composeTranscript opens and closes turns as the transcript's prompts
+// show, applies held tool results in tool-call order and composes the
+// request. It returns nil where the request stays as the host built it.
+func (s *Service) composeTranscript(ctx context.Context, sessionID, directory string, limit modelLimit, msgs []transcriptEntry) (*composition, error) {
+	tokenCeiling, reserve, err := ceilingFor(limit)
+	if err != nil {
+		return nil, err
+	}
+	sess := s.sessionFor(sessionID, directory)
 	if s.open != nil && s.open.session != sess {
 		s.logUncaptured(ctx, sess, msgs, "other-session", nil, "no")
-		return contextAnswer{}, nil
+		return nil, nil
 	}
 
 	next := -1
@@ -459,16 +489,16 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 			if refusal != nil {
 				reason = "turn-not-opened"
 			}
-			return s.composeWithoutTurn(ctx, sess, in, msgs, reason, refusal, tokenCeiling, reserve)
+			return s.composeWithoutTurn(ctx, sess, msgs, reason, refusal, tokenCeiling, reserve)
 		}
 	}
 
 	from := indexOfMessage(msgs, s.open.userMsgID)
 	if from < 0 {
-		return s.composeWithoutTurn(ctx, sess, in, msgs, "prompt-not-found", nil, tokenCeiling, reserve)
+		return s.composeWithoutTurn(ctx, sess, msgs, "prompt-not-found", nil, tokenCeiling, reserve)
 	}
 	own := msgs[from:]
-	var fresh []message
+	var fresh []transcriptEntry
 	for _, m := range own {
 		if m.Role == "assistant" && m.ID != "" {
 			s.open.assistants[m.ID] = true
@@ -487,12 +517,12 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 		s.abort(ctx)
 		return nil, fmt.Errorf("compose: %w", err)
 	}
-	return answer(in, composed[0].Content, composed[1:len(composed)-1], own, s.open.bounded, reserve)
+	return &composition{workingSet: composed[0].Content, history: composed[1 : len(composed)-1], from: from, bounded: s.open.bounded, reserve: reserve}, nil
 }
 
 // refusalIn returns the refusal of the first refused prompt in msgs, or
 // nil when msgs holds none.
-func refusalIn(sess *session, msgs []message) error {
+func refusalIn(sess *session, msgs []transcriptEntry) error {
 	for _, m := range msgs {
 		if p := sess.prompts[m.ID]; p != nil && p.refusal != nil {
 			return p.refusal
@@ -504,7 +534,7 @@ func refusalIn(sess *session, msgs []message) error {
 // logUncaptured logs a model request no turn records, with the input's
 // message count and its last user message's registration state. A
 // refusal's cause goes last on the line, since it holds spaces.
-func (s *Service) logUncaptured(ctx context.Context, sess *session, msgs []message, reason string, refusal error, composed string) {
+func (s *Service) logUncaptured(ctx context.Context, sess *session, msgs []transcriptEntry, reason string, refusal error, composed string) {
 	lastUser, state := "", "unregistered"
 	if i := lastUserIndex(msgs); i < len(msgs) {
 		lastUser = msgs[i].ID
@@ -604,7 +634,9 @@ func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenC
 	return nil
 }
 
-func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in contextInput, msgs []message, reason string, refusal error, tokenCeiling, reserve int) (any, error) {
+// composeWithoutTurn composes a request no turn records; it carries the
+// transcript from its last user message on.
+func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, msgs []transcriptEntry, reason string, refusal error, tokenCeiling, reserve int) (*composition, error) {
 	if s.open == nil {
 		if _, err := s.loadState(ctx, sess.directory, tokenCeiling); err != nil {
 			return nil, fmt.Errorf("load session: %w", err)
@@ -615,7 +647,7 @@ func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in cont
 		return nil, fmt.Errorf("compose: %w", err)
 	}
 	s.logUncaptured(ctx, sess, msgs, reason, refusal, "yes")
-	return answer(in, sp, tail, msgs[lastUserIndex(msgs):], nil, reserve)
+	return &composition{workingSet: sp, history: tail, from: lastUserIndex(msgs), reserve: reserve}, nil
 }
 
 func answer(in contextInput, workingSet string, tail []model.Message, own []message, bounded map[string]string, reserve int) (contextAnswer, error) {
@@ -654,33 +686,49 @@ func (s *Service) tool(_ context.Context, env envelope) (any, error) {
 	if in.SessionID == "" || in.ID == "" {
 		return nil, errors.New("tool input: no sessionID or call id")
 	}
-	if s.open == nil || s.open.session.id != in.SessionID {
-		return struct{}{}, nil
+	if o := s.openTurnOf(in.SessionID); o != nil {
+		o.held = append(o.held, heldTool{seq: env.Seq, id: in.ID, delta: toolDelta(o.session.directory, in)})
 	}
-	s.open.held = append(s.open.held, heldTool{seq: env.Seq, id: in.ID, delta: toolDelta(s.open.session.directory, in)})
 	return struct{}{}, nil
 }
 
-// toolDelta maps a tool result to its delta. A successful read of a text
-// file is fs.read and a successful write or edit fs.write, each carrying
-// the file's bytes as they are on disk now; anything else is tool.result.
+// openTurnOf returns the open turn when it is the session's, else nil.
+func (s *Service) openTurnOf(sessionID string) *openTurn {
+	if s.open == nil || s.open.session.id != sessionID {
+		return nil
+	}
+	return s.open
+}
+
+// toolDelta maps a tool result to its delta: a successful read is
+// fs.read and a successful write or edit fs.write, of the path its input
+// names; anything else is tool.result.
 func toolDelta(directory string, in toolInput) memops.Delta {
 	source := map[string]string{"read": memops.SourceFSRead, "write": memops.SourceFSWrite, "edit": memops.SourceFSWrite}[in.Tool]
-	if in.Status == "completed" && source != "" {
-		var args struct {
-			Path string `json:"path"`
+	var args struct {
+		Path string `json:"path"`
+	}
+	if in.Status != "completed" || source == "" || json.Unmarshal(in.Input, &args) != nil {
+		source = memops.SourceToolResult
+	}
+	return sourceDelta(directory, source, args.Path, toolText(in))
+}
+
+// sourceDelta is the delta of a tool result of source. A file source
+// carries the bytes of the file at path as they are on disk now, and only
+// a text file's; any other result, a file source whose path names a
+// missing or non-text file included, is tool.result carrying text.
+func sourceDelta(directory, source, path, text string) memops.Delta {
+	if (source == memops.SourceFSRead || source == memops.SourceFSWrite) && path != "" {
+		abs := path
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(directory, abs)
 		}
-		if json.Unmarshal(in.Input, &args) == nil && args.Path != "" {
-			abs := args.Path
-			if !filepath.IsAbs(abs) {
-				abs = filepath.Join(directory, abs)
-			}
-			if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) && !bytes.Contains(b, []byte{0}) {
-				return memops.Delta{Source: source, Content: string(b), Meta: map[string]string{"path": storedPath(directory, abs)}}
-			}
+		if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) && !bytes.Contains(b, []byte{0}) {
+			return memops.Delta{Source: source, Content: string(b), Meta: map[string]string{"path": storedPath(directory, abs)}}
 		}
 	}
-	return memops.Delta{Source: memops.SourceToolResult, Content: toolText(in)}
+	return memops.Delta{Source: memops.SourceToolResult, Content: text}
 }
 
 // storedPath names a file relative to the session directory when it lies
@@ -735,10 +783,10 @@ func (s *Service) applyHeld(ctx context.Context, order []string) error {
 }
 
 // closeAtNextTurn closes the open turn when the next turn's prompt reaches
-// a context call; before holds the input's messages ahead of that prompt.
+// a compose; before holds the transcript's entries ahead of that prompt.
 // The response is the assistant text after the open turn's user message,
-// or the turn's text events where the input lacks that message.
-func (s *Service) closeAtNextTurn(ctx context.Context, before []message) error {
+// or the turn's text events where the transcript lacks that message.
+func (s *Service) closeAtNextTurn(ctx context.Context, before []transcriptEntry) error {
 	o := s.open
 	from := indexOfMessage(before, o.userMsgID)
 	if from < 0 {
@@ -783,43 +831,28 @@ func (o *openTurn) markClosed() {
 	}
 }
 
-// event applies one forwarded session event. A load forwards its events
-// one at a time in seq order, so an envelope at or below its load's
-// highest applied seq is a retried duplicate and is dropped; an envelope
-// with no load is always applied.
+// event applies one forwarded session event. A retried duplicate is
+// dropped; an envelope with no load is always applied.
 func (s *Service) event(ctx context.Context, env envelope) (any, error) {
 	var ev eventInput
 	if err := json.Unmarshal(env.Input, &ev); err != nil {
 		return nil, fmt.Errorf("event input: %w", err)
 	}
-	if env.Load != "" {
-		if last, ok := s.eventSeq[env.Load]; ok && env.Seq <= last {
-			return struct{}{}, nil
-		}
-		s.eventSeq[env.Load] = env.Seq
+	if env.Load != "" && s.retriedEvent(env.Load, env.Seq) {
+		return struct{}{}, nil
 	}
-	o := s.open
-	if o == nil || o.session.id != ev.Data.SessionID {
+	o := s.openTurnOf(ev.Data.SessionID)
+	if o == nil {
 		return struct{}{}, nil
 	}
 	switch ev.Type {
-	case "session.text.ended", "session.step.ended":
-		id := ev.Data.AssistantMessageID
-		if o.session.closed[id] {
-			return struct{}{}, nil
-		}
-		if id != "" {
-			o.assistants[id] = true
-		}
-		if ev.Type == "session.text.ended" {
+	case "session.text.ended":
+		if o.attach(ev.Data.AssistantMessageID) {
 			o.texts = append(o.texts, ev.Data.Text)
-		} else if tk := ev.Data.Tokens; tk != nil {
-			_ = s.ops.Log(ctx, memops.LogCategoryModel, "request-usage",
-				fmt.Sprintf("input=%d cache_read=%d cache_write=%d output=%d ceiling=%d turn=%d",
-					tk.Input, tk.Cache.Read, tk.Cache.Write, tk.Output, s.state.Budget.TokenCeiling, s.state.TurnNumber))
-			if prompt := tk.Input + tk.Cache.Read + tk.Cache.Write; prompt > o.usage.PromptTokens {
-				o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: tk.Output, TotalTokens: prompt + tk.Output}
-			}
+		}
+	case "session.step.ended":
+		if tk := ev.Data.Tokens; o.attach(ev.Data.AssistantMessageID) && tk != nil {
+			s.recordUsage(ctx, o, tk.Input, tk.Cache.Read, tk.Cache.Write, tk.Output)
 		}
 	case "session.execution.succeeded":
 		if err := s.closeTurn(ctx, strings.Join(o.texts, "")); err != nil {
@@ -829,6 +862,41 @@ func (s *Service) event(ctx context.Context, env envelope) (any, error) {
 		s.abort(ctx)
 	}
 	return struct{}{}, nil
+}
+
+// retriedEvent reports whether an event at seq of load is a retried
+// duplicate: a load sends its events one at a time in seq order, so one
+// at or below the highest seq applied for the load is. Otherwise it
+// records seq as applied.
+func (s *Service) retriedEvent(load string, seq int64) bool {
+	if last, ok := s.eventSeq[load]; ok && seq <= last {
+		return true
+	}
+	s.eventSeq[load] = seq
+	return false
+}
+
+// attach records msgID as one of the turn's assistant messages. It
+// reports false for a closed turn's message, whose event is dropped.
+func (o *openTurn) attach(msgID string) bool {
+	if o.session.closed[msgID] {
+		return false
+	}
+	if msgID != "" {
+		o.assistants[msgID] = true
+	}
+	return true
+}
+
+// recordUsage logs one model request's token counts and keeps the turn's
+// usage at the request with the most prompt tokens.
+func (s *Service) recordUsage(ctx context.Context, o *openTurn, input, cacheRead, cacheWrite, output int) {
+	_ = s.ops.Log(ctx, memops.LogCategoryModel, "request-usage",
+		fmt.Sprintf("input=%d cache_read=%d cache_write=%d output=%d ceiling=%d turn=%d",
+			input, cacheRead, cacheWrite, output, s.state.Budget.TokenCeiling, s.state.TurnNumber))
+	if prompt := input + cacheRead + cacheWrite; prompt > o.usage.PromptTokens {
+		o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: output, TotalTokens: prompt + output}
+	}
 }
 
 // idle answers whether the session's checkpoint compaction is due.
