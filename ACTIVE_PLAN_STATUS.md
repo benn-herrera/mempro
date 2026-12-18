@@ -15,7 +15,7 @@
 | P4b | landed | expert | shipped | a20c8134a13c0e6b4 a20b5f2de947f63a3 afb84972c061370ac |  |
 | P9 | landed | expert | shipped | a70158724207b1612 a5bc8e668d98cf60d | image media parts travel as handles; plugin-test target and tests added |
 | P10 | landed | expert | shipped | a6c17ecdbc96d84fe a9bca677670ff41fa | composed answers keep empty fields; events stamped with load, retried when unanswered, deduplicated by the service |
-| P11 | dispatchable | expert | shipped |  |  |
+| P11 | landed | expert | shipped | ab90ab912eddd4252 | refusal cause and restart warning logged; prompts retire in service registration order |
 | P12 | dispatchable | expert | shipped |  |  |
 | P13 | dispatchable | expert | shipped |  |  |
 | P14 | dispatchable | expert | shipped |  |  |

@@ -72,6 +72,9 @@ type Service struct {
 	open     *openTurn
 	recaller *measure.Service // the embedding recaller once its index is built
 	eventSeq map[string]int64 // highest event seq applied, by plugin load
+	// restartAdvised is set once the restart-required warning is logged.
+	restartAdvised bool
+	registered     int64 // prompts registered so far; orders them across plugin loads
 
 	prepMu    sync.Mutex
 	preparing bool
@@ -85,13 +88,15 @@ type session struct {
 	id        string
 	directory string
 	prompts   map[string]*registeredPrompt // by user message id
+	opened    map[string]bool              // user message ids that opened a turn
 	closed    map[string]bool              // assistant message ids of closed turns
 	sinceCkpt int                          // turns closed since the last compaction
 }
 
 type registeredPrompt struct {
 	text    string
-	refused bool // its turn did not open
+	order   int64 // registration order within the service run
+	refusal error // why its turn did not open; nil while it may still open
 }
 
 type openTurn struct {
@@ -249,7 +254,7 @@ func (s *Service) log(ctx context.Context, action, details string) {
 func (s *Service) sessionFor(id, directory string) *session {
 	sess := s.sessions[id]
 	if sess == nil {
-		sess = &session{id: id, prompts: map[string]*registeredPrompt{}, closed: map[string]bool{}}
+		sess = &session{id: id, prompts: map[string]*registeredPrompt{}, opened: map[string]bool{}, closed: map[string]bool{}}
 		s.sessions[id] = sess
 	}
 	if directory != "" {
@@ -300,7 +305,8 @@ func (s *Service) prompt(_ context.Context, env envelope) (any, error) {
 	if in.SessionID == "" || in.MessageID == "" {
 		return nil, errors.New("prompt input: no sessionID or messageID")
 	}
-	s.sessionFor(in.SessionID, env.Directory).prompts[in.MessageID] = &registeredPrompt{text: in.Prompt.Text}
+	s.registered++
+	s.sessionFor(in.SessionID, env.Directory).prompts[in.MessageID] = &registeredPrompt{text: in.Prompt.Text, order: s.registered}
 	return struct {
 		Delivery string `json:"delivery"`
 	}{"queue"}, nil
@@ -331,13 +337,13 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	}
 	sess := s.sessionFor(in.SessionID, env.Directory)
 	if s.open != nil && s.open.session != sess {
-		s.log(ctx, "uncaptured-request", "session="+sess.id+" reason=other-session composed=no")
+		s.logUncaptured(ctx, sess, msgs, "other-session", nil, "no")
 		return contextAnswer{}, nil
 	}
 
 	next := -1
 	for i, m := range msgs {
-		if p := sess.prompts[m.ID]; m.Role == "user" && p != nil && !p.refused {
+		if p := sess.prompts[m.ID]; m.Role == "user" && p != nil && p.refusal == nil {
 			next = i
 			break
 		}
@@ -349,26 +355,29 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	}
 	tokenCeiling, reserve := ceilingFor(env.Limit)
 	if s.open == nil {
-		reason := "no-prompt"
+		var refusal error
 		if next >= 0 {
-			opened, err := s.begin(ctx, sess, msgs[next].ID, tokenCeiling)
-			if err != nil {
+			if err := s.begin(ctx, sess, msgs[next].ID, tokenCeiling); err != nil {
 				return nil, err
 			}
-			if !opened {
-				reason = "turn-not-opened"
+			if s.open == nil {
+				refusal = sess.prompts[msgs[next].ID].refusal
 			}
-		} else if refusedIn(sess, msgs) {
-			reason = "turn-not-opened"
+		} else {
+			refusal = refusalIn(sess, msgs)
 		}
 		if s.open == nil {
-			return s.composeWithoutTurn(ctx, sess, in, msgs, reason, tokenCeiling, reserve)
+			reason := "no-prompt"
+			if refusal != nil {
+				reason = "turn-not-opened"
+			}
+			return s.composeWithoutTurn(ctx, sess, in, msgs, reason, refusal, tokenCeiling, reserve)
 		}
 	}
 
 	from := indexOfMessage(msgs, s.open.userMsgID)
 	if from < 0 {
-		return s.composeWithoutTurn(ctx, sess, in, msgs, "prompt-not-found", tokenCeiling, reserve)
+		return s.composeWithoutTurn(ctx, sess, in, msgs, "prompt-not-found", nil, tokenCeiling, reserve)
 	}
 	own := msgs[from:]
 	var fresh []message
@@ -393,13 +402,39 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	return answer(in, composed[0].Content, composed[1:len(composed)-1], own, s.open.bounded, reserve)
 }
 
-func refusedIn(sess *session, msgs []message) bool {
+// refusalIn returns the refusal of the first refused prompt in msgs, or
+// nil when msgs holds none.
+func refusalIn(sess *session, msgs []message) error {
 	for _, m := range msgs {
-		if p := sess.prompts[m.ID]; p != nil && p.refused {
-			return true
+		if p := sess.prompts[m.ID]; p != nil && p.refusal != nil {
+			return p.refusal
 		}
 	}
-	return false
+	return nil
+}
+
+// logUncaptured logs a model request no turn records, with the input's
+// message count and its last user message's registration state. A
+// refusal's cause goes last on the line, since it holds spaces.
+func (s *Service) logUncaptured(ctx context.Context, sess *session, msgs []message, reason string, refusal error, composed string) {
+	lastUser, state := "", "unregistered"
+	if i := lastUserIndex(msgs); i < len(msgs) {
+		lastUser = msgs[i].ID
+		switch p := sess.prompts[lastUser]; {
+		case p != nil && p.refusal != nil:
+			state = "refused"
+		case p != nil:
+			state = "registered"
+		case sess.opened[lastUser]:
+			state = "opened"
+		}
+	}
+	details := fmt.Sprintf("session=%s reason=%s messages=%d last_user=%s last_user_state=%s composed=%s",
+		memops.SanitizeDetail(sess.id), reason, len(msgs), memops.SanitizeDetail(lastUser), state, composed)
+	if refusal != nil {
+		details += " cause=" + memops.SanitizeDetail(refusal.Error())
+	}
+	s.log(ctx, "uncaptured-request", details)
 }
 
 // ceilingFor turns the model's limits into the token ceiling and the
@@ -446,26 +481,38 @@ func (s *Service) loadState(ctx context.Context, directory string, tokenCeiling 
 }
 
 // begin opens the turn of the registered prompt whose message is msgID. A
-// turn that refuses to open (opened false) leaves its prompt marked
-// refused.
-func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenCeiling int) (bool, error) {
+// turn that refuses to open leaves s.open nil and the refusal on its
+// prompt. A turn that opens retires its prompt and every prompt of the
+// session registered before it.
+func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenCeiling int) error {
 	state, err := s.loadState(ctx, sess.directory, tokenCeiling)
 	if err != nil {
-		return false, fmt.Errorf("load session: %w", err)
+		return fmt.Errorf("load session: %w", err)
 	}
 	p := sess.prompts[msgID]
 	t, err := turn.BeginTurn(ctx, state, nil, p.text)
 	if err != nil {
 		turn.AbortTurn(ctx, t)
-		p.refused = true
-		return false, nil
+		p.refusal = err
+		// A recovery marker left by a failed commit refuses every turn
+		// until a restart reconciles it.
+		if errors.Is(err, memops.ErrConflictingMarker) && !s.restartAdvised {
+			s.restartAdvised = true
+			s.log(ctx, "warning", "reason=restart-required")
+		}
+		return nil
 	}
-	delete(sess.prompts, msgID)
+	for id, q := range sess.prompts {
+		if id == msgID || q.order < p.order {
+			delete(sess.prompts, id)
+		}
+	}
+	sess.opened[msgID] = true
 	s.open = &openTurn{session: sess, t: t, userMsgID: msgID, bounded: map[string]string{}, assistants: map[string]bool{}, handed: map[string]bool{}}
-	return true, nil
+	return nil
 }
 
-func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in contextInput, msgs []message, reason string, tokenCeiling, reserve int) (any, error) {
+func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in contextInput, msgs []message, reason string, refusal error, tokenCeiling, reserve int) (any, error) {
 	if s.open == nil {
 		if _, err := s.loadState(ctx, sess.directory, tokenCeiling); err != nil {
 			return nil, fmt.Errorf("load session: %w", err)
@@ -475,7 +522,7 @@ func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in cont
 	if err != nil {
 		return nil, fmt.Errorf("compose: %w", err)
 	}
-	s.log(ctx, "uncaptured-request", "session="+sess.id+" reason="+reason+" composed=yes")
+	s.logUncaptured(ctx, sess, msgs, reason, refusal, "yes")
 	return answer(in, sp, tail, msgs[lastUserIndex(msgs):], nil, reserve)
 }
 

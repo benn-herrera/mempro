@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"mempro/internal/memops"
@@ -18,15 +20,41 @@ import (
 )
 
 // recordingOps records the deltas the hook chain hands the store, in
-// chain order.
+// chain order, and the event log lines written; failCommit fails every
+// CommitTurn before the store sees it.
 type recordingOps struct {
 	memops.MemoryOps
-	emitted []memops.Delta
+	emitted    []memops.Delta
+	logged     []string // "<category>.<action> <details>"
+	failCommit bool
 }
 
 func (r *recordingOps) EmitDelta(ctx context.Context, d memops.Delta) error {
 	r.emitted = append(r.emitted, d)
 	return r.MemoryOps.EmitDelta(ctx, d)
+}
+
+func (r *recordingOps) Log(ctx context.Context, category, action, details string) error {
+	r.logged = append(r.logged, category+"."+action+" "+details)
+	return r.MemoryOps.Log(ctx, category, action, details)
+}
+
+func (r *recordingOps) CommitTurn(ctx context.Context, turnID, reason string) error {
+	if r.failCommit {
+		return errors.New("commit failed")
+	}
+	return r.MemoryOps.CommitTurn(ctx, turnID, reason)
+}
+
+// loggedWith returns the logged lines that begin with prefix.
+func (r *recordingOps) loggedWith(prefix string) []string {
+	var out []string
+	for _, l := range r.logged {
+		if strings.HasPrefix(l, prefix) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 type harness struct {
@@ -70,9 +98,8 @@ func (h *harness) post(path string, input any, limit modelLimit) []byte {
 	return h.postEnvelope(path, envelope{Seq: h.seq, Directory: h.dir, Limit: limit, Input: raw})
 }
 
-// postEnvelope sends env to the hook path as given and returns the answer
-// body; a refusal fails the test.
-func (h *harness) postEnvelope(path string, env envelope) []byte {
+// serve sends env to the hook path as given and returns the response.
+func (h *harness) serve(path string, env envelope) *httptest.ResponseRecorder {
 	h.t.Helper()
 	body, err := json.Marshal(env)
 	if err != nil {
@@ -80,6 +107,14 @@ func (h *harness) postEnvelope(path string, env envelope) []byte {
 	}
 	w := httptest.NewRecorder()
 	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(body)))
+	return w
+}
+
+// postEnvelope sends env to the hook path as given and returns the answer
+// body; a refusal fails the test.
+func (h *harness) postEnvelope(path string, env envelope) []byte {
+	h.t.Helper()
+	w := h.serve(path, env)
 	if w.Code != http.StatusOK {
 		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
 	}
@@ -379,6 +414,95 @@ func TestRetriedEventAppliedOnce(t *testing.T) {
 	got := h.history()
 	if last := got[len(got)-1]; last.Content != "first answer" {
 		t.Errorf("response = %q; want %q", last.Content, "first answer")
+	}
+}
+
+// TestRefusedTurnLogsCause fails when a turn that refused to open logs no
+// cause, at the refusal and at a later request holding the refused prompt.
+func TestRefusedTurnLogsCause(t *testing.T) {
+	h := newHarness(t)
+	big := strings.Repeat("x", memops.BudgetForCeiling(memops.DefaultTokenCeiling).LiveTurnReserve)
+	h.prompt("u1", big)
+	h.compose(userMsg("u1", big))
+	h.compose(userMsg("u1", big), assistantMsg("a1", "answer"))
+
+	lines := h.rec.loggedWith("session.uncaptured-request ")
+	if len(lines) != 2 {
+		t.Fatalf("uncaptured-request lines = %q; want 2", lines)
+	}
+	for _, l := range lines {
+		_, cause, ok := strings.Cut(l, " cause=")
+		if !strings.Contains(l, " reason=turn-not-opened ") || !ok || cause == "" {
+			t.Errorf("line %q: want reason=turn-not-opened with a cause", l)
+		}
+	}
+}
+
+// TestRestartAdvisedOnceAfterCommitFailure fails when the restart advice
+// is missing or repeated after a failed commit leaves the turn's marker.
+func TestRestartAdvisedOnceAfterCommitFailure(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	h.compose(userMsg("u1", "first prompt"))
+	h.event("session.text.ended", "a1", "first answer")
+	raw, err := json.Marshal(map[string]any{"type": "session.execution.succeeded", "data": map[string]any{"sessionID": "ses_1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rec.failCommit = true
+	h.seq++
+	if w := h.serve("event", envelope{Seq: h.seq, Directory: h.dir, Input: raw}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("close with a failed commit answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
+	}
+	h.rec.failCommit = false
+
+	msgs := []any{userMsg("u1", "first prompt"), assistantMsg("a1", "first answer")}
+	for _, id := range []string{"u2", "u3", "u4"} {
+		h.prompt(id, id+" prompt")
+		msgs = append(msgs, userMsg(id, id+" prompt"))
+		h.compose(msgs...)
+		if h.svc.open != nil {
+			t.Fatalf("%s opened a turn over the retained marker", id)
+		}
+	}
+	if got := h.rec.loggedWith("session.warning reason=restart-required"); len(got) != 1 {
+		t.Errorf("restart-required warnings = %q; want 1", got)
+	}
+}
+
+// TestStalePromptRetiresWhenNewerOpens fails when a prompt registered
+// before the one that opened a turn later opens a turn from its old
+// message ahead of the new one.
+func TestStalePromptRetiresWhenNewerOpens(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "stale prompt")
+	h.prompt("u2", "new prompt")
+	h.compose(userMsg("u2", "new prompt"))
+	h.compose(userMsg("u1", "stale prompt"), userMsg("u2", "new prompt"))
+	if h.svc.open == nil || h.svc.open.userMsgID != "u2" {
+		t.Errorf("open turn = %+v; want u2's", h.svc.open)
+	}
+}
+
+// TestStalePromptRetiresAcrossPluginLoads fails when a prompt registered
+// under an earlier plugin load, whose seq is higher than the new load's,
+// survives a newer prompt's turn and later opens one from its old message.
+func TestStalePromptRetiresAcrossPluginLoads(t *testing.T) {
+	h := newHarness(t)
+	for _, p := range []struct {
+		id, load string
+		seq      int64
+	}{{"u1", "load-1", 100}, {"u2", "load-2", 1}} {
+		raw, err := json.Marshal(map[string]any{"sessionID": "ses_1", "messageID": p.id, "prompt": map[string]any{"text": p.id + " prompt"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.postEnvelope("prompt", envelope{Seq: p.seq, Load: p.load, Directory: h.dir, Input: raw})
+	}
+	h.compose(userMsg("u2", "u2 prompt"))
+	h.compose(userMsg("u1", "u1 prompt"), userMsg("u2", "u2 prompt"))
+	if h.svc.open == nil || h.svc.open.userMsgID != "u2" {
+		t.Errorf("open turn = %+v; want u2's", h.svc.open)
 	}
 }
 

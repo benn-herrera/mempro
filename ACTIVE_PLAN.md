@@ -889,7 +889,8 @@ ARCHITECTURE "Event log format".
 - Every `session.uncaptured-request` line gains `messages=` (the input's message count),
   `last_user=` (the last user message's id) and `last_user_state=registered|refused|opened|unregistered`.
   `opened` needs the ids of user messages that opened a turn, kept per session.
-- A registered prompt records its envelope `seq`. When a turn opens from a prompt, every other
+- A registered prompt records its registration order, from a counter the service keeps (the
+  envelope `seq` restarts with each plugin load). When a turn opens from a prompt, every other
   prompt of that session registered before it is dropped, refused ones included.
 - Session ids in log lines go through `memops.SanitizeDetail` (`compose`, the `reason=other-session`
   line, `service.go:333`; `composeWithoutTurn`, `service.go:477`).
