@@ -6,9 +6,11 @@ opencode makes the provider call, so the memory service sees no provider respons
 of the extended inference-timing block that `model.inference-telemetry` logs (`ttft_ms`,
 `prefill_ms`, `gen_ms`, `total_ms`, tokens/second and token counts; see "Event log format"). Token
 counts reach the memory service through opencode's step and usage events (`session.step.ended`); no
-source for the timing fields is established.
+source for the timing fields is established. Each step event with token counts in an open turn logs
+`model.request-usage`: the step's input, cache-read, cache-write and output counts, the turn's token
+ceiling and the turn number.
 
-**Open:** the source of the inference-timing block under opencode. Only the in-process turn emits `model.inference-telemetry` today (`internal/turn/turn.go`), from its own provider response.
+**Open:** the source of the inference-timing block under opencode. Only the in-process turn emits `model.inference-telemetry` today (`internal/turn/phases.go`, `IngestModelResponse`), from its own provider response.
 
 The local provider is **oMLX**, an OpenAI-compatible endpoint, configured in opencode's own
 provider settings.

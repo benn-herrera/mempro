@@ -46,9 +46,7 @@ type contextInput struct {
 
 type toolInput struct {
 	Tool      string          `json:"tool"`
-	Codemode  bool            `json:"codemode"`
 	SessionID string          `json:"sessionID"`
-	MessageID string          `json:"messageID"`
 	ID        string          `json:"id"`
 	Input     json.RawMessage `json:"input"`
 	Status    string          `json:"status"`

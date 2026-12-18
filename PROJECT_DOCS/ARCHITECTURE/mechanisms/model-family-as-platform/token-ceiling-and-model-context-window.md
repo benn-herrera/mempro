@@ -11,7 +11,8 @@ input names, the plugin adds that model's `limit.context` and `limit.output` fro
 to the input it forwards. The service sets the request's output reserve, `options.maxTokens`, to
 the smaller of `memops.DefaultResponseReserveTokens` and `limit.output`, and enforces as the token
 ceiling the smaller of `context.token-budget` and `limit.context` less that reserve
-(`memops.BudgetForCeiling`). The working-set slots take their byte budgets from that ceiling
+(`memops.BudgetForCeiling`). A `limit.context` at or below that reserve leaves no room for a
+request: the service refuses the `context` call (see "Failure handling"). The working-set slots take their byte budgets from that ceiling
 (SPEC §3.1), and the transcript tail and the current turn's messages are bounded with the rest of
 the request against that ceiling (SPEC §3.1), as follows.
 
@@ -20,7 +21,8 @@ transcript tail (`boundHistoryTail`); each task-class tool result (`boundTaskRes
 it does not: the sum of the current turn's own messages, a file read's body (opencode's `read`
 returns one page per call) and opencode's system text and tool definitions (not built, ROADMAP A6,
 A7). A turn whose own messages push the request past the ceiling is sent as composed; the check
-after the response logs `system.context-ceiling-breach` from the provider's prompt-token count, or
+after the response reads the prompt-token count of the turn's largest request (the step with the
+most prompt tokens) and logs `system.context-ceiling-breach` from it, or
 `system.context-ceiling-unenforceable` when no count arrived. A request past the model's context
 limit fails at the provider, and the turn aborts (see "Hook-driven turn phases").
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -146,6 +147,27 @@ func (h *harness) prompt(msgID, text string) {
 func (h *harness) event(typ, assistantID, text string) {
 	h.t.Helper()
 	h.post("event", map[string]any{"type": typ, "data": map[string]any{"sessionID": "ses_1", "assistantMessageID": assistantID, "text": text}}, modelLimit{})
+}
+
+// step posts a session.step.ended event carrying the step's token counts.
+func (h *harness) step(assistantID string, input, cacheRead, cacheWrite, output int) {
+	h.t.Helper()
+	h.post("event", map[string]any{"type": "session.step.ended", "data": map[string]any{
+		"sessionID": "ses_1", "assistantMessageID": assistantID,
+		"tokens": map[string]any{"input": input, "output": output, "cache": map[string]any{"read": cacheRead, "write": cacheWrite}},
+	}}, modelLimit{})
+}
+
+// twoStepTurn runs one turn of two steps, the first over the default
+// ceiling and the second under it, and closes it.
+func twoStepTurn(h *harness) {
+	h.t.Helper()
+	h.prompt("u1", "first prompt")
+	h.compose(userMsg("u1", "first prompt"))
+	h.step("a1", memops.DefaultTokenCeiling, 2000, 300, 40)
+	h.step("a2", 1000, 200, 30, 4)
+	h.event("session.text.ended", "a2", "first answer")
+	h.event("session.execution.succeeded", "", "")
 }
 
 func userMsg(id, text string) map[string]any {
@@ -526,25 +548,86 @@ func TestStalePromptRetiresAcrossPluginLoads(t *testing.T) {
 	}
 }
 
+// TestCeilingCheckReadsLargestStep fails when the ceiling check after the
+// response reads only the turn's last step.
+func TestCeilingCheckReadsLargestStep(t *testing.T) {
+	h := newHarness(t)
+	twoStepTurn(h)
+	if got := h.rec.loggedWith("system.context-ceiling-breach "); len(got) != 1 {
+		t.Errorf("context-ceiling-breach lines = %q; want 1", got)
+	}
+}
+
+// TestStepUsageLoggedPerRequest fails when per-request usage goes
+// unlogged.
+func TestStepUsageLoggedPerRequest(t *testing.T) {
+	h := newHarness(t)
+	twoStepTurn(h)
+	got := h.rec.loggedWith("model.request-usage ")
+	want := []string{
+		fmt.Sprintf("input=%d cache_read=2000 cache_write=300 output=40 ", memops.DefaultTokenCeiling),
+		"input=1000 cache_read=200 cache_write=30 output=4 ",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("request-usage lines = %q; want %d", got, len(want))
+	}
+	for i, w := range want {
+		if !strings.Contains(got[i], " "+w) {
+			t.Errorf("line %q; want counts %q", got[i], w)
+		}
+	}
+}
+
+// TestRefusalCarriesEnvelope fails when a refused call's log line carries
+// no envelope details.
+func TestRefusalCarriesEnvelope(t *testing.T) {
+	h := newHarness(t)
+	w := httptest.NewRecorder()
+	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/prompt", strings.NewReader(`{"seq":7,"version":"2.6.3"}`)))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("call with no input answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
+	}
+	got := h.rec.loggedWith("session.hook-refused ")
+	if len(got) != 1 || !strings.Contains(got[0], " seq=7 ") || !strings.Contains(got[0], " version=2.6.3 ") || !strings.Contains(got[0], "error=no input") {
+		t.Errorf("hook-refused lines = %q; want one for no input with seq=7 and version=2.6.3", got)
+	}
+}
+
 // TestCeilingFromModelLimits fails when a model with a smaller window gets
-// the 200000 ceiling.
+// the 200000 ceiling, or a window at or below the reserve is not refused.
 func TestCeilingFromModelLimits(t *testing.T) {
 	cases := []struct {
 		name                     string
 		limit                    modelLimit
+		refused                  bool
 		wantCeiling, wantReserve int
 	}{
-		{"small window", modelLimit{Context: 32000, Output: 8000}, 24000, 8000},
-		{"no limits reported", modelLimit{}, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
-		{"large window", modelLimit{Context: 1000000, Output: 64000}, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"small window", modelLimit{Context: 32000, Output: 8000}, false, 24000, 8000},
+		{"no limits reported", modelLimit{}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"large window", modelLimit{Context: 1000000, Output: 64000}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"window at the reserve", modelLimit{Context: 8000, Output: 8000}, true, 0, 0},
+		{"window below the default reserve", modelLimit{Context: memops.DefaultResponseReserveTokens - 1}, true, 0, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.prompt("u1", "hello")
+			input, err := json.Marshal(map[string]any{"sessionID": "ses_1", "messages": []any{userMsg("u1", "hello")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := h.serve("context", envelope{Seq: 99, Directory: h.dir, Limit: tc.limit, Input: input})
+			if tc.refused {
+				if w.Code != http.StatusUnprocessableEntity {
+					t.Errorf("context answered %d; want %d", w.Code, http.StatusUnprocessableEntity)
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("context answered %d %s", w.Code, w.Body.String())
+			}
 			var ans contextAnswer
-			body := h.post("context", map[string]any{"sessionID": "ses_1", "messages": []any{userMsg("u1", "hello")}}, tc.limit)
-			if err := json.Unmarshal(body, &ans); err != nil {
+			if err := json.Unmarshal(w.Body.Bytes(), &ans); err != nil {
 				t.Fatal(err)
 			}
 			if got := h.svc.state.Budget.TokenCeiling; got != tc.wantCeiling {

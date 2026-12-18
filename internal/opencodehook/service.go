@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -42,6 +43,10 @@ const checkpointCadence = 8
 const checkpointSummary = "mempro checkpoint compaction"
 
 const maxBodyBytes = 64 << 20
+
+// slowHook is half the plugin's per-RPC timeout: a call handled slower
+// than this is close to failing open at the plugin.
+const slowHook = 5 * time.Second
 
 // CheckLoopback refuses an address whose host is not a loopback IP or
 // "localhost".
@@ -117,7 +122,7 @@ type openTurn struct {
 	texts      []string          // session.text.ended texts in event order
 	assistants map[string]bool
 	handed     map[string]bool // assistant ids whose text a composition gave the turn
-	usage      model.Usage
+	usage      model.Usage     // the usage of the turn's step with the most prompt tokens
 }
 
 type heldTool struct {
@@ -267,7 +272,12 @@ func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A plugin timeout must not cancel a phase midway.
 		ctx := context.WithoutCancel(r.Context())
+		start := clock.Profiling()
 		var env envelope
+		refused := func(err error) {
+			s.log(ctx, "hook-refused", fmt.Sprintf("hook=%s seq=%d version=%s error=%s",
+				name, env.Seq, memops.SanitizeDetail(env.Version), memops.SanitizeDetail(err.Error())))
+		}
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&env)
 		if err == nil && len(env.Input) == 0 {
 			err = errors.New("no input")
@@ -278,14 +288,17 @@ func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, 
 			out, err = h(ctx, env)
 			s.mu.Unlock()
 		}
+		if took := clock.Since(start); took > slowHook {
+			s.log(ctx, "hook-slow", fmt.Sprintf("hook=%s ms=%d", name, took.Milliseconds()))
+		}
 		if err != nil {
-			s.log(ctx, "hook-refused", "hook="+name+" error="+memops.SanitizeDetail(err.Error()))
+			refused(err)
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(out); err != nil {
-			s.log(ctx, "hook-refused", "hook="+name+" error="+memops.SanitizeDetail(err.Error()))
+			refused(err)
 		}
 	})
 }
@@ -403,6 +416,10 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 	if in.SessionID == "" {
 		return nil, errors.New("context input: no sessionID")
 	}
+	tokenCeiling, reserve, err := ceilingFor(env.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("context input: %w", err)
+	}
 	msgs, err := decodeMessages(in.Messages)
 	if err != nil {
 		return nil, fmt.Errorf("context input: %w", err)
@@ -425,7 +442,6 @@ func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
 			return nil, err
 		}
 	}
-	tokenCeiling, reserve := ceilingFor(env.Limit)
 	if s.open == nil {
 		var refusal error
 		if next >= 0 {
@@ -512,17 +528,21 @@ func (s *Service) logUncaptured(ctx context.Context, sess *session, msgs []messa
 // ceilingFor turns the model's limits into the token ceiling and the
 // output reserve: the reserve is the smaller of the default and the
 // model's output limit, the ceiling the smaller of the default and the
-// context limit less that reserve.
-func ceilingFor(limit modelLimit) (tokenCeiling, reserve int) {
+// context limit less that reserve. A context limit at or below the
+// reserve leaves no room for a request and is an error.
+func ceilingFor(limit modelLimit) (tokenCeiling, reserve int, err error) {
 	reserve = memops.DefaultResponseReserveTokens
 	if limit.Output > 0 {
 		reserve = min(reserve, limit.Output)
 	}
 	tokenCeiling = memops.DefaultTokenCeiling
 	if limit.Context > 0 {
+		if limit.Context <= reserve {
+			return 0, 0, fmt.Errorf("model context limit %d is at or below the output reserve %d", limit.Context, reserve)
+		}
 		tokenCeiling = min(tokenCeiling, limit.Context-reserve)
 	}
-	return tokenCeiling, reserve
+	return tokenCeiling, reserve, nil
 }
 
 // loadState resolves the session directory's project and returns the
@@ -794,8 +814,12 @@ func (s *Service) event(ctx context.Context, env envelope) (any, error) {
 		if ev.Type == "session.text.ended" {
 			o.texts = append(o.texts, ev.Data.Text)
 		} else if tk := ev.Data.Tokens; tk != nil {
-			prompt := tk.Input + tk.Cache.Read + tk.Cache.Write
-			o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: tk.Output, TotalTokens: prompt + tk.Output}
+			_ = s.ops.Log(ctx, memops.LogCategoryModel, "request-usage",
+				fmt.Sprintf("input=%d cache_read=%d cache_write=%d output=%d ceiling=%d turn=%d",
+					tk.Input, tk.Cache.Read, tk.Cache.Write, tk.Output, s.state.Budget.TokenCeiling, s.state.TurnNumber))
+			if prompt := tk.Input + tk.Cache.Read + tk.Cache.Write; prompt > o.usage.PromptTokens {
+				o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: tk.Output, TotalTokens: prompt + tk.Output}
+			}
 		}
 	case "session.execution.succeeded":
 		if err := s.closeTurn(ctx, strings.Join(o.texts, "")); err != nil {
