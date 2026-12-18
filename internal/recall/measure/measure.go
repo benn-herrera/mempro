@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -1149,14 +1150,23 @@ func rankTier(r Result) int {
 	return 2
 }
 
-// embedQuery vectorizes the turn query for the embedding layer. Returns
-// nil (no embedding pass) when no embedder or an empty query, and on an
-// embedding-call failure, which it logs and swallows.
+// embedQuery vectorizes the turn query for the embedding layer, as a
+// query where the embedder distinguishes queries. Returns nil (no
+// embedding pass) when no embedder or an empty query, and on an
+// embedding-call failure, which it logs and swallows; an unavailable
+// embedder has reported itself, so it is not logged again.
 func (s *Service) embedQuery(ctx context.Context, queryText string) []float64 {
 	if s.embedder == nil || queryText == "" {
 		return nil
 	}
-	vecs, err := s.embedder.Embed(ctx, []string{truncateForEmbed(queryText)})
+	embed := s.embedder.Embed
+	if q, ok := s.embedder.(model.QueryEmbedder); ok {
+		embed = q.EmbedQuery
+	}
+	vecs, err := embed(ctx, []string{truncateForEmbed(queryText)})
+	if errors.Is(err, model.ErrEmbedderUnavailable) {
+		return nil
+	}
 	if err != nil || len(vecs) != 1 {
 		if err == nil {
 			err = fmt.Errorf("embedder returned %d vectors for 1 input", len(vecs))

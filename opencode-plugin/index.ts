@@ -14,6 +14,13 @@ const DEFAULT_SERVICE_ADDR = "127.0.0.1:47820"
 
 const RPC_TIMEOUT_MS = 10_000
 
+// The service holds a long-poll for up to 25 s; the poll's own timeout must outlast that.
+const POLL_TIMEOUT_MS = 35_000
+const POLL_RETRY_MS = 1_000
+// Configured providers set up after this plugin, so the embedding model may be listed late.
+const MODEL_WAIT_MS = 30_000
+const MODEL_WAIT_STEP_MS = 1_000
+
 // Registered by opencode's cross-session tool plugin; removed so no request offers them (SPEC §1.1).
 const WITHHELD_TOOLS = ["opencode_session_create", "opencode_session_prompt"] as const
 
@@ -39,7 +46,22 @@ type ContextAnswer =
       readonly maxTokens: number
     }
 
-type PostResult = { readonly ok: true; readonly body: unknown } | { readonly ok: false; readonly error: string }
+// `status` is absent where no answer arrived (a transport error or timeout).
+type PostResult =
+  | { readonly ok: true; readonly status: number; readonly body: unknown }
+  | { readonly ok: false; readonly status?: number; readonly error: string }
+
+interface SetupAnswer {
+  readonly embedding?: { readonly model: string; readonly vectorLength?: number }
+}
+
+type EmbedStatus = "ready" | "no-route" | "unknown-model"
+
+interface HostRequest {
+  readonly id: string
+  readonly input: string[]
+  readonly purpose: "query" | "document"
+}
 
 interface Envelope {
   readonly seq: number
@@ -57,22 +79,53 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-// Never rejects: every failure, a non-2xx answer included, comes back as `ok: false`.
-async function post(url: string, envelope: Envelope): Promise<PostResult> {
+// Never rejects: every failure, a non-2xx answer included, comes back as `ok: false`. A 204 answer's
+// body is undefined.
+async function post(url: string, payload: unknown, timeoutMs: number, signal?: AbortSignal): Promise<PostResult> {
   try {
+    const timeout = AbortSignal.timeout(timeoutMs)
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(envelope),
-      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      body: JSON.stringify(payload),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     const text = await res.text()
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}: ${text.trim()}` }
-    const body: unknown = JSON.parse(text)
-    return { ok: true, body }
+    if (!res.ok) return { ok: false, status: res.status, error: `HTTP ${res.status}: ${text.trim()}` }
+    const body: unknown = res.status === 204 ? undefined : JSON.parse(text)
+    return { ok: true, status: res.status, body }
   } catch (err) {
     return { ok: false, error: errorText(err) }
   }
+}
+
+function parseSetupAnswer(body: unknown): SetupAnswer | undefined {
+  if (!isRecord(body)) return undefined
+  const { embedding } = body
+  if (embedding === undefined) return {}
+  if (!isRecord(embedding) || typeof embedding.model !== "string") return undefined
+  const { model, vectorLength } = embedding
+  if (vectorLength === undefined) return { embedding: { model } }
+  if (typeof vectorLength !== "number" || !Number.isInteger(vectorLength) || vectorLength <= 0) return undefined
+  return { embedding: { model, vectorLength } }
+}
+
+function parseHostRequest(body: unknown): HostRequest | undefined {
+  if (!isRecord(body) || typeof body.id !== "string" || body.kind !== "embed" || !isRecord(body.embed)) return undefined
+  const { input, purpose } = body.embed
+  if (!Array.isArray(input) || !input.every((text: unknown) => typeof text === "string")) return undefined
+  if (purpose !== "query" && purpose !== "document") return undefined
+  return { id: body.id, input, purpose }
+}
+
+// opencode's errors for a reference that names no embedding model it can serve.
+const UNKNOWN_MODEL_ERRORS: ReadonlySet<unknown> = new Set([
+  "Generate.UnsupportedModelError",
+  "Generate.ModelNotFoundError",
+])
+
+function embedErrorKind(error: unknown): "unknown-model" | "failed" {
+  return isRecord(error) && UNKNOWN_MODEL_ERRORS.has(error._tag) ? "unknown-model" : "failed"
 }
 
 function parsePromptAnswer(body: unknown): "steer" | "queue" | undefined {
@@ -145,7 +198,7 @@ const plugin: Plugin.Plugin = {
         envelope: Envelope,
         parse: (body: unknown) => T | undefined,
       ): Effect.Effect<T | undefined> =>
-        Effect.promise(() => post(`${base}/${path}`, envelope)).pipe(
+        Effect.promise((signal) => post(`${base}/${path}`, envelope, RPC_TIMEOUT_MS, signal)).pipe(
           Effect.flatMap((res) => {
             if (!res.ok) return failedOpen(path, res.error)
             const answer = parse(res.body)
@@ -169,7 +222,96 @@ const plugin: Plugin.Plugin = {
           ),
         )
 
-      yield* call("setup", { seq: seq++, version, input: { version } }, ignoreAnswer)
+      // The embedding model as opencode lists it, waiting for configured providers to register it.
+      const listedEmbeddingModel = (providerID: string, id: string) =>
+        Effect.gen(function* () {
+          for (let waited = 0; ; waited += MODEL_WAIT_STEP_MS) {
+            const info = yield* ctx.model.list({ location: { directory }, types: ["embedding"] }).pipe(
+              Effect.map(({ data }) =>
+                data.find((m) => m.type === "embedding" && m.providerID === providerID && m.id === id),
+              ),
+              Effect.catchCause(() => Effect.succeed(undefined)),
+            )
+            if (info !== undefined || waited >= MODEL_WAIT_MS) return info
+            yield* Effect.sleep(MODEL_WAIT_STEP_MS)
+          }
+        })
+
+      const postResult = (payload: unknown) =>
+        Effect.promise((signal) => post(`${base}/host/result`, payload, RPC_TIMEOUT_MS, signal)).pipe(
+          Effect.flatMap((res) =>
+            res.ok ? Effect.void : Effect.logWarning("mempro: embed result not delivered", { error: res.error }),
+          ),
+        )
+
+      // Takes the service's embed requests by long-poll and posts each one's vectors or error. Never fails;
+      // it ends when the service has no embedding model, refuses the poll, or the plugin's scope closes.
+      const hostChannel = (embedding: NonNullable<SetupAnswer["embedding"]>) =>
+        Effect.gen(function* () {
+          const slash = embedding.model.indexOf("/")
+          const providerID = embedding.model.slice(0, slash)
+          const id = embedding.model.slice(slash + 1)
+          const generate: Partial<typeof ctx.experimental.generate> = ctx.experimental.generate
+          const embed = generate.embed
+          const info = embed === undefined || slash <= 0 ? undefined : yield* listedEmbeddingModel(providerID, id)
+          const status: EmbedStatus = embed === undefined ? "no-route" : info === undefined ? "unknown-model" : "ready"
+          yield* Effect.logInfo("mempro: embedding", { model: embedding.model, status })
+          const instance = crypto.randomUUID()
+
+          const run = (req: HostRequest) =>
+            embed === undefined || info === undefined
+              ? postResult({
+                  id: req.id,
+                  instance,
+                  error: { kind: "unknown-model", message: `embed status ${status}` },
+                })
+              : embed({
+                  model: { providerID: info.providerID, id: info.id },
+                  input: req.input,
+                  purpose: req.purpose,
+                  ...(embedding.vectorLength === undefined ? {} : { dimensions: embedding.vectorLength }),
+                }).pipe(
+                  Effect.map(({ embeddings }) => ({ id: req.id, instance, embeddings })),
+                  Effect.catchCause((cause) => {
+                    const error = Cause.squash(cause)
+                    return Effect.succeed({
+                      id: req.id,
+                      instance,
+                      error: { kind: embedErrorKind(error), message: errorText(error) },
+                    })
+                  }),
+                  Effect.flatMap(postResult),
+                )
+
+          let unreachable = false
+          for (;;) {
+            const res = yield* Effect.promise((signal) =>
+              post(`${base}/host/poll`, { instance, embed: status }, POLL_TIMEOUT_MS, signal),
+            )
+            if (res.ok) {
+              if (unreachable) yield* Effect.logInfo("mempro: embed channel reattached")
+              unreachable = false
+              if (res.status === 204) continue
+              const req = parseHostRequest(res.body)
+              if (req === undefined) {
+                yield* Effect.logWarning("mempro: embed request does not match the wire shape")
+                continue
+              }
+              yield* Effect.forkChild(run(req))
+              continue
+            }
+            if (res.status === 404 || res.status === 422) {
+              yield* Effect.logWarning("mempro: embed channel stopped", { error: res.error })
+              return
+            }
+            if (!unreachable) yield* Effect.logWarning("mempro: embed channel unreachable", { error: res.error })
+            unreachable = true
+            yield* Effect.sleep(POLL_RETRY_MS)
+          }
+        })
+
+      const setup = yield* call("setup", { seq: seq++, version, input: { version } }, parseSetupAnswer)
+      if (setup?.embedding !== undefined) yield* Effect.forkScoped(hostChannel(setup.embedding))
 
       yield* ctx.tool.transform((editor) => {
         for (const id of WITHHELD_TOOLS) editor.remove(id)

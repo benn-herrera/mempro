@@ -44,6 +44,18 @@ type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float64, error)
 }
 
+// QueryEmbedder is implemented by an Embedder whose model embeds a search
+// query differently from a stored document; Embed then embeds documents.
+// EmbedQuery returns one vector per query text, in input order.
+type QueryEmbedder interface {
+	EmbedQuery(ctx context.Context, texts []string) ([][]float64, error)
+}
+
+// ErrEmbedderUnavailable is the error an Embedder returns, wrapped or
+// not, when it has no way to embed right now and has already reported
+// why; the caller proceeds without vectors and logs nothing of its own.
+var ErrEmbedderUnavailable = errors.New("embedder unavailable")
+
 // ModelInfo describes a single model exposed by a provider, mirroring the
 // shape OpenAI-compatible /models endpoints return.
 type ModelInfo struct {

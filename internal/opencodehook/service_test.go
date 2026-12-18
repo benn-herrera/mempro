@@ -30,23 +30,29 @@ func (r *recordingOps) EmitDelta(ctx context.Context, d memops.Delta) error {
 }
 
 type harness struct {
-	t   *testing.T
-	svc *Service
-	h   http.Handler
-	rec *recordingOps
-	dir string
-	seq int64
+	t     *testing.T
+	svc   *Service
+	h     http.Handler
+	rec   *recordingOps
+	paths store.MemproPaths
+	dir   string
+	seq   int64
 }
 
 func newHarness(t *testing.T) *harness {
+	t.Helper()
+	return newEmbeddingHarness(t, Embedding{})
+}
+
+func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	t.Helper()
 	paths := store.PathsForHome(t.TempDir())
 	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
 		t.Fatalf("store.Init: %v", err)
 	}
 	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
-	svc := New(rec)
-	return &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, dir: t.TempDir()}
+	svc := New(rec, embedding)
+	return &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir()}
 }
 
 // post sends input to the hook path in the plugin's envelope and returns

@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
 
 	"mempro/internal/log"
@@ -35,6 +39,10 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if err := opencodehook.CheckLoopback(addr); err != nil {
 			return err
 		}
+		embedding, err := embeddingSettings()
+		if err != nil {
+			return err
+		}
 		ops, err := reconciledOps()
 		if err != nil {
 			return err
@@ -43,8 +51,9 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if err != nil {
 			return fmt.Errorf("serve: %w", err)
 		}
-		svc := opencodehook.New(ops)
+		svc := opencodehook.New(ops, embedding)
 		srv := &http.Server{Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
+		srv.RegisterOnShutdown(svc.CloseHostChannel)
 
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -67,6 +76,37 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		}
 		return errors.Join(serveErr, svc.Stop(context.WithoutCancel(ctx)))
 	},
+}
+
+// embeddingSettings reads the [embedding] table of
+// ~/.config/mempro/config.toml. A missing file or table names no model,
+// and recall runs symbolic-only.
+func embeddingSettings() (opencodehook.Embedding, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return opencodehook.Embedding{}, fmt.Errorf("serve: mempro settings: %w", err)
+	}
+	path := filepath.Join(home, ".config", "mempro", "config.toml")
+	var settings struct {
+		Embedding struct {
+			Model        string `toml:"model"`
+			VectorLength int    `toml:"vectorLength"`
+		} `toml:"embedding"`
+	}
+	if _, err := toml.DecodeFile(path, &settings); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return opencodehook.Embedding{}, nil
+		}
+		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: %w", path, err)
+	}
+	e := opencodehook.Embedding{Model: settings.Embedding.Model, VectorLength: settings.Embedding.VectorLength}
+	if provider, id, _ := strings.Cut(e.Model, "/"); e.Model != "" && (provider == "" || id == "") {
+		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", path, e.Model)
+	}
+	if e.VectorLength < 0 {
+		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", path, e.VectorLength)
+	}
+	return e, nil
 }
 
 func init() {

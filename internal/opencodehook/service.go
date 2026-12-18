@@ -21,6 +21,7 @@ import (
 
 	"mempro/internal/memops"
 	"mempro/internal/model"
+	"mempro/internal/recall/measure"
 	"mempro/internal/turn"
 )
 
@@ -61,12 +62,21 @@ func CheckLoopback(addr string) error {
 // State the phases run on. Every call holds one lock, so phase calls are
 // serialized.
 type Service struct {
-	ops memops.MemoryOps
+	ops       memops.MemoryOps
+	embedding Embedding
+	host      *hostChannel // nil when no embedding model is configured
 
 	mu       sync.Mutex
 	state    *turn.State
 	sessions map[string]*session
 	open     *openTurn
+	recaller *measure.Service // the embedding recaller once its index is built
+
+	prepMu    sync.Mutex
+	preparing bool
+	prepared  bool
+	stopping  bool
+	prepWG    sync.WaitGroup
 }
 
 // session is what the service keeps of one opencode session.
@@ -100,12 +110,62 @@ type heldTool struct {
 	delta memops.Delta
 }
 
-// New returns a service over ops, which must already be open and reconciled.
-func New(ops memops.MemoryOps) *Service {
-	return &Service{ops: ops, sessions: map[string]*session{}}
+// New returns a service over ops, which must already be open and
+// reconciled, requesting embeddings from embedding's model through the
+// plugin where one is named.
+func New(ops memops.MemoryOps, embedding Embedding) *Service {
+	s := &Service{ops: ops, embedding: embedding, sessions: map[string]*session{}}
+	if embedding.Model != "" {
+		s.host = newHostChannel(ops, embedding, s.prepareRecall)
+	}
+	return s
 }
 
-// Handler routes the plugin's calls, one path per hook or event kind.
+// prepareRecall builds the embedding index off the service lock and
+// installs the recaller once it is built. It runs at the first change
+// into embedding being available; a failed build runs again at the next.
+func (s *Service) prepareRecall() {
+	s.prepMu.Lock()
+	defer s.prepMu.Unlock()
+	if s.stopping || s.preparing || s.prepared {
+		return
+	}
+	s.preparing = true
+	s.prepWG.Add(1)
+	go func() {
+		defer s.prepWG.Done()
+		ctx := context.Background()
+		r := measure.NewService(s.ops, hostEmbedder{s.host})
+		err := r.Prepare(ctx)
+		if err != nil {
+			_ = r.Close()
+			_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", "prepare: "+memops.SanitizeDetail(err.Error()))
+		} else {
+			s.mu.Lock()
+			s.recaller = r
+			if s.state != nil {
+				s.state.Recaller = r
+			}
+			s.mu.Unlock()
+		}
+		s.prepMu.Lock()
+		s.preparing, s.prepared = false, err == nil
+		s.prepMu.Unlock()
+	}()
+}
+
+// CloseHostChannel ends the plugin's held long-poll and fails host
+// requests at once from then on. A server shutdown calls it so the held
+// long-poll does not hold the shutdown.
+func (s *Service) CloseHostChannel() {
+	if s.host != nil {
+		s.host.close()
+	}
+}
+
+// Handler routes the plugin's calls, one path per hook or event kind,
+// and the host channel's long-poll and result post where embedding is
+// configured.
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	routes := map[string]func(context.Context, envelope) (any, error){
@@ -120,6 +180,10 @@ func (s *Service) Handler() http.Handler {
 	}
 	for name, h := range routes {
 		mux.Handle("POST /"+name, s.endpoint(name, h))
+	}
+	if s.host != nil {
+		mux.HandleFunc("POST /host/poll", s.host.poll)
+		mux.HandleFunc("POST /host/result", s.host.result)
 	}
 	return mux
 }
@@ -151,12 +215,23 @@ func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, 
 	})
 }
 
-// Stop aborts a turn still open, then takes the clean-stop checkpoint.
+// Stop closes the host channel, waits for an index build in flight,
+// aborts a turn still open, stops the embedding recaller, then takes the
+// clean-stop checkpoint.
 func (s *Service) Stop(ctx context.Context) error {
+	s.prepMu.Lock()
+	s.stopping = true
+	s.prepMu.Unlock()
+	s.CloseHostChannel()
+	s.prepWG.Wait()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.open != nil {
 		s.abort(ctx)
+	}
+	if s.recaller != nil {
+		_ = s.recaller.Close()
 	}
 	if err := s.ops.Checkpoint(ctx, "clean-stop"); err != nil {
 		s.log(ctx, "checkpoint-error", memops.SanitizeDetail(err.Error()))
@@ -191,7 +266,25 @@ func (s *Service) setup(ctx context.Context, env envelope) (any, error) {
 	if v := strings.TrimPrefix(in.Version, "v"); v != SupportedOpencode {
 		s.log(ctx, "warning", "reason=unsupported-opencode version="+memops.SanitizeDetail(in.Version)+" supported="+SupportedOpencode)
 	}
-	return struct{}{}, nil
+	return setupAnswer{Embedding: s.setupEmbedding()}, nil
+}
+
+// setupAnswer names the embedding model the plugin embeds with, when one
+// is configured.
+type setupAnswer struct {
+	Embedding *setupEmbedding `json:"embedding,omitempty"`
+}
+
+type setupEmbedding struct {
+	Model        string `json:"model"`
+	VectorLength int    `json:"vectorLength,omitempty"`
+}
+
+func (s *Service) setupEmbedding() *setupEmbedding {
+	if s.embedding.Model == "" {
+		return nil
+	}
+	return &setupEmbedding{Model: s.embedding.Model, VectorLength: s.embedding.VectorLength}
 }
 
 // prompt registers a prompt; its turn opens at the first context call
@@ -329,6 +422,9 @@ func (s *Service) loadState(ctx context.Context, directory string, tokenCeiling 
 		state, err := turn.LoadSession(ctx, s.ops, res.Project, nil)
 		if err != nil {
 			return nil, err
+		}
+		if s.recaller != nil {
+			state.Recaller = s.recaller
 		}
 		s.state = state
 	case s.state.ActiveProject.ID != res.Project.ID:

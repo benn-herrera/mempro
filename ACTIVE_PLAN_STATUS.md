@@ -12,4 +12,4 @@
 | P6 | dispatchable | expert | shipped |  |  |
 | P7 | dispatchable | expert | persistent |  |  |
 | P8 | drafted | expert | persistent |  | drafted from ACTIVE_PLAN_REVIEW.md once the post-plan review lands |
-| P4b | dispatchable | expert | shipped |  |  |
+| P4b | landed | expert | shipped | a20c8134a13c0e6b4 a20b5f2de947f63a3 afb84972c061370ac |  |

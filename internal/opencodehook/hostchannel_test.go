@@ -1,0 +1,282 @@
+package opencodehook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"mempro/internal/clock"
+	"mempro/internal/prompt"
+)
+
+// fakePlugin is the plugin's side of the host channel: it long-polls the
+// service, answers each request with answer, and posts the result.
+type fakePlugin struct {
+	url      string
+	instance string
+	status   string
+	answer   func(embedRequest) hostResult
+	cancel   context.CancelFunc
+	done     chan struct{}
+
+	mu  sync.Mutex
+	got []embedRequest
+}
+
+func attachPlugin(t *testing.T, url, instance, status string, answer func(embedRequest) hostResult) *fakePlugin {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &fakePlugin{url: url, instance: instance, status: status, answer: answer, cancel: cancel, done: make(chan struct{})}
+	go p.run(t, ctx)
+	t.Cleanup(p.detach)
+	return p
+}
+
+func (p *fakePlugin) run(t *testing.T, ctx context.Context) {
+	defer close(p.done)
+	for ctx.Err() == nil {
+		body, err := json.Marshal(pollBody{Instance: p.instance, Embed: p.status})
+		if err != nil {
+			t.Errorf("marshal poll: %v", err)
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+"/host/poll", bytes.NewReader(body))
+		if err != nil {
+			t.Errorf("poll request: %v", err)
+			return
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return // detached or the server closed
+		}
+		var hr hostRequest
+		err = json.NewDecoder(resp.Body).Decode(&hr)
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusNoContent {
+			continue
+		}
+		if resp.StatusCode != http.StatusOK || err != nil {
+			t.Errorf("poll: %d %v", resp.StatusCode, err)
+			return
+		}
+		p.mu.Lock()
+		p.got = append(p.got, hr.Embed)
+		p.mu.Unlock()
+		res := p.answer(hr.Embed)
+		res.ID, res.Instance = hr.ID, p.instance
+		out, err := json.Marshal(res)
+		if err != nil {
+			t.Errorf("marshal result: %v", err)
+			return
+		}
+		post, err := http.Post(p.url+"/host/result", "application/json", bytes.NewReader(out))
+		if err != nil {
+			t.Errorf("post result: %v", err)
+			return
+		}
+		_ = post.Body.Close()
+	}
+}
+
+// detach ends the plugin, closing its held long-poll as an exiting
+// opencode does.
+func (p *fakePlugin) detach() {
+	p.cancel()
+	<-p.done
+}
+
+func (p *fakePlugin) requests() []embedRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.got)
+}
+
+func vectors(r embedRequest) hostResult {
+	out := make([][]float64, len(r.Input))
+	for i := range out {
+		out[i] = []float64{1, 0, 0}
+	}
+	return hostResult{Embeddings: out}
+}
+
+// newChannelHarness serves the harness's service over loopback HTTP, as
+// the plugin reaches it.
+func newChannelHarness(t *testing.T, modelRef string) (*harness, string) {
+	t.Helper()
+	h := newEmbeddingHarness(t, Embedding{Model: modelRef})
+	srv := httptest.NewServer(h.h)
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		if err := h.svc.Stop(context.Background()); err != nil {
+			t.Errorf("Stop: %v", err)
+		}
+	})
+	return h, srv.URL
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	start := clock.Profiling()
+	for !cond() {
+		if clock.Since(start) > 5*time.Second {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (h *harness) waitPrepared() {
+	h.t.Helper()
+	waitFor(h.t, "the embedding index", func() bool {
+		h.svc.mu.Lock()
+		defer h.svc.mu.Unlock()
+		return h.svc.recaller != nil
+	})
+}
+
+// waitReason waits for the channel's unavailable reason to be want; ""
+// is available.
+func (h *harness) waitReason(want string) {
+	h.t.Helper()
+	c := h.svc.host
+	waitFor(h.t, "unavailable reason "+want, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.reasonLocked() == want
+	})
+}
+
+// turn runs one full turn that opens a new thread and returns how long
+// its close took; recall runs at the close of a turn that engages one.
+func (h *harness) turn(n int, text string) time.Duration {
+	h.t.Helper()
+	u := "u" + string(rune('0'+n))
+	h.prompt(u, text)
+	h.compose(userMsg(u, text))
+	h.event("session.text.ended", "a"+u, "*topic: "+prompt.NewTopicLiteral+" [cache, retry]*\nanswer to "+text)
+	start := clock.Profiling()
+	h.event("session.execution.succeeded", "", "")
+	return clock.Since(start)
+}
+
+// logLines returns the store's event-log lines holding substr.
+func (h *harness) logLines(substr string) []string {
+	h.t.Helper()
+	files, err := filepath.Glob(filepath.Join(h.paths.LogsDir, "*.log"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var out []string
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, substr) {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
+}
+
+// TestQueryEmbeddingWithoutPluginFailsAtOnce fails when composition waits
+// on an absent plugin.
+func TestQueryEmbeddingWithoutPluginFailsAtOnce(t *testing.T) {
+	h, url := newChannelHarness(t, "lab/embed-small")
+	p := attachPlugin(t, url, "i1", embedReady, vectors)
+	h.waitPrepared()
+	p.detach()
+	h.waitReason(reasonNoPlugin)
+
+	if d := h.turn(1, "why does the parser drop the trailing token"); d > time.Second {
+		t.Errorf("turn close took %v with no plugin attached; want well under the %v query timeout", d, queryTimeout)
+	}
+	if n := len(h.history()); n != 2 {
+		t.Errorf("history holds %d messages; want the closed turn's 2", n)
+	}
+	if got := h.logLines("recall.embed-error"); len(got) != 1 || !strings.Contains(got[0], "reason=no-plugin") {
+		t.Errorf("embed-error lines = %q; want one reason=no-plugin line\nrecall lines: %q", got, h.logLines(" recall."))
+	}
+}
+
+// TestQueryAndDocumentEmbedDifferently fails when queries and documents
+// embed alike.
+func TestQueryAndDocumentEmbedDifferently(t *testing.T) {
+	const ref = "lab/Qwen3-Embedding-8B"
+	h, url := newChannelHarness(t, ref)
+	p := attachPlugin(t, url, "i1", embedReady, vectors)
+	h.waitReason("")
+	e := hostEmbedder{h.svc.host}
+	ctx := context.Background()
+
+	const query = "where is the retry budget set"
+	if _, err := e.EmbedQuery(ctx, []string{query}); err != nil {
+		t.Fatalf("EmbedQuery: %v", err)
+	}
+	docs := []string{"thread body one", "thread body two"}
+	if _, err := e.Embed(ctx, docs); err != nil {
+		t.Fatalf("Embed: %v", err)
+	}
+
+	var q, d *embedRequest
+	for _, r := range p.requests() {
+		switch {
+		case slices.Equal(r.Input, docs):
+			d = &r
+		case len(r.Input) == 1 && strings.HasSuffix(r.Input[0], query):
+			q = &r
+		}
+	}
+	if q == nil || d == nil {
+		t.Fatalf("requests = %+v; want the query and the document batch", p.requests())
+	}
+	if q.Purpose != "query" || q.Input[0] != prompt.EmbeddingQuery(ref, query) || q.Input[0] == query {
+		t.Errorf("query request = %+v; want purpose query and the Qwen3 query instruction", *q)
+	}
+	if d.Purpose != "document" {
+		t.Errorf("document request purpose = %q; want document", d.Purpose)
+	}
+}
+
+// TestUnknownModelStopsRequestsUntilNextAttach fails when every recall
+// re-requests or re-logs the same unavailability.
+func TestUnknownModelStopsRequestsUntilNextAttach(t *testing.T) {
+	h, url := newChannelHarness(t, "lab/not-served")
+	p := attachPlugin(t, url, "i1", embedReady, func(r embedRequest) hostResult {
+		if r.Purpose == "query" {
+			return hostResult{Error: &hostError{Kind: embedUnknownModel, Message: "no embedding model lab/not-served"}}
+		}
+		return vectors(r)
+	})
+	h.waitPrepared()
+
+	h.turn(1, "first question about the cache")
+	sent := len(p.requests())
+	h.turn(2, "second question about the cache")
+	h.turn(3, "third question about the cache")
+	if n := len(p.requests()); n != sent {
+		t.Errorf("%d embed requests after the model was reported unknown; want none", n-sent)
+	}
+	if got := h.logLines("recall.embed-error"); len(got) != 1 || !strings.Contains(got[0], "reason=unknown-model") {
+		t.Errorf("embed-error lines = %q; want one reason=unknown-model line\nrecall lines: %q", got, h.logLines(" recall."))
+	}
+
+	p.detach()
+	next := attachPlugin(t, url, "i2", embedReady, vectors)
+	h.waitReason("")
+	h.turn(4, "fourth question about the cache")
+	if len(next.requests()) == 0 {
+		t.Error("no embed request after the plugin attached again")
+	}
+}

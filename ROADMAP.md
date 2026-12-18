@@ -146,18 +146,10 @@ lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, �
 "One inspection location".)
 
 ### A12a. Embeddings through opencode.
-Recall's embedding index (SPEC §3.4) needs an
-embedding endpoint, and mempro has no inference path of its own (SPEC §8.2.1). Released opencode
-(through v2.5.1) offers plugins no embedding route: `experimental.generate` has no `embed`,
-though opencode's `packages/ai` carries the embedding clients. Embedding in mempro waits on an
-upstream opencode route (opencode issue #62794); a local opencode build adding
-`experimental.generate.embed` is a prototyping environment for measuring embedding, not a route
-mempro runs on. No mempro-side endpoint configuration. Facts
-the plugin and service must meet:
-- The OpenAI-compatible embeddings protocol drops the query/document purpose, so a model that
-  wants a query instruction (Qwen3-Embedding) gets it from mempro, in the query text.
-- A plugin's `setup` runs before opencode loads configured providers; the first embed waits
-  until the embedding model is listed.
+Embedding recall runs only on a local opencode build that adds the `experimental.generate.embed`
+plugin route; no opencode release offers it. Once a release ships an embed route (opencode issue
+#62794), move embedding recall onto it and pin that release as the supported one. (ARCHITECTURE
+"Pinned release", "Model access and inference telemetry".)
 
 ## Part B: after the first usable build
 
