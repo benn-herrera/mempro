@@ -700,8 +700,705 @@ under 1 s.
 
 ## Post-plan burndown
 
+Drafted from [`ACTIVE_PLAN_REVIEW.md`](ACTIVE_PLAN_REVIEW.md), its "Implementation defects
+(burndown)" groups I1–I13. Its "Decisions for the user", D1–D7, are held for the next design: no
+package below presumes how one comes out, and P17 files each as a ROADMAP ticket. A package that
+meets a decision says what it leaves to it, by the decision's heading in the review document.
+
+- **Order** (the user's priority: never lose what the user said, then make recall fire, then the
+  rest): P9 → P10 → P11 (capture) → P12 → P13 → P14 (recall) → P15 → P16 → P17 → P18. Every
+  package but P17 builds Go or changes the embedded plugin source, so they run one at a time.
+  P17 builds nothing and edits `ROADMAP.md` and project-document leaves that no package after
+  P15 edits, so it may run concurrently with P16. P18 runs last, after both.
+- **Seats.** Each package names the agents that execute it and which files each owns. A coder
+  agent dispatches no other agent: where a package has several seats, the session dispatches
+  them in the order the package gives, and the package commits once, after the last.
+- **Line numbers** in Facts are at `5e27796`. An earlier package moves them: find the line by the
+  symbol or quoted text the fact gives, not by its number.
+- **Version.** P18 is the plan's closing package and carries the PATCH bump
+  (Kickoff decisions, Version).
+- **Plugin checks.** P9 adds the runner targets `plugin-check` and `plugin-test`; every later
+  package that edits `opencode-plugin/` names them in its done-line. Their cost is measured in P9.
+- **Event log lines.** A package that adds or changes a log line updates the row of
+  ARCHITECTURE "Event log format"
+  (`PROJECT_DOCS/ARCHITECTURE/testing-as-the-measurement-instrument/event-log-format.md`) in the
+  same commit.
+
 ### P8 — Post-plan burndown drafting
 
 **Lifetime:** persistent. **Rating:** expert.
 
-Drafted from `ACTIVE_PLAN_REVIEW.md` once the post-plan review lands.
+### P9 — Image prompts keep their media, and the plugin gets a type check and tests
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I4, I6, and the plugin comment of I11's
+Lows (TypeScript N5).
+
+**Seats**, in this order: `devpro:shell-dsl-coder` for the two `justfile` recipes; then
+`devpro:typescript-coder` for everything else in Scope, the capture in Work included.
+
+**Precondition:** P8 has landed.
+
+**Scope:**
+- `opencode-plugin/index.ts`:
+  - On the `context` call, each message part with `type: "media"` goes to the service with its
+    `media` replaced by a handle, `{ "mempro.media": <n> }`, recorded in a table for that call.
+    The answer's media parts get their original `media` object back from that table. An answer
+    part naming a handle the call did not issue, or a media part with no handle, fails the call
+    open, as a malformed answer does now.
+  - Export, as named exports, the pure functions the test reads. The host reads only the
+    module's `default` (`../opencode/packages/core/src/plugin/module.ts:98-104`, `:261-269`).
+  - Declare `experimental.generate.embed` locally as an optional route on the plugin's own type,
+    so the file type-checks against released v2.6.3, whose `ExperimentalGenerateApi` has no
+    `embed` (`../opencode/packages/client/src/effect/api/api.ts:1651-1661`).
+  - The comment above `WITHHELD_TOOLS` (line 24): drop "(SPEC §1.1)".
+- New `opencode-plugin/index.test.ts`, run by `bun test`.
+- New fixture `opencode-plugin/testdata/opencode-v2.6.3/session.context-media.json`: a captured
+  `session.context` input holding an image, never hand-authored (see Work).
+- `justfile` (the shell-dsl seat's, written before the TypeScript work starts): two recipes.
+  `plugin-check` type-checks `opencode-plugin/index.ts` and `index.test.ts` against released
+  v2.6.3's `@opencode/plugin` source (`../opencode/packages/plugin/src`) and `effect` 4.1.0.
+  `plugin-test` runs `bun test` over `opencode-plugin/`, with `effect` resolvable for
+  `index.ts`'s runtime import. The recipes' packages are test tooling, not plugin dependencies
+  (CONVENTIONS "TypeScript usage limited to plugin" binds the plugin's imports): pin them,
+  with v2.6.3's own versions — `effect` 4.1.0, `typescript` `npm:@typescript/typescript6@6.0.2`,
+  `@types/bun` 1.4.3, `@tsconfig/bun` 1.0.9 — in a manifest the recipe writes under `bin/`.
+  Whatever they install or build goes under `bin/`. Neither writes anything into `../opencode`,
+  which is read-only (CONVENTIONS "opencode clone: referent only"). If type-checking against
+  `../opencode/packages/plugin/src` needs packages beyond these, stop and report which.
+- `PROJECT_DOCS/ARCHITECTURE/plugin-route/integration-shape.md`: after the sentence ending "so no
+  field of opencode's message model is lost in transit" (`:20`), state that the plugin sends a
+  media part's `media` as a handle and restores the original object from the answer.
+- `ROADMAP.md`: remove ticket B20 (`grep -n '^### B20' ROADMAP.md` → `329`).
+
+**Facts:**
+- In v2.6.3 a media part is `{ type: "media", media: Media.Asset, … }`
+  (`../opencode/packages/ai/src/schema/messages.ts:91-97`). `Asset.mediaType` is an instance
+  field set in the constructor, and `toJSON()` returns only `source`, `info` and `native`
+  (`../opencode/packages/ai/src/media.ts:103-153`). `post` sends `JSON.stringify(payload)`
+  (`opencode-plugin/index.ts:90`), so the part reaches the service without `mediaType`. The
+  service returns the turn's messages as received (`internal/opencodehook/hookinput.go:229-248`),
+  `isRequestMessage` checks only role and part type (`index.ts:142-149`), and opencode then reads
+  `part.media.mediaType` (`../opencode/packages/core/src/session/model-request.ts:350`) into
+  `Mime.essence`, which calls `.split` on it (`../opencode/packages/core/src/mime.ts:34`).
+  Restoring `mediaType` alone is not enough: `Asset` also carries `inline()` and `kind`.
+- `grep -l '"media"' internal/opencodehook/testdata/opencode-v2.6.3/*` → no output: no captured
+  input holds a media part.
+- The capture plugin and throwaway project from P2 are still in `.devpro-temp/oc-capture/`
+  (`command ls .devpro-temp/oc-capture` → `captures plugin project`). It writes each hook input
+  with `JSON.stringify`, which is the form `post` sends.
+- `opencode run` attaches a file with `--file` / `-f`
+  (`../opencode/packages/cli/src/commands/commands.ts:456-460`).
+- `../opencode/package.json:78` pins `"effect": "4.1.0"`, `:89` `"typescript":
+  "npm:@typescript/typescript6@6.0.2"`, `:50` `"@types/bun": "1.4.3"`, `:65` `"@tsconfig/bun":
+  "1.0.9"`; `../opencode` has `bun.lock` and no
+  `node_modules` (`command ls -d ../opencode/node_modules` → no such file). `command -v bun` →
+  `~/.bun/bin/bun` (1.4.5); `command -v tsc` → no output.
+- `opencode-plugin/embed.go` embeds `index.ts` only (`//go:embed index.ts`), so the test file and
+  fixture are not installed by `mempro init`. `cmd/init_test.go:94,191` read the embedded source,
+  so `just test` covers the edit.
+- `git grep -n 'SPEC §1.1' -- opencode-plugin/index.ts` → `24`.
+
+**Work:** prepare the capture: a small PNG in `.devpro-temp/oc-capture/project/`, then stop and
+return the project's absolute path and the command to run from it with released v2.6.3:
+`opencode run --model <provider/model> --file <image> "Describe this image in one line."` The
+session relays both to the user. Resumed after the user's run, check that a `session.context`
+capture holds a part with `"type":"media"`, and check it for secrets. If one is present, stop and
+report it. A home-directory path is accepted, as in P2's fixtures. Copy the capture unchanged to
+the fixture path.
+
+**Needs from the user:** one run of that command, choosing a model that accepts images.
+
+**Tests** (each named by the defect it fails on):
+- From the fixture, each media part's `media` is rebuilt as an instance of a test class that
+  mirrors v2.6.3's `Asset`: an instance field `mediaType` and a `toJSON()` without it. The
+  outbound encoding, then the inbound decoding of the encoded messages returned unchanged, gives
+  back each media part with the very same object (`toBe`). Fails when a media part reaches
+  opencode as its JSON form without `mediaType` (B20).
+- An answer whose media part names a handle the call did not issue decodes to the fail-open
+  result. Fails when the plugin applies a media part with no original object.
+
+**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`,
+`just devpro-check-roadmap`, `just roadmap-check`. Cost about 257 s plus the two plugin recipes.
+
+### P10 — Composed answers and session events survive the wire
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I5 (TypeScript W1, W2).
+
+**Seats**, in this order: `devpro:go-coder` for `internal/opencodehook/` and its tests; then
+`devpro:typescript-coder` for `opencode-plugin/` and the ARCHITECTURE leaf.
+
+**Precondition:** P9 has landed.
+
+**Scope:**
+- `internal/opencodehook/service.go`, `contextAnswer`: drop `omitempty` from `System`,
+  `Messages` and `Tools`, so a composed answer always carries all three.
+- `internal/opencodehook/hookinput.go`, `envelope`: add a field `Load`, JSON key `load`, the
+  plugin load that stamped the envelope's `seq`.
+- `internal/opencodehook/service.go`: for the `event` route, keep the highest `seq` applied per
+  `load`, and drop an envelope whose `seq` is at or below it. Events are forwarded one at a time
+  in `seq` order, so that rule drops only a retried duplicate.
+- `opencode-plugin/index.ts`: one `crypto.randomUUID()` per plugin load, sent as `load` on every
+  envelope. Event forwarding retries a call that got no HTTP answer (a transport error or
+  timeout) up to 3 times, after 1, 2 and 4 seconds, before it forwards the next event. Each
+  retry re-posts the same envelope, with the same `load` and `seq`, which the service's
+  duplicate rule depends on. A call answered with any HTTP status is not retried. After the last
+  attempt it fails open as now. One event can so hold the events behind it for at most about
+  47 s (four 10-second RPC timeouts plus 7 s of waits). The retry is a named export the test
+  reads.
+- `PROJECT_DOCS/ARCHITECTURE/plugin-route/ordering-and-correlation.md`, the sequence-numbers
+  bullet: state the `load` stamp, the retry, and the service dropping a duplicate.
+
+**Facts:**
+- `service.go:310-312`: `System`, `Messages`, `Tools` carry `omitempty`. `answer` sets all three
+  non-nil (`service.go:494-505`; `systemPart`, `hookinput.go:193-204`; `historyMessages`,
+  `hookinput.go:208-209`), so an empty one is dropped from the JSON. `parseContextAnswer`
+  rejects an answer without arrays `system` and `messages` and an object `tools`
+  (`index.ts:158-176`), so the request goes uncomposed.
+- `index.ts:397-403` (`ctx.event.subscribe({ types: FORWARDED_EVENTS })`): each event goes
+  through `call`, whose failure only counts and logs a fail-open (`failedOpen`,
+  `index.ts:189-208`).
+- `git grep -n 'envelope{' -- '*.go'` → `internal/opencodehook/service_test.go:70`, which sets
+  fields by name and needs no change. `git grep -ln 'contextAnswer' -- '*.go'` →
+  `service.go`, `service_test.go`.
+- `git grep -n 'Seq' -- 'internal/opencodehook/*.go'` → `hookinput.go:15` (field),
+  `service.go:520` (tool order), `service_test.go:70`. The service reads no `seq` for events yet.
+
+**Tests** (each named by the defect it fails on):
+- A `context` call whose tools are only `subagent` answers with `"tools": {}` present
+  (`service_test.go`). Fails when an empty field is dropped and the plugin refuses the answer.
+- The same `session.text.ended` envelope posted twice with one `load` and `seq` adds its text to
+  the turn's response once. Fails when a retried event duplicates response text.
+- The retry export, given a post function that fails once with no status and then answers,
+  delivers once; given one that answers 422, calls it once (`index.test.ts`). Fails when a lost
+  event RPC drops the event, or a refusal is retried.
+
+**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`.
+Cost about 257 s plus the plugin recipes.
+
+### P11 — A refused turn says why, and stale prompts retire
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I7 (Go C3, N5) and I10's diagnostic line
+(Go N8).
+
+**Seat:** `devpro:go-coder`.
+
+**Precondition:** P10 has landed.
+
+**Scope:** `internal/opencodehook/service.go`, `service_test.go`, and the `session` row of
+ARCHITECTURE "Event log format".
+- `begin`: a `turn.BeginTurn` error is kept as the refusal's cause on the registered prompt, so
+  the `session.uncaptured-request reason=turn-not-opened` line gains `cause=` (sanitized), the
+  line that `refusedIn` leads to (`compose`, `} else if refusedIn(sess, msgs) {`) included.
+- When the error wraps `memops.ErrConflictingMarker` — every `JournalTurn` refuses with it once a
+  `CommitTurn` failure has left the turn's marker (`turn.ErrMarkerRetained`,
+  `internal/turn/phases.go:334`) — the service logs `session.warning reason=restart-required`
+  once per service run.
+- Every `session.uncaptured-request` line gains `messages=` (the input's message count),
+  `last_user=` (the last user message's id) and `last_user_state=registered|refused|opened|unregistered`.
+  `opened` needs the ids of user messages that opened a turn, kept per session.
+- A registered prompt records its envelope `seq`. When a turn opens from a prompt, every other
+  prompt of that session registered before it is dropped, refused ones included.
+- Session ids in log lines go through `memops.SanitizeDetail` (`compose`, the `reason=other-session`
+  line, `service.go:333`; `composeWithoutTurn`, `service.go:477`).
+
+**Facts:**
+- `begin` (`service.go:456-461`): `BeginTurn`'s error is discarded; `begin` returns `false, nil`.
+- `internal/turn/turn.go:447-454`: `ErrMarkerRetained` — "every subsequent JournalTurn refuses
+  the conflicting scope — so callers key on this to advise a restart". `phases.go:334` wraps it
+  on a `CommitTurn` failure, which the service meets in `closeTurn`, not in `begin`.
+  `git grep -n ErrMarkerRetained -- '*.go'` → `turn.go:454`, `phases.go:334` only.
+- `git grep -n 'ErrConflictingMarker' -- 'internal/memops/*.go' 'internal/memops/fileadapter/*.go'`
+  → `memops_recovery.go:23` (declared), `fileadapter_recovery.go:64,71,85,92` (wrapped). A test
+  fails `CommitTurn` through `recordingOps` (`internal/opencodehook/service_test.go:22`), which
+  embeds `memops.MemoryOps` and can override it.
+- `prompt` (`service.go:302`) registers a prompt; `compose` (`:338-342`) opens the first
+  registered, unrefused prompt found in the input; `begin` (`:462`, `delete(sess.prompts, msgID)`)
+  deletes only the prompt that opened.
+- `compose` (`service.go:350-365`): the `no-prompt` and `turn-not-opened` reasons;
+  `composeWithoutTurn` (`:477`) writes the line.
+
+**Tests** (each named by the defect it fails on):
+- A prompt larger than the live-turn reserve (refused by `checkUserInput`, `internal/turn/phases.go:73`) logs
+  `uncaptured-request` with a `cause=` naming the refusal. Fails when a refused turn logs no cause.
+- After a `CommitTurn` failure that leaves the marker, several later prompts log one
+  `warning reason=restart-required`. Fails when the restart advice is missing or repeated.
+- A prompt refused earlier, whose message reappears in a later input after a newer prompt opened
+  a turn, opens no turn. Fails when a stale prompt opens a turn from an old message ahead of the
+  new one.
+- Pinning: `TestTurnBoundaryAtNextPrompt`, `TestDecodeCapturedHookInputs`. Updating them is in
+  scope only where the prompt retirement changes what they set up.
+
+**Not checked by a runner target:** the `messages=`, `last_user=` and `last_user_state=` fields;
+they are forensic and read by a person.
+
+**Done-line:** `just test`, `just docs-check-links`. Cost about 257 s.
+
+### P12 — The embedding index survives a failed build and a plugin detach
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I1, I7 (Go W5), and Go N2 (model ref),
+N3, N4.
+
+**Seats**, in this order: `devpro:shell-dsl-coder` for the `justfile` line; then
+`devpro:go-coder` for everything else in Scope.
+
+**Precondition:** P11 has landed.
+
+**Scope:**
+- `internal/opencodehook/hostchannel.go`:
+  - `poll` decides at entry, before `polls++`, whether the poll is an attach: a new `instance`,
+    or no poll held and the last one ended disconnected or more than `detachGrace` ago. An
+    attach logs the detach it ends (`recall.embed-error reason=no-plugin`) if none was logged,
+    and calls the channel's attach callback.
+  - `observe` logs under the lock, or re-checks the state before logging, so the change lines
+    keep the order of the states they record (N3).
+  - A request whose response encode fails in `poll` fails its waiter at once (N4).
+  - The model reference goes through `memops.SanitizeDetail` in log lines (N2).
+- `internal/opencodehook/service.go`: the attach callback replaces `onReady` as the trigger;
+  `onReady` and its `newHostChannel` parameter go (`git grep -n newHostChannel -- '*.go'` →
+  `hostchannel.go:105`, `service.go:120`). If
+  the index is not prepared, it starts `prepareRecall`; if prepared, it runs the recaller's
+  catch-up. While embedding is available and the index is unprepared or has misses, the same
+  runs again on a backoff from 30 s doubling to 10 min, stopped by `Stop`.
+- `internal/recall/measure/` (`measure.go`, `veccache.go`):
+  - `Prepare` no longer fails when one thread's embedding fails: the reconcile leaves that
+    thread out of the snapshot, counts it as missed, and goes on. An
+    `model.ErrEmbedderUnavailable` ends the pass, with the rest counted missed. `Prepare`
+    still fails on a store error. A pass with misses logs `recall.index-degraded missed=<n>`.
+  - A new method on `*Service`, `CatchUp(ctx) int`, enqueues `AddThread` for each thread absent
+    from the live snapshot or whose last index job failed, and returns the count. It embeds and
+    publishes nothing itself: the snapshot keeps its two publishers, the indexer's swap and
+    `RebuildTrees` (`measure.go:302-315`).
+  - `processJob` records the threads whose job failed, for `CatchUp`.
+- `justfile` (the shell-dsl seat's, written before the Go work starts): add
+  `./internal/opencodehook` to `RACEPKGS`, with a line in its comment ("`prepareRecall`
+  goroutine; per-request handlers").
+- `PROJECT_DOCS/ARCHITECTURE/mechanisms/model-access-and-inference-telemetry.md`: the Readiness
+  bullet states the attach rule, the degraded build, and catch-up at attach and on backoff. At
+  `:38`, "An opencode without the route never attaches for embeddings" becomes: the plugin
+  attaches and reports `no-route`.
+- ARCHITECTURE "Event log format", `recall` row: `index-degraded`.
+- `ROADMAP.md`: remove the ticket "### Flush-job re-enqueue on failure."
+  (`grep -n '^### Flush-job' ROADMAP.md` → `441` at `5e27796`, higher after P9); catch-up
+  re-indexes a thread whose job failed.
+
+**Facts:**
+- `hostchannel.go:174-183`: `poll` sets `c.polls++` (`:179`), then calls `observe` (`:183`), so
+  `reasonLocked` (`:124-134`) never sees the plugin gone at a poll. `observe` calls `onReady` only
+  when the reason changes to `""` (`:136-154`).
+- `service.go:128-156`: `prepareRecall` sets `prepared` only on success; its doc comment says "a
+  failed build runs again at the next" change into available, which a re-attach never produces.
+- Until `prepareRecall` succeeds, the session `State`'s recaller is the default
+  `measure.NewService(ops, nil)` (`internal/turn/turn.go:280`), which never embeds, so nothing
+  calls `embed`, the other place `observe` runs (`hostchannel.go:240`).
+- `measure.go:464-469`: a reconcile error fails `Prepare`. `veccache.go:290-293`: one thread's
+  failed `Embed` fails the reconcile (`reembed <id>: …`).
+- `measure.go:557` `AddThread` and `:595` `EnqueueFlush` (a no-op before `Prepare` starts the
+  indexer, `:596-598`); `:708` `processJob` logs and drops a failed job.
+- The `Recaller` interface's `Prepare(ctx context.Context) error` (`measure.go:203`) keeps its
+  signature. `CatchUp` is on the concrete type only, which the service holds
+  (`service.go:73`, `recaller *measure.Service`), so the doubles
+  (`git grep -n 'Prepare(context.Context) error' -- '*.go'` → `internal/scenarios/sim/sim_test.go:1971`,
+  `internal/turn/flush_hook_test.go:27,215`) do not change.
+- `justfile:264-266`: `RACEPKGS` lacks `./internal/opencodehook`; its comment at `:242-244`
+  admits a package that "launches a goroutine in non-test code".
+
+**Tests** (each named by the defect it fails on):
+- A reconcile where one thread's embedding fails installs the index with the other threads, and
+  a later `CatchUp` indexes the failed one (`internal/recall/measure`); the build logs
+  `recall.index-degraded missed=1`. Fails when one thread's failure leaves no embedding index, or
+  the degraded build goes unlogged.
+- A fake plugin fails the first build's document batch, then re-attaches with the same instance
+  after a gap longer than `detachGrace`; and, separately, with a new instance. Each ends with the
+  embedding recaller installed. Fails when a failed build is never retried (I1).
+- Turns close while a slow fake plugin holds the build's document batch, run under
+  `just test-race`. Fails on a data race between `Prepare` and the phases.
+- Pinning: `TestUnknownModelStopsRequestsUntilNextAttach`,
+  `TestQueryEmbeddingWithoutPluginFailsAtOnce` (`hostchannel_test.go`), and the `Prepare` tests
+  in `internal/recall/measure` (`git grep -ln 'Prepare(' -- 'internal/recall/measure/*_test.go'`
+  → `indexer_internal_test.go`, `intra_recall_test.go`, `lifecycle_internal_test.go`,
+  `measure_test.go`, `treecache_service_test.go`, `veccache_test.go`). None states that one
+  failed embedding fails `Prepare`. If one fails, stop and report the test and its failure; do
+  not edit it.
+
+**Not checked by a runner target:** failing the waiter when `poll`'s response encode fails (N4);
+the write failure it answers cannot be produced through `httptest` without a custom writer, and
+the change is a few lines read in review.
+
+**Done-line:** `just test`, `just test-race`, `just DURATION=1d sim-fidelity` (against the
+unchanged baselines), `just docs-check-links`, `just devpro-check-roadmap`, `just roadmap-check`.
+Cost about 386 s (257 + 70 + 59).
+
+### P13 — The query embedding keeps the newest text and reports its time
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I2.
+
+**Seats**, in this order: `devpro:go-coder` for `internal/` and the ARCHITECTURE leaves; then
+`devpro:typescript-coder` for `opencode-plugin/`.
+
+**Precondition:** P12 has landed.
+
+**Scope:**
+- `internal/recall/measure/measure.go`, `embedQuery`: the query text is cut to a new
+  `maxQueryEmbedChars = 8000` bytes by keeping its end, the newest content, at a UTF-8 rune
+  boundary. `truncateForEmbed`, which documents use, is unchanged.
+- `internal/opencodehook/hostchannel.go`, `hostEmbedder.EmbedQuery`: each query that is sent logs
+  `recall.query-embed ms=<n> outcome=ok|failed`. An unavailable embedder sends nothing and logs
+  nothing, as now.
+- `opencode-plugin/index.ts`, `hostChannel`'s `run` (`const run = (req: HostRequest) =>`): the
+  `embed` call times out after 120 s and posts a `failed` result.
+- `PROJECT_DOCS/ARCHITECTURE/mechanisms/model-access-and-inference-telemetry.md`, the Timeouts
+  bullet: the query cap and its kept end, and the duration line. ARCHITECTURE "Event log format",
+  `recall` row: `query-embed`.
+
+Left to the next design: an embedding query off the critical path, such as a vector one step
+behind, and the 2-second bound, which the `query-embed` lines re-measure. P17 files the ticket.
+
+**Facts:**
+- `internal/turn/recall.go:173-186`: the query text is the prompt, then each newest delta, then
+  the model's text, joined in that order.
+- `measure.go:39` `const maxEmbedChars = 28000`; `measure.go:1158-1178` `embedQuery` passes the
+  text through `truncateForEmbed` (`:1777-1782`), which keeps the first 28000 bytes and may split
+  a rune.
+- `hostchannel.go:28` `queryTimeout = 2 * time.Second`; the plugin's forked `embed` has no bound
+  (`index.ts:268-284`, the `embed({ model: { providerID: info.providerID, … } })` call).
+- The in-process loop composes with no tool steps or model text between compositions
+  (`internal/turn/turn.go:609-619`; `AddModelText` has one caller,
+  `internal/opencodehook/service.go:386`), so sim queries stay under the cap, and the 1d fidelity
+  run passes against the unchanged baselines. A difference fails the package: stop and report the
+  metrics that moved.
+
+**Tests** (each named by the defect it fails on):
+- A query text longer than the cap reaches the embedder as its last `maxQueryEmbedChars` bytes or
+  fewer, valid UTF-8, ending with the text's end (`internal/recall/measure`). Fails when the
+  newest text is cut, or a rune is split.
+- A query through `hostEmbedder` with a fake plugin that answers logs one `recall.query-embed`
+  line with `outcome=ok` and an `ms=` value (`hostchannel_test.go`). Fails when a query's time
+  and outcome go unlogged.
+
+**Not checked by a runner target:** the plugin's 120-second bound.
+
+**Done-line:** `just plugin-check`, `just plugin-test`, `just test`,
+`just DURATION=1d sim-fidelity` (against the unchanged baselines), `just docs-check-links`.
+Cost about 316 s plus the plugin recipes.
+
+### P14 — Plugin setup and the host channel recover from service restarts
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I5 (TypeScript W4, N2).
+
+**Seats**, in this order: `devpro:go-coder` for `internal/opencodehook/`; then
+`devpro:typescript-coder` for `opencode-plugin/` and the ARCHITECTURE leaf.
+
+**Precondition:** P13 has landed.
+
+**Scope:**
+- `opencode-plugin/index.ts`:
+  - Setup runs in a loop forked from the plugin's setup, so hook registration does not wait on
+    it. It retries an unanswered setup after 1 s, doubling to 30 s. Once answered with an
+    embedding model, it runs the host channel. When the channel ends (no HTTP answer, 404 or
+    422), the loop runs setup again, after 60 s for a 404 or 422. Each run of the channel is a
+    new `instance`.
+  - The fallback in `run` (the `embed === undefined || info === undefined ? postResult(…)` branch)
+    posts the error kind of the status it reports: `no-route` or `unknown-model`.
+- `internal/opencodehook/hostchannel.go`: a result of kind `no-route` fails its request as
+  unavailable and does not mark the attachment refused.
+- `internal/opencodehook/service.go`, `setup`: the `warning reason=unsupported-opencode` line is
+  logged once per service run for each reported version, since setup now runs again after each
+  channel loss.
+- `PROJECT_DOCS/ARCHITECTURE/mechanisms/model-access-and-inference-telemetry.md`, Readiness:
+  setup is retried until the service answers, and runs again after the channel loses the
+  service, so a service started after opencode, or restarted with another embedding model, is
+  picked up.
+
+**Facts:**
+- `index.ts:313-314` (`const setup = yield* call("setup", …)`): setup is called once; the channel
+  starts only from that answer.
+- `hostChannel`'s poll loop, `if (res.status === 404 || res.status === 422)` (`index.ts:303-306`):
+  a 404 or 422 ends the channel for the life of the plugin.
+- `run`'s fallback (`index.ts:261-267`): with `status` `no-route` it posts kind `unknown-model`;
+  `result` (`hostchannel.go:223-226`, `refused := res.Error != nil && res.Error.Kind ==
+  embedUnknownModel …`) then marks the attachment refused, and the service logs
+  `reason=unknown-model`.
+- `setup` (`service.go:267-269`) logs the version warning on every call.
+
+**Tests** (each named by the defect it fails on):
+- A posted result of kind `no-route` leaves no `recall.embed-error reason=unknown-model` line
+  (`hostchannel_test.go`). Fails when a missing embed route is reported as an unknown model.
+- Two setup calls reporting the same unsupported version log one `warning
+  reason=unsupported-opencode` line. Fails when each re-setup repeats the warning.
+
+**Not checked by a runner target:** the setup loop and the channel's restart; nothing runs
+opencode in the loop (ROADMAP A4).
+
+**Done-line:** `just plugin-check`, `just plugin-test`, `just test`, `just docs-check-links`.
+Cost about 257 s plus the plugin recipes.
+
+### P15 — Token usage per request, the ceiling's lower bound, and hook timing
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I3, I7 (Go W4, W7's logging, N1, N10).
+
+**Seat:** `devpro:go-coder`.
+
+**Precondition:** P14 has landed.
+
+**Scope:**
+- `internal/opencodehook/service.go`:
+  - Each `session.step.ended` with tokens logs
+    `model.request-usage input=<n> cache_read=<n> cache_write=<n> output=<n> ceiling=<n> turn=<n>`.
+  - The open turn keeps the usage of the step with the most prompt tokens, not the last one, and
+    passes it to `turn.IngestModelResponse`, so the existing ceiling check covers the turn's
+    largest request.
+  - `ceilingFor`: a context limit at or below the output reserve is an error, and the `context`
+    call is refused (ARCHITECTURE "Failure handling": refuse input that fails a boundary check).
+    `ceilingFor` gains an error return; its one caller is `compose`
+    (`git grep -n 'ceilingFor(' -- '*.go'` → `service.go:349`, plus the definition at `:408`).
+  - `endpoint`: the `hook-refused` line gains `seq=` and `version=` (sanitized). A call whose
+    handling, lock wait included, takes longer than 5 s, half the plugin's 10-second RPC timeout,
+    logs `session.hook-slow hook=<route> ms=<n>`.
+- `internal/opencodehook/hookinput.go`, `toolInput`: remove `Codemode` and `MessageID`, which
+  nothing reads.
+- ARCHITECTURE "Event log format": `model` row (`request-usage`), `session` row (`hook-slow`;
+  the `hook-refused` fields).
+- `PROJECT_DOCS/ARCHITECTURE/mechanisms/model-access-and-inference-telemetry.md`: the "Open:"
+  line's `internal/turn/turn.go` becomes `internal/turn/phases.go` (`IngestModelResponse`), and
+  the leaf states the per-request usage line.
+- `PROJECT_DOCS/ARCHITECTURE/mechanisms/model-family-as-platform/token-ceiling-and-model-context-window.md`:
+  the check after the response reads the turn's largest request; a context window at or below
+  the reserve is refused.
+
+Left to [D3](ACTIVE_PLAN_REVIEW.md) ("What a turn is, and step-boundary delivery"): which steps
+form a turn, and so what `turn=` names and which requests one ceiling check covers.
+
+**Facts:**
+- `event`, the `session.step.ended` branch (`service.go:666-669`, `o.usage = model.Usage{…}`):
+  each step overwrites `o.usage`.
+- `internal/turn/phases.go:248-266`: one ceiling check per turn, from `usage.PromptTokens`;
+  `model.inference-telemetry` is logged only when `usage.HasTelemetry()` (`:263`), which the
+  service's usage never sets (`internal/model/client.go:261`).
+- `ceilingFor` (`service.go:408-418`) with `memops.BudgetForCeiling` (`internal/memops/memops_types.go:392-395`):
+  a ceiling of 0 or less becomes `DefaultTokenCeiling` (200000).
+- `endpoint` (`service.go:198-200`, `:208`): a refusal logs only `hook=` and `error=`.
+- `git grep -n '\.Codemode\|\.MessageID' -- 'internal/opencodehook/*.go'` → `service.go:299,302`
+  and `service_test.go:154,155`, all on `promptInput`; `toolInput`'s fields are unread.
+- `git grep -n 'inference-telemetry' -- PROJECT_DOCS` → the Model access leaf `:6`, `:11`; Event
+  log format `:44`; Hook-driven turn phases index `:21`. Hook-driven turn phases `:21` and Event
+  log format `:44` stay as they are.
+- `TestCeilingFromModelLimits` posts through `harness.post`, which fails the test on any
+  non-200 answer (`service_test.go:76-78`), so a refused row needs its own request path.
+- `internal/clock` offers no settable profiling clock (`grep -n '^func ' internal/clock/*.go` →
+  `Timeline`, `SetTimeline`, `Profiling`, `Since`, …; only the timeline is settable).
+
+**Tests** (each named by the defect it fails on):
+- A turn with two steps, the first over the ceiling and the second under it, logs
+  `system.context-ceiling-breach` at close. Fails when only the last step is checked.
+- The same two steps log two `model.request-usage` lines, each with its four counts. Fails when
+  per-request usage goes unlogged.
+- `TestCeilingFromModelLimits` gains a context limit at or below the reserve, which the service
+  refuses. Fails when the smallest window gets the 200000 ceiling. Updating its table is in scope.
+- A call refused for having no input logs `hook-refused` with the envelope's `seq=` and
+  `version=`. Fails when a refusal carries no envelope details.
+
+**Not checked by a runner target:** `session.hook-slow`. Producing it takes a real 5-second
+handler, and the profiling clock has no fake.
+
+**Done-line:** `just test`, `just docs-check-links`. Cost about 257 s.
+
+### P16 — Identifiers stop at markdown delimiters, and a SHA needs a hex letter
+
+**Lifetime:** shipped. **Rating:** expert. **Covers:** I8.
+
+**Seat:** `devpro:go-coder`.
+
+**Precondition:** P15 has landed.
+
+**Scope:**
+- `internal/memops/memops_symbols.go`: `URLProseRE` and `FilePathProseRE` exclude `` ` `` and `*`
+  from their characters, and `FilePathProseRE` also `(`, `)`, `[` and `]`. A hex-ID match needs
+  at least one letter `a`–`f`, by one predicate in `memops` that both the extractor and
+  `IsHighSpecificity` use.
+- `internal/turn/extract.go`: `identifierMatches` uses that predicate.
+- `PROJECT_DOCS/ARCHITECTURE/storage-and-record-formats/symbol-normalization.md`: state the
+  boundary characters of identifier extraction and the hex-letter rule.
+- Tests in `internal/turn/extract_test.go` and `internal/memops/memops_symbols_test.go`.
+
+**Facts:**
+- `memops_symbols.go:52` `https?://[^\s)\]]+` admits `*` and `` ` ``; `:60-67` the path classes
+  `[^\s<>"']` admit both, and `(`; `:74` `\b[0-9a-f]{7,40}\b` accepts all-decimal runs.
+  `extract.go:20` trims only ``.,;:!?'"`` from URLs.
+- The patterns have two consumers: `internal/turn/extract.go:42-64` and
+  `memops.IsHighSpecificity` (`memops_symbols.go:92-99`), read by `internal/turn/history.go:286`
+  and `projection.go:160`.
+- An abbreviated SHA of 7 characters is all decimal with probability (10/16)^7 ≈ 3.7%; those are
+  no longer extracted.
+
+**Tests** (each named by the defect it fails on):
+- `` **`tophat/app.js`** ``, `` (`griddle/server.py`) `` and `http://127.0.0.1:8000**` yield
+  `tophat/app.js`, `griddle/server.py` and `http://127.0.0.1:8000`; `12937731` yields no
+  identifier. Fails when an anchor keeps a markdown delimiter, or a decimal number is read as a
+  SHA.
+- `TestIsHighSpecificity` gains an all-decimal 8-digit case, `false`. Fails when the classifier
+  and the extractor disagree on hex IDs.
+- Pinning: `TestDeterministicExtractURL`, `…FilePath`, `…HexID` (`extract_test.go:28,43,57`),
+  `TestIsHighSpecificity` (`memops_symbols_test.go:155`).
+
+**Done-line:** `just test`, `just DURATION=1d sim-fidelity`, `just docs-check-links`. If the
+fidelity run reports a difference, stop and report the metrics that moved; the session decides
+the re-record. Cost about 316 s.
+
+### P17 — ROADMAP tickets and project-document corrections
+
+**Lifetime:** persistent. **Rating:** expert. **Covers:** I9, I10's ticket, I11, I12; files
+D1–D7.
+
+**Seat:** `devpro:prompt-engineer`: every edit is ROADMAP or project-document text.
+
+**Precondition:** P15 has landed. May run concurrently with P16, which edits none of these
+files.
+
+A ticket states its facts itself and does not cite `ACTIVE_PLAN_REVIEW.md`, which is deleted when
+the plan lands. Each Pending-decision ticket's question, evidence and recommended option come
+from its decision's section of `ACTIVE_PLAN_REVIEW.md` ("Decisions for the user"), and each new
+Part B ticket's from the I-group named beside it; the ticket restates them. P9 and P12 have
+edited `ROADMAP.md`, so every ROADMAP location below is given by heading or quoted text; the line
+numbers are at `5e27796`.
+
+**Scope, `ROADMAP.md`:**
+- "Pending decisions": one ticket per held decision, each stating the question, the evidence,
+  the recommended option as an option, and "Decide in the next design."
+  - U13, from D1: the symbolic recall measure cannot reach its bars on a thread with history.
+  - U14, from D2: a failed execution is retracted like a user interrupt, and execution events
+    cannot be matched to a turn.
+  - U15, from D3: what a turn is, and step-boundary delivery.
+  - D4 goes into the ticket "### U9 Restart persistence": add the demo's evidence (after a
+    restart, "please continue" was answered against the wrong thread), and add option (d),
+    rebuild in-run history and the turn counter from memory's committed turn excerpts and state
+    the owner-default thread to the model, as the recommended option. Options (a)–(c) stay.
+  - U16, from D5: recognition by display line, with the display lines' thread state `ACTIVE`,
+    which the model read as active-set membership (I11's Lows, Architect N5).
+  - U17, from D6: finished threads holding active slots.
+  - U18, from D7: `mempro init` and an opencode config with comments (SPEC §8.1 against A12).
+- Remove the ticket "### Recall precision/recall tuning, deferred until data demands it."
+  (`:415`): U13 supersedes it, and its "5 anchors" premise is false.
+- New Part B tickets, after B19 (P9 removed B20), each with its id in the heading:
+  - B21. The embedding query runs on the composition's critical path. (I2: a vector one step
+    behind; the 2-second bound, re-measured from `recall.query-embed`.)
+  - B22. Turn close and the day barrier run inside the next prompt's hook RPC. (I7 W7: moving
+    post-commit gc and save off it; evidence from `session.hook-slow`.)
+  - B23. Shell-tool commits and shell output are not observed. (I10: `fs.commit`,
+    `user.shell-capture`, and a background `!` command's completion, which composes with no
+    turn; A8.)
+  - B24. The simulation does not drive tool steps or model text through the phases. (I9.)
+  - B25. The service writes no `session.started` / `session.ended` line. (I11.)
+  - B26. No checkpoint is taken after a project is created. (I11.)
+  `git grep -n -w -E 'B2[1-6]' -- ROADMAP.md PROJECT_DOCS` → no output: the ids are free.
+- A Maintenance ticket listing the "not built" markers in the project documents that name no
+  ticket, left as they are by this package:
+  `git grep -n -i 'not built' -- PROJECT_DOCS` → among others `career-memory.md:5`,
+  `memory-vetting.md:5,9`, `many-projects-one-career.md:5`,
+  `recall-paths-four-ordered-by-cost/index.md:18`,
+  `the-model-drafts-deterministic-code-writes.md:11,13,14`, `store-directory-layout.md:21`,
+  `SPEC/1-operating-model/index.md:19`. Re-run the search and list every hit that names no
+  ticket.
+- "### B16. Judgments through the host.": the sentence "No such request path exists" is false;
+  the host-request channel exists and carries embeddings. The ticket becomes: add a
+  text-generation request kind to it (released v2.6.3 offers `generate.text`,
+  `../opencode/packages/client/src/effect/api/api.ts:1652`) and route the judgments over it.
+- "### U7 Plugin failure policy": delete the stranded lines beginning "never enters memory,
+  whatever opencode's transcript shows" (`:35-36`), and "**decide before A9 finalises.**"
+  becomes "**Decide in A9.**"
+- "### A10.": delete "Needs session IDs from the plugin."; every hook input carries
+  `sessionID`.
+
+**Scope, project documents:**
+- ARCHITECTURE "Event log format" `session` row (`event-log-format.md:42`): `checkpoint-error`
+  loses "not built" (`internal/opencodehook/service.go:238` emits it); `started` and `ended` cite
+  B25.
+- ARCHITECTURE "Event observation" (`event-observation.md`): the `fs.commit` and
+  `user.shell-capture` rows cite B23; the `user.prompt` row says the prompt hook registers it and
+  cites "Hook-driven turn phases" for when its turn opens, instead of restating it
+  (`hook-driven-turn-phases/index.md:11-13` states it).
+- ARCHITECTURE "Testing as the measurement instrument" (`index.md`): state that the in-process
+  loop composes once per attempt with no tool steps or model text between compositions, so the
+  simulation does not measure the production composition query; cite B24.
+- Token ceiling leaf (`token-ceiling-and-model-context-window.md`; P15 has edited it, so anchor
+  on the quoted text):
+  - Replace "The default `context.token-budget` (200000, SPEC §2.6.1) is the token ceiling
+    composition enforces." with: "The token ceiling composition enforces is
+    `memops.DefaultTokenCeiling` (200000). Not built (ROADMAP "Directive-file plumbing for the
+    §2.6.1 parameters"): reading `context.token-budget` (SPEC §2.6.1) in its place."
+  - In "enforces as the token ceiling the smaller of `context.token-budget` and `limit.context`",
+    replace "`context.token-budget`" with "`memops.DefaultTokenCeiling`".
+  - Delete ", and the transcript tail and the current turn's messages are bounded with the rest
+    of the request against that ceiling (SPEC §3.1)", which the "What it does not" sentence
+    contradicts; the sentence ends "…from that ceiling (SPEC §3.1), as follows."
+  - Facts: `git grep -n 'token-budget' -- '*.go'` → comments only, `memops_types.go:322`,
+    `turn.go:102`.
+- `turn-transaction-and-journal.md:17`: "(not built; SPEC §3.11)" after the project-creation
+  checkpoint cites B26.
+- ARCHITECTURE "Tense" (`tense.md`): drop `internal/turn/probe_phases.go`, which no other leaf
+  names (`grep -rln probe_phases PROJECT_DOCS` → `tense.md` only); the other prototype names are
+  used by "opencode-in-loop harness". In `:5`, replace `A statement the code does not yet meet
+  says "not built".` with `A statement the code does not yet meet carries the "Not built" marker
+  (CONVENTIONS "Document conventions").`
+- SPEC §3.4 (`3.4-recall-matching/index.md:47-49`): replace "(no embedding route, an unknown
+  model, a failed or slow request; [§8.2.1](…8.2.1-model-access-through-the-host.md))" with:
+  "(no embedding route or a failed or slow request,
+  [§8.2.1](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.1-model-access-through-the-host.md);
+  an unknown model,
+  [§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md))".
+- CONVENTIONS "Document conventions": add this bullet, verbatim. The plan's approval is the
+  owner's approval of this text.
+
+  `- **Not built (ROADMAP X)** marks a statement the code does not yet meet. X names the ROADMAP
+  ticket that holds the work: its id (A8, B17), or its heading in quotes where it has none.`
+
+Left to [D1](ACTIVE_PLAN_REVIEW.md) ("The symbolic recall measure cannot reach its bars on a
+thread with history") and [D5](ACTIVE_PLAN_REVIEW.md) ("Recognition by display line…"): SPEC
+§1.4 and §5.5 stating recall as an unconditional outcome. They are not edited here.
+
+**Done-line:** `just docs-check-links`, `just devpro-check-roadmap`, `just roadmap-check`. Cost
+under 1 s each.
+
+### P18 — README after the demo run, and the version bump
+
+**Lifetime:** shipped (Kickoff decisions, Lifetimes: the README ships). **Rating:** expert.
+**Covers:** I13; the plan's PATCH bump.
+
+**Seat:** `devpro:tech-writer` (the version constant rides with it).
+
+**Precondition:** P16 and P17 have landed.
+
+**Scope:** `README.md`; `internal/version/version.go:29`
+`const Substrate = "0.2.8"` → `"0.2.9"` (`grep -n 'const Substrate' internal/version/version.go`
+→ `29:const Substrate = "0.2.8"`).
+
+**Work**, by README section (`grep -n '^## \|^### ' README.md`):
+- "What to expect" (`:115`): no recall promise. Recall runs at every composition; the
+  maintainer's run logged no `recall.accept`; a recall shows as `recall.accept thr=<id>`, and its
+  absence is not a setup fault. Add: use a fresh, empty project directory outside the mempro
+  checkout, and ask for what only earlier turns hold, since an answer on disk proves nothing
+  about memory.
+- Quick Start: the demo project lives outside the mempro checkout, or opencode also loads the
+  repository's own `.opencode` plugins. State that `init` comes before `serve`, which opens the
+  store `init` creates. opencode's background server survives the TUI: after `init` or a
+  provider-config change, run `opencode service stop`
+  (`../opencode/packages/cli/src/commands/commands.ts:522-528`). A chat provider for long
+  thinking turns needs `"timeout": false, "chunkTimeout": 120000` under its `settings`
+  (`../opencode/packages/core/src/model-resolver.ts:664`). "Containing the demo" (`:139`) moves
+  before its first use and says that the contained `HOME` hides the user's usual providers and
+  credentials.
+- "What the demo does not do" (`:129`): add what is still true after P9–P16, each with its
+  ROADMAP ticket: a failed or aborted turn loses its prompt (U14); a service restart loses the
+  current thread (U9); the topic tag shows in opencode's output (U3); placeholder thread
+  summaries (B16); dormant recall not seen firing (U13). Released v2.6.3's symbolic-only run is
+  stated as expected, not observed.
+- "Where Settings Live" (`:170`): which file holds what and who writes it — the store
+  (`mempro init`), the plugin, opencode's settings (`mempro init`), `~/.config/mempro/config.toml`
+  (the user; `init` does not write it yet, A12).
+- "Storage Layout" (`:272`): use `MEMPRO_HOME`, not `--home`, so `init`, `serve` and the plugin
+  use one store. "How an opencode Session Relates to Memory" (`:165`): the cross-session tools
+  are withheld, shown as `withheldRemaining=none` in the plugin's `mempro: setup` line.
+- "Status" (`:282`): `:284` "The plugin route is not built" is false; it runs as the demo, and
+  the remaining plugin-route work is ROADMAP Part A.
+
+**Done-line:** `just docs-check-links`, `just test` (the version constant is compiled). Cost
+about 257 s.
