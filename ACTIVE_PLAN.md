@@ -16,7 +16,9 @@ section states.
   (P6) runs on the local v2.6.3 build that adds it: branch `embed-v2.6.3`, commit `54e16fedfa`, in
   `.devpro-temp/opencode-embed`. That build changes no hook input:
   `git -C .devpro-temp/opencode-embed diff --stat v2.6.3 HEAD -- packages/plugin/src/effect packages/core/src/session packages/core/src/tool`
-  → no output. So P2 captures from released v2.6.3, and its fixtures hold for both.
+  → no output. So P2 captures from released v2.6.3, and its fixtures hold for both. The local
+  build stays in `.devpro-temp/opencode-embed` by the user's direction: `../opencode` is kept as
+  the clean reference clone, so this plan cites the build's scratch path.
 - **Lifetimes.** Every package that changes code, the harness or the README ships, so the plan ends
   with the post-plan review (P7) and its burndown. P2 is transient: its capture stays in
   `.devpro-temp/`, and P3 commits the fixtures with the test that reads them.
@@ -205,7 +207,17 @@ function), and P2's success observation holds: the capture files are in
   per-session correlation state; the checkpoint cadence; the version check; the ceiling from the
   model's limits.
 - New `cmd/serve.go`. `cmd/main.go` changes only if `serve` needs a shared helper.
-- Tests in both.
+- `internal/turn/phases.go` and `internal/turn/phases_test.go`, two additive changes the service
+  needs, neither changing in-process behaviour:
+  - `IngestToolResult` returns the bounded deltas it applied: `([]Delta, error)`. Its one caller is
+    `BeginTurn` (`git grep -n 'IngestToolResult(' -- '*.go'` → `internal/turn/phases.go:124`,
+    plus the definition at `:174`), which ignores the slice.
+  - `ComposeContext(ctx context.Context, state *State) (string, []model.Message, error)`: reads
+    only `*State` and returns the working-set system prompt and the bounded history tail, so the
+    service composes a request no open turn accounts for without a `*Turn` and without budget
+    arithmetic of its own. `ComposeRequest` wraps it and appends the turn's user input, so
+    `RunWithInfo`'s write and log order is unchanged.
+- Tests in `internal/opencodehook/` and `cmd/`.
 - New `internal/opencodehook/testdata/opencode-v2.6.3/`: P2's captured files, copied unchanged
   from `.devpro-temp/oc-capture/`.
 
@@ -226,9 +238,12 @@ function), and P2's success observation holds: the capture files are in
 - `memops.BudgetForCeiling` (`internal/memops/memops_types.go:392`) and `turn.WithTokenCeiling`
   (`turn.go:258`) are the one place the ceiling is turned into a budget. The service calls them
   and does no budget arithmetic of its own.
-- `boundTaskResultDeltas` (`internal/turn/livebudget.go:128`) bounds tool-result deltas. P1's
-  `IngestToolResult` returns its output, which the service substitutes into the composed request's
-  tool results.
+- `boundTaskResultDeltas` (`internal/turn/livebudget.go:128`) and `boundHistoryTail` (`:153`)
+  bound tool-result deltas and the history tail; both are unexported. P1 landed
+  `func IngestToolResult(ctx context.Context, t *Turn, deltas []Delta) error` (`phases.go:174`)
+  and `func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error)` (`phases.go:137`)
+  (`git grep -n '^func IngestToolResult\|^func ComposeRequest' -- internal/turn`). The service
+  substitutes the deltas `IngestToolResult` returns into the composed request's tool results.
 - opencode v2.6.3 hook shapes: `SessionPrompt{sessionID, messageID, prompt, metadata, delivery}`
   (`../opencode/packages/plugin/src/effect/session.ts:15-21`) and
   `SessionContext{sessionID, model, system, messages, options, agent, tools}` (`SessionRequest`,
@@ -236,6 +251,13 @@ function), and P2's success observation holds: the capture files are in
   (`effect/tool.ts:36-44`).
 
 **Tests** (each named by the defect it fails on):
+- `ComposeContext`, given the `State` of an open turn, returns the system prompt and history tail
+  that `ComposeRequest` puts before the user message, message for message. Fails when a request
+  with no open turn is composed differently from one with a turn.
+- `IngestToolResult`, given a `tool.result` delta longer than the live-turn share, returns it cut
+  down with the truncation marker, and the returned content equals what went through the hook
+  chain. Fails when the service puts unbounded or different content into the request's tool
+  results.
 - Decoding against P2's fixtures. Fails when the prompt hook's `messageID` does not locate the
   turn's user message in the `session.context` input, or a tool-call part's id does not match the
   `tool.execute.after` `id`.
@@ -254,7 +276,8 @@ function), and P2's success observation holds: the capture files are in
 - `serve` refuses a non-loopback `MEMPRO_SERVICE_ADDR`. Fails when the service would listen off
   the loopback interface.
 
-**Done-line:** `just test`. Cost about 257 s.
+**Done-line:** `just test`, then `just DURATION=1d sim-fidelity` against the unchanged baselines
+(the `internal/turn` changes must not move them). Cost about 316 s (257 + 59).
 
 ## P4 — The plugin, `mempro init`, and the documents the integration settles
 
@@ -488,7 +511,8 @@ covers them on the local build.
 - `internal/turn/recall.go`, `internal/turn/engage.go`, `internal/turn/lru.go`.
 - The `ComposeRequest` and `CloseTurn` functions
   (`git grep -n 'func ComposeRequest\|func CloseTurn' -- internal/turn`), for the recall step
-  and the held `recall_fires` increments.
+  and the held `recall_fires` increments; the recall step runs in `ComposeRequest` before its call
+  to `ComposeContext`, which stays recall-free.
 - `internal/turn/turn.go`: the `recallSurfaced` field comment only (`turn.go:162-195`), which
   states the recall-accept stack runs only at turn close.
 - `internal/turn/rollback.go`, if the pre-turn snapshot needs the held increments.
