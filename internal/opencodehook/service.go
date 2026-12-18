@@ -1,0 +1,618 @@
+// Package opencodehook is the memory service: the loopback HTTP + JSON
+// handlers the opencode plugin calls, which drive the internal/turn phases
+// for one session's turns at a time.
+package opencodehook
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"mempro/internal/memops"
+	"mempro/internal/model"
+	"mempro/internal/turn"
+)
+
+// DefaultAddr is the address the service listens on and the plugin calls
+// when MEMPRO_SERVICE_ADDR is unset.
+const DefaultAddr = "127.0.0.1:47820"
+
+// SupportedOpencode is the opencode release the hook shapes were read from.
+const SupportedOpencode = "2.6.3"
+
+// checkpointCadence is how many closed turns of a session make its next
+// checkpoint compaction due.
+const checkpointCadence = 8
+
+// checkpointSummary is the fixed summary a checkpoint compaction stores;
+// composition never replays it.
+const checkpointSummary = "mempro checkpoint compaction"
+
+const maxBodyBytes = 64 << 20
+
+// CheckLoopback refuses an address whose host is not a loopback IP or
+// "localhost".
+func CheckLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("service address %q: %w", addr, err)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("service address %q is not a loopback address", addr)
+}
+
+// Service holds the per-session correlation state and the one session
+// State the phases run on. Every call holds one lock, so phase calls are
+// serialized.
+type Service struct {
+	ops memops.MemoryOps
+
+	mu       sync.Mutex
+	state    *turn.State
+	sessions map[string]*session
+	open     *openTurn
+}
+
+// session is what the service keeps of one opencode session.
+type session struct {
+	id        string
+	directory string
+	prompts   map[string]*registeredPrompt // by user message id
+	closed    map[string]bool              // assistant message ids of closed turns
+	sinceCkpt int                          // turns closed since the last compaction
+}
+
+type registeredPrompt struct {
+	text    string
+	refused bool // its turn did not open
+}
+
+type openTurn struct {
+	session    *session
+	t          *turn.Turn
+	userMsgID  string
+	held       []heldTool
+	bounded    map[string]string // call id → the output the request carries
+	texts      []string          // session.text.ended texts in event order
+	assistants map[string]bool
+	usage      model.Usage
+}
+
+type heldTool struct {
+	seq   int64
+	id    string
+	delta memops.Delta
+}
+
+// New returns a service over ops, which must already be open and reconciled.
+func New(ops memops.MemoryOps) *Service {
+	return &Service{ops: ops, sessions: map[string]*session{}}
+}
+
+// Handler routes the plugin's calls, one path per hook or event kind.
+func (s *Service) Handler() http.Handler {
+	mux := http.NewServeMux()
+	routes := map[string]func(context.Context, envelope) (any, error){
+		"setup":      s.setup,
+		"prompt":     s.prompt,
+		"context":    s.compose,
+		"tool":       s.tool,
+		"event":      s.event,
+		"idle":       s.idle,
+		"compaction": s.compaction,
+		"title":      s.title,
+	}
+	for name, h := range routes {
+		mux.Handle("POST /"+name, s.endpoint(name, h))
+	}
+	return mux
+}
+
+func (s *Service) endpoint(name string, h func(context.Context, envelope) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A plugin timeout must not cancel a phase midway.
+		ctx := context.WithoutCancel(r.Context())
+		var env envelope
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&env)
+		if err == nil && len(env.Input) == 0 {
+			err = errors.New("no input")
+		}
+		var out any
+		if err == nil {
+			s.mu.Lock()
+			out, err = h(ctx, env)
+			s.mu.Unlock()
+		}
+		if err != nil {
+			s.log(ctx, "hook-refused", "hook="+name+" error="+memops.SanitizeDetail(err.Error()))
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(out); err != nil {
+			s.log(ctx, "hook-refused", "hook="+name+" error="+memops.SanitizeDetail(err.Error()))
+		}
+	})
+}
+
+// Stop aborts a turn still open, then takes the clean-stop checkpoint.
+func (s *Service) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open != nil {
+		s.abort(ctx)
+	}
+	if err := s.ops.Checkpoint(ctx, "clean-stop"); err != nil {
+		s.log(ctx, "checkpoint-error", memops.SanitizeDetail(err.Error()))
+		return fmt.Errorf("opencodehook: clean-stop checkpoint: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) log(ctx context.Context, action, details string) {
+	_ = s.ops.Log(ctx, memops.LogCategorySession, action, details)
+}
+
+func (s *Service) sessionFor(id, directory string) *session {
+	sess := s.sessions[id]
+	if sess == nil {
+		sess = &session{id: id, prompts: map[string]*registeredPrompt{}, closed: map[string]bool{}}
+		s.sessions[id] = sess
+	}
+	if directory != "" {
+		sess.directory = directory
+	}
+	return sess
+}
+
+func (s *Service) setup(ctx context.Context, env envelope) (any, error) {
+	var in struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("setup input: %w", err)
+	}
+	if v := strings.TrimPrefix(in.Version, "v"); v != SupportedOpencode {
+		s.log(ctx, "warning", "reason=unsupported-opencode version="+memops.SanitizeDetail(in.Version)+" supported="+SupportedOpencode)
+	}
+	return struct{}{}, nil
+}
+
+// prompt registers a prompt; its turn opens at the first context call
+// whose input holds its message. Queued delivery keeps it out of a
+// running turn.
+func (s *Service) prompt(_ context.Context, env envelope) (any, error) {
+	var in promptInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("prompt input: %w", err)
+	}
+	if in.SessionID == "" || in.MessageID == "" {
+		return nil, errors.New("prompt input: no sessionID or messageID")
+	}
+	s.sessionFor(in.SessionID, env.Directory).prompts[in.MessageID] = &registeredPrompt{text: in.Prompt.Text}
+	return struct {
+		Delivery string `json:"delivery"`
+	}{"queue"}, nil
+}
+
+type contextAnswer struct {
+	Composed  bool                       `json:"composed"`
+	System    []textPart                 `json:"system,omitempty"`
+	Messages  []json.RawMessage          `json:"messages,omitempty"`
+	Tools     map[string]json.RawMessage `json:"tools,omitempty"`
+	MaxTokens int                        `json:"maxTokens,omitempty"`
+}
+
+// compose answers a session.context call: it opens and closes turns as
+// the input's prompts show, applies held tool results in tool-call order
+// and returns the composed request.
+func (s *Service) compose(ctx context.Context, env envelope) (any, error) {
+	var in contextInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("context input: %w", err)
+	}
+	if in.SessionID == "" {
+		return nil, errors.New("context input: no sessionID")
+	}
+	msgs, err := decodeMessages(in.Messages)
+	if err != nil {
+		return nil, fmt.Errorf("context input: %w", err)
+	}
+	sess := s.sessionFor(in.SessionID, env.Directory)
+	if s.open != nil && s.open.session != sess {
+		s.log(ctx, "uncaptured-request", "session="+sess.id+" reason=other-session composed=no")
+		return contextAnswer{}, nil
+	}
+
+	next := -1
+	for i, m := range msgs {
+		if p := sess.prompts[m.ID]; m.Role == "user" && p != nil && !p.refused {
+			next = i
+			break
+		}
+	}
+	if s.open != nil && next >= 0 {
+		if err := s.closeAtNextTurn(ctx, msgs[:next]); err != nil {
+			return nil, err
+		}
+	}
+	tokenCeiling, reserve := ceilingFor(env.Limit)
+	if s.open == nil {
+		reason := "no-prompt"
+		if next >= 0 {
+			opened, err := s.begin(ctx, sess, msgs[next].ID, tokenCeiling)
+			if err != nil {
+				return nil, err
+			}
+			if !opened {
+				reason = "turn-not-opened"
+			}
+		} else if refusedIn(sess, msgs) {
+			reason = "turn-not-opened"
+		}
+		if s.open == nil {
+			return s.composeWithoutTurn(ctx, sess, in, msgs, reason, tokenCeiling, reserve)
+		}
+	}
+
+	from := indexOfMessage(msgs, s.open.userMsgID)
+	if from < 0 {
+		return s.composeWithoutTurn(ctx, sess, in, msgs, "prompt-not-found", tokenCeiling, reserve)
+	}
+	own := msgs[from:]
+	for _, m := range own {
+		if m.Role == "assistant" && m.ID != "" {
+			s.open.assistants[m.ID] = true
+		}
+	}
+	if err := s.applyHeld(ctx, toolCallIDs(own)); err != nil {
+		return nil, err
+	}
+	composed, err := turn.ComposeRequest(ctx, s.open.t)
+	if err != nil {
+		s.abort(ctx)
+		return nil, fmt.Errorf("compose: %w", err)
+	}
+	return answer(in, composed[0].Content, composed[1:len(composed)-1], own, s.open.bounded, reserve)
+}
+
+func refusedIn(sess *session, msgs []message) bool {
+	for _, m := range msgs {
+		if p := sess.prompts[m.ID]; p != nil && p.refused {
+			return true
+		}
+	}
+	return false
+}
+
+// ceilingFor turns the model's limits into the token ceiling and the
+// output reserve: the reserve is the smaller of the default and the
+// model's output limit, the ceiling the smaller of the default and the
+// context limit less that reserve.
+func ceilingFor(limit modelLimit) (tokenCeiling, reserve int) {
+	reserve = memops.DefaultResponseReserveTokens
+	if limit.Output > 0 {
+		reserve = min(reserve, limit.Output)
+	}
+	tokenCeiling = memops.DefaultTokenCeiling
+	if limit.Context > 0 {
+		tokenCeiling = min(tokenCeiling, limit.Context-reserve)
+	}
+	return tokenCeiling, reserve
+}
+
+// loadState resolves the session directory's project and returns the
+// State the phases run on, loading it on first use.
+func (s *Service) loadState(ctx context.Context, directory string, tokenCeiling int) (*turn.State, error) {
+	res, err := s.ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: directory})
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case s.state == nil:
+		state, err := turn.LoadSession(ctx, s.ops, res.Project, nil)
+		if err != nil {
+			return nil, err
+		}
+		s.state = state
+	case s.state.ActiveProject.ID != res.Project.ID:
+		s.state.ActiveProject = res.Project
+		if err := turn.ScopeWorkingSet(ctx, s.state); err != nil {
+			return nil, err
+		}
+	}
+	s.state.Budget = memops.BudgetForCeiling(tokenCeiling)
+	return s.state, nil
+}
+
+// begin opens the turn of the registered prompt whose message is msgID. A
+// turn that refuses to open (opened false) leaves its prompt marked
+// refused.
+func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenCeiling int) (bool, error) {
+	state, err := s.loadState(ctx, sess.directory, tokenCeiling)
+	if err != nil {
+		return false, fmt.Errorf("load session: %w", err)
+	}
+	p := sess.prompts[msgID]
+	t, err := turn.BeginTurn(ctx, state, nil, p.text)
+	if err != nil {
+		turn.AbortTurn(ctx, t)
+		p.refused = true
+		return false, nil
+	}
+	delete(sess.prompts, msgID)
+	s.open = &openTurn{session: sess, t: t, userMsgID: msgID, bounded: map[string]string{}, assistants: map[string]bool{}}
+	return true, nil
+}
+
+func (s *Service) composeWithoutTurn(ctx context.Context, sess *session, in contextInput, msgs []message, reason string, tokenCeiling, reserve int) (any, error) {
+	if s.open == nil {
+		if _, err := s.loadState(ctx, sess.directory, tokenCeiling); err != nil {
+			return nil, fmt.Errorf("load session: %w", err)
+		}
+	}
+	sp, tail, err := turn.ComposeContext(ctx, s.state)
+	if err != nil {
+		return nil, fmt.Errorf("compose: %w", err)
+	}
+	s.log(ctx, "uncaptured-request", "session="+sess.id+" reason="+reason+" composed=yes")
+	return answer(in, sp, tail, msgs[lastUserIndex(msgs):], nil, reserve)
+}
+
+func answer(in contextInput, workingSet string, tail []model.Message, own []message, bounded map[string]string, reserve int) (contextAnswer, error) {
+	system, err := systemPart(in.System, workingSet)
+	if err != nil {
+		return contextAnswer{}, err
+	}
+	history, err := historyMessages(tail)
+	if err != nil {
+		return contextAnswer{}, err
+	}
+	current, err := turnMessages(own, bounded)
+	if err != nil {
+		return contextAnswer{}, err
+	}
+	tools := make(map[string]json.RawMessage, len(in.Tools))
+	for name, def := range in.Tools {
+		if name != "subagent" {
+			tools[name] = def
+		}
+	}
+	return contextAnswer{
+		Composed:  true,
+		System:    system,
+		Messages:  append(history, current...),
+		Tools:     tools,
+		MaxTokens: reserve,
+	}, nil
+}
+
+func (s *Service) tool(_ context.Context, env envelope) (any, error) {
+	var in toolInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("tool input: %w", err)
+	}
+	if in.SessionID == "" || in.ID == "" {
+		return nil, errors.New("tool input: no sessionID or call id")
+	}
+	if s.open == nil || s.open.session.id != in.SessionID {
+		return struct{}{}, nil
+	}
+	s.open.held = append(s.open.held, heldTool{seq: env.Seq, id: in.ID, delta: toolDelta(s.open.session.directory, in)})
+	return struct{}{}, nil
+}
+
+// toolDelta maps a tool result to its delta. A successful read of a text
+// file is fs.read and a successful write or edit fs.write, each carrying
+// the file's bytes as they are on disk now; anything else is tool.result.
+func toolDelta(directory string, in toolInput) memops.Delta {
+	source := map[string]string{"read": memops.SourceFSRead, "write": memops.SourceFSWrite, "edit": memops.SourceFSWrite}[in.Tool]
+	if in.Status == "completed" && source != "" {
+		var args struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(in.Input, &args) == nil && args.Path != "" {
+			abs := args.Path
+			if !filepath.IsAbs(abs) {
+				abs = filepath.Join(directory, abs)
+			}
+			if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) && !bytes.Contains(b, []byte{0}) {
+				return memops.Delta{Source: source, Content: string(b), Meta: map[string]string{"path": storedPath(directory, abs)}}
+			}
+		}
+	}
+	return memops.Delta{Source: memops.SourceToolResult, Content: toolText(in)}
+}
+
+// storedPath names a file relative to the session directory when it lies
+// inside it.
+func storedPath(directory, abs string) string {
+	if directory == "" {
+		return abs
+	}
+	rel, err := filepath.Rel(directory, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return abs
+	}
+	return filepath.ToSlash(rel)
+}
+
+// applyHeld applies the held results whose call ids order names, in that
+// order; a nil order applies every held result in plugin sequence order.
+// The ones applied leave the held set.
+func (s *Service) applyHeld(ctx context.Context, order []string) error {
+	o := s.open
+	var batch []heldTool
+	if order == nil {
+		batch = o.held
+		o.held = nil
+		slices.SortStableFunc(batch, func(a, b heldTool) int { return cmp.Compare(a.seq, b.seq) })
+	} else {
+		for _, id := range order {
+			if i := slices.IndexFunc(o.held, func(h heldTool) bool { return h.id == id }); i >= 0 {
+				batch = append(batch, o.held[i])
+				o.held = slices.Delete(o.held, i, i+1)
+			}
+		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	deltas := make([]memops.Delta, len(batch))
+	for i, h := range batch {
+		deltas[i] = h.delta
+	}
+	bounded, err := turn.IngestToolResult(ctx, o.t, deltas)
+	if err != nil {
+		s.abort(ctx)
+		return fmt.Errorf("tool results: %w", err)
+	}
+	for i, h := range batch {
+		if bounded[i].Content != deltas[i].Content {
+			o.bounded[h.id] = bounded[i].Content
+		}
+	}
+	return nil
+}
+
+// closeAtNextTurn closes the open turn when the next turn's prompt reaches
+// a context call; before holds the input's messages ahead of that prompt.
+// The response is the assistant text after the open turn's user message,
+// or the turn's text events where the input lacks that message.
+func (s *Service) closeAtNextTurn(ctx context.Context, before []message) error {
+	o := s.open
+	from := indexOfMessage(before, o.userMsgID)
+	if from < 0 {
+		return s.closeTurn(ctx, strings.Join(o.texts, ""))
+	}
+	for _, m := range before[from+1:] {
+		if m.Role == "assistant" && m.ID != "" {
+			o.assistants[m.ID] = true
+		}
+	}
+	return s.closeTurn(ctx, assistantText(before[from+1:]))
+}
+
+func (s *Service) closeTurn(ctx context.Context, response string) error {
+	o := s.open
+	if err := s.applyHeld(ctx, nil); err != nil {
+		return err
+	}
+	if err := turn.IngestModelResponse(ctx, o.t, response, o.usage); err != nil {
+		s.abort(ctx)
+		return fmt.Errorf("model response: %w", err)
+	}
+	s.open = nil
+	o.markClosed()
+	o.session.sinceCkpt++
+	if _, _, err := turn.CloseTurn(ctx, o.t); err != nil {
+		return fmt.Errorf("close turn: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) abort(ctx context.Context) {
+	o := s.open
+	s.open = nil
+	o.markClosed()
+	turn.AbortTurn(ctx, o.t)
+}
+
+func (o *openTurn) markClosed() {
+	for id := range o.assistants {
+		o.session.closed[id] = true
+	}
+}
+
+func (s *Service) event(ctx context.Context, env envelope) (any, error) {
+	var ev eventInput
+	if err := json.Unmarshal(env.Input, &ev); err != nil {
+		return nil, fmt.Errorf("event input: %w", err)
+	}
+	o := s.open
+	if o == nil || o.session.id != ev.Data.SessionID {
+		return struct{}{}, nil
+	}
+	switch ev.Type {
+	case "session.text.ended", "session.step.ended":
+		id := ev.Data.AssistantMessageID
+		if o.session.closed[id] {
+			return struct{}{}, nil
+		}
+		if id != "" {
+			o.assistants[id] = true
+		}
+		if ev.Type == "session.text.ended" {
+			o.texts = append(o.texts, ev.Data.Text)
+		} else if tk := ev.Data.Tokens; tk != nil {
+			prompt := tk.Input + tk.Cache.Read + tk.Cache.Write
+			o.usage = model.Usage{PromptTokens: prompt, CompletionTokens: tk.Output, TotalTokens: prompt + tk.Output}
+		}
+	case "session.execution.succeeded":
+		if err := s.closeTurn(ctx, strings.Join(o.texts, "")); err != nil {
+			return nil, err
+		}
+	case "session.execution.failed", "session.execution.interrupted":
+		s.abort(ctx)
+	}
+	return struct{}{}, nil
+}
+
+// idle answers whether the session's checkpoint compaction is due.
+func (s *Service) idle(_ context.Context, env envelope) (any, error) {
+	var in sessionInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("idle input: %w", err)
+	}
+	return struct {
+		Checkpoint bool `json:"checkpoint"`
+	}{s.sessionFor(in.SessionID, env.Directory).sinceCkpt >= checkpointCadence}, nil
+}
+
+// compaction answers every compaction with the fixed summary, which skips
+// the model call; it restarts the session's cadence count.
+func (s *Service) compaction(_ context.Context, env envelope) (any, error) {
+	var in sessionInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("compaction input: %w", err)
+	}
+	s.sessionFor(in.SessionID, env.Directory).sinceCkpt = 0
+	type result struct {
+		Summary string `json:"summary"`
+	}
+	return struct {
+		Result result `json:"result"`
+	}{result{checkpointSummary}}, nil
+}
+
+// title answers the session title with the first line of its first user
+// message, which skips the model call.
+func (s *Service) title(_ context.Context, env envelope) (any, error) {
+	var in sessionInput
+	if err := json.Unmarshal(env.Input, &in); err != nil {
+		return nil, fmt.Errorf("title input: %w", err)
+	}
+	msgs, err := decodeMessages(in.Messages)
+	if err != nil {
+		return nil, fmt.Errorf("title input: %w", err)
+	}
+	return struct {
+		Result string `json:"result"`
+	}{firstUserLine(msgs)}, nil
+}

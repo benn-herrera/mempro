@@ -121,7 +121,7 @@ func BeginTurn(ctx context.Context, state *State, preEvents []Delta, userInput s
 
 	// preEvents precede the user.prompt delta so they share its TurnNumber
 	// and can stage task-class symbols for the prompt to cite.
-	if err := IngestToolResult(ctx, t, preEvents); err != nil {
+	if _, err := IngestToolResult(ctx, t, preEvents); err != nil {
 		return t, err
 	}
 	if err := onContextDelta(ctx, state, Delta{Source: memops.SourceUserPrompt, Content: userInput}); err != nil {
@@ -135,7 +135,22 @@ func BeginTurn(ctx context.Context, state *State, preEvents []Delta, userInput s
 // Once a tag or empty-response re-prompt has fired this turn, every
 // composition re-appends that cause's reminder, tag before empty.
 func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
-	state := t.state
+	sp, historyTail, err := ComposeContext(ctx, t.state)
+	if err != nil {
+		return nil, err
+	}
+	messages := make([]model.Message, 0, 2+len(historyTail))
+	messages = append(messages, model.Message{Role: "system", Content: sp})
+	messages = append(messages, historyTail...)
+	messages = append(messages, model.Message{Role: "user", Content: t.userInput})
+	return messages, nil
+}
+
+// ComposeContext composes what a request carries ahead of its turn's own
+// messages: the working-set system prompt and the bounded history tail.
+// It reads only state, so a request no open turn accounts for is composed
+// the same way as one that a turn does.
+func ComposeContext(ctx context.Context, state *State) (string, []model.Message, error) {
 	ws, err := state.Ops.ComposeWorkingSet(ctx, memops.WorksetInput{
 		ActiveProject:  state.ActiveProject,
 		ActiveThreads:  state.ActiveThreads,
@@ -143,7 +158,7 @@ func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
 		Budget:         state.Budget,
 	})
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	sp := prompt.BuildSystemPrompt(prompt.SystemPromptElements{
 		LayerE:  ws.LayerE,
@@ -160,24 +175,21 @@ func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
 	}
 	// Only the replayed slice is bounded, to its live-turn share
 	// (pair-aligned); State.History keeps the full FIFO-capped record.
-	historyTail := boundHistoryTail(state.History, state.Budget)
-	messages := make([]model.Message, 0, 2+len(historyTail))
-	messages = append(messages, model.Message{Role: "system", Content: sp})
-	messages = append(messages, historyTail...)
-	messages = append(messages, model.Message{Role: "user", Content: t.userInput})
-	return messages, nil
+	return sp, boundHistoryTail(state.History, state.Budget), nil
 }
 
 // IngestToolResult bounds task-class result content (truncate-with-marker,
 // since it is not user-authored) and fires each delta through the hook
-// chain in the order given.
-func IngestToolResult(ctx context.Context, t *Turn, deltas []Delta) error {
-	for _, d := range boundTaskResultDeltas(deltas, t.state.Budget) {
+// chain in the order given. It returns the deltas as bounded, which is
+// the content a request built by its caller must carry.
+func IngestToolResult(ctx context.Context, t *Turn, deltas []Delta) ([]Delta, error) {
+	bounded := boundTaskResultDeltas(deltas, t.state.Budget)
+	for _, d := range bounded {
 		if err := onContextDelta(ctx, t.state, d); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return bounded, nil
 }
 
 // IngestModelResponse takes the turn's full response content and the

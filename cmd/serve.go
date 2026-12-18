@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"mempro/internal/log"
+	"mempro/internal/opencodehook"
+)
+
+// shutdownGrace bounds how long a stop waits for calls in flight.
+const shutdownGrace = 15 * time.Second
+
+var serveCmd = &cobra.Command{
+	Use:   "serve",
+	Short: "run the memory service for the opencode plugin until stopped",
+	Long: `Open the store directory (the format check, then startup recovery),
+listen on MEMPRO_SERVICE_ADDR (default ` + opencodehook.DefaultAddr + `, loopback
+only) and serve the opencode plugin in the foreground. Start it before
+opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		addr := os.Getenv("MEMPRO_SERVICE_ADDR")
+		if addr == "" {
+			addr = opencodehook.DefaultAddr
+		}
+		if err := opencodehook.CheckLoopback(addr); err != nil {
+			return err
+		}
+		ops, err := reconciledOps()
+		if err != nil {
+			return err
+		}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return fmt.Errorf("serve: %w", err)
+		}
+		svc := opencodehook.New(ops)
+		srv := &http.Server{Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
+
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		served := make(chan error, 1)
+		go func() { served <- srv.Serve(ln) }()
+		log.Info("mempro serve: listening on %s", ln.Addr())
+
+		var serveErr error
+		select {
+		case <-ctx.Done():
+		case serveErr = <-served:
+		}
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			serveErr = errors.Join(serveErr, fmt.Errorf("serve: shutdown: %w", err))
+		}
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+		return errors.Join(serveErr, svc.Stop(context.WithoutCancel(ctx)))
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(serveCmd)
+}

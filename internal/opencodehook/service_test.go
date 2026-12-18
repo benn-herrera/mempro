@@ -1,0 +1,328 @@
+package opencodehook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter"
+	"mempro/internal/model"
+	"mempro/internal/store"
+)
+
+// recordingOps records the deltas the hook chain hands the store, in
+// chain order.
+type recordingOps struct {
+	memops.MemoryOps
+	emitted []memops.Delta
+}
+
+func (r *recordingOps) EmitDelta(ctx context.Context, d memops.Delta) error {
+	r.emitted = append(r.emitted, d)
+	return r.MemoryOps.EmitDelta(ctx, d)
+}
+
+type harness struct {
+	t   *testing.T
+	svc *Service
+	h   http.Handler
+	rec *recordingOps
+	dir string
+	seq int64
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	paths := store.PathsForHome(t.TempDir())
+	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
+		t.Fatalf("store.Init: %v", err)
+	}
+	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
+	svc := New(rec)
+	return &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, dir: t.TempDir()}
+}
+
+// post sends input to the hook path in the plugin's envelope and returns
+// the answer body; a refusal fails the test.
+func (h *harness) post(path string, input any, limit modelLimit) []byte {
+	h.t.Helper()
+	raw, ok := input.([]byte)
+	if !ok {
+		var err error
+		if raw, err = json.Marshal(input); err != nil {
+			h.t.Fatalf("marshal input: %v", err)
+		}
+	}
+	h.seq++
+	body, err := json.Marshal(envelope{Seq: h.seq, Directory: h.dir, Limit: limit, Input: raw})
+	if err != nil {
+		h.t.Fatalf("marshal envelope: %v", err)
+	}
+	w := httptest.NewRecorder()
+	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(body)))
+	if w.Code != http.StatusOK {
+		h.t.Fatalf("POST /%s: %d %s", path, w.Code, w.Body.String())
+	}
+	return w.Body.Bytes()
+}
+
+func (h *harness) compose(msgs ...any) contextAnswer {
+	h.t.Helper()
+	var ans contextAnswer
+	body := h.post("context", map[string]any{"sessionID": "ses_1", "system": []any{}, "messages": msgs, "tools": map[string]any{}}, modelLimit{})
+	if err := json.Unmarshal(body, &ans); err != nil {
+		h.t.Fatalf("decode answer: %v", err)
+	}
+	return ans
+}
+
+func (h *harness) prompt(msgID, text string) {
+	h.t.Helper()
+	h.post("prompt", map[string]any{"sessionID": "ses_1", "messageID": msgID, "prompt": map[string]any{"text": text}, "delivery": "steer"}, modelLimit{})
+}
+
+func (h *harness) event(typ, assistantID, text string) {
+	h.t.Helper()
+	h.post("event", map[string]any{"type": typ, "data": map[string]any{"sessionID": "ses_1", "assistantMessageID": assistantID, "text": text}}, modelLimit{})
+}
+
+func userMsg(id, text string) map[string]any {
+	return map[string]any{"id": id, "role": "user", "content": []any{map[string]any{"type": "text", "text": text}}}
+}
+
+func assistantMsg(id, text string, calls ...map[string]any) map[string]any {
+	content := []any{map[string]any{"type": "text", "text": text}}
+	for _, c := range calls {
+		content = append(content, c)
+	}
+	return map[string]any{"id": id, "role": "assistant", "content": content}
+}
+
+func toolCall(id, name, path string) map[string]any {
+	return map[string]any{"type": "tool-call", "id": id, "name": name, "input": map[string]any{"path": path}}
+}
+
+func toolMsg(id, name, value string) map[string]any {
+	return map[string]any{"role": "tool", "content": []any{map[string]any{"type": "tool-result", "id": id, "name": name, "result": map[string]any{"type": "text", "value": value}}}}
+}
+
+func (h *harness) history() []model.Message {
+	h.t.Helper()
+	if h.svc.state == nil {
+		h.t.Fatal("no session state")
+	}
+	return h.svc.state.History
+}
+
+func readFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "opencode-v2.6.3", name))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	return b
+}
+
+// TestDecodeCapturedHookInputs drives the service with the hook inputs
+// opencode v2.6.3 produced for one read-then-edit turn. It fails when the
+// prompt's messageID does not locate the turn's user message in the
+// session.context input, when a tool-call part's id does not match the
+// tool.execute.after id, or when the turn's messages do not return as
+// received.
+func TestDecodeCapturedHookInputs(t *testing.T) {
+	h := newHarness(t)
+	var p promptInput
+	if err := json.Unmarshal(readFixture(t, "0001-session.prompt.json"), &p); err != nil {
+		t.Fatalf("decode prompt: %v", err)
+	}
+	h.post("prompt", readFixture(t, "0001-session.prompt.json"), modelLimit{})
+
+	h.post("context", readFixture(t, "0002-session.context.json"), modelLimit{})
+	if h.svc.open == nil || h.svc.open.userMsgID != p.MessageID {
+		t.Fatalf("no turn opened on the prompt's message %s", p.MessageID)
+	}
+
+	var last []byte
+	for _, step := range [][2]string{
+		{"0003-tool.execute.after.json", "0004-session.context.json"},
+		{"0005-tool.execute.after.json", "0006-session.context.json"},
+	} {
+		h.post("tool", readFixture(t, step[0]), modelLimit{})
+		last = h.post("context", readFixture(t, step[1]), modelLimit{})
+		if h.svc.open == nil {
+			t.Fatalf("%s: the turn closed", step[1])
+		}
+		if n := len(h.svc.open.held); n != 0 {
+			t.Errorf("%s: %d tool results still held; the tool-call id did not match", step[1], n)
+		}
+	}
+
+	var in contextInput
+	if err := json.Unmarshal(readFixture(t, "0006-session.context.json"), &in); err != nil {
+		t.Fatalf("decode context: %v", err)
+	}
+	var ans contextAnswer
+	if err := json.Unmarshal(last, &ans); err != nil {
+		t.Fatalf("decode answer: %v", err)
+	}
+	if len(ans.Messages) != len(in.Messages) {
+		t.Fatalf("answer carries %d messages; want the input's %d", len(ans.Messages), len(in.Messages))
+	}
+	for i := range in.Messages {
+		var want, got bytes.Buffer
+		if err := json.Compact(&want, in.Messages[i]); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Compact(&got, ans.Messages[i]); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(want.Bytes(), got.Bytes()) {
+			t.Errorf("message %d changed in transit:\n got %s\nwant %s", i, got.Bytes(), want.Bytes())
+		}
+	}
+}
+
+// TestTurnBoundaryAtNextPrompt fails when turn N's response is missing or
+// merged into turn N+1.
+func TestTurnBoundaryAtNextPrompt(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	h.compose(userMsg("u1", "first prompt"))
+	h.prompt("u2", "second prompt")
+	h.compose(userMsg("u1", "first prompt"), assistantMsg("a1", "first answer"), userMsg("u2", "second prompt"))
+	h.event("session.text.ended", "a2", "second answer")
+	h.event("session.execution.succeeded", "", "")
+
+	want := []model.Message{
+		{Role: "user", Content: "first prompt"},
+		{Role: "assistant", Content: "first answer"},
+		{Role: "user", Content: "second prompt"},
+		{Role: "assistant", Content: "second answer"},
+	}
+	if got := h.history(); !slices.Equal(got, want) {
+		t.Errorf("history = %+v\nwant %+v", got, want)
+	}
+}
+
+// TestLateTextOfClosedTurnDropped fails when a late session.text.ended for
+// a closed turn's assistant message attaches to the next turn.
+func TestLateTextOfClosedTurnDropped(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	h.compose(userMsg("u1", "first prompt"))
+	h.prompt("u2", "second prompt")
+	h.compose(userMsg("u1", "first prompt"), assistantMsg("a1", "first answer"), userMsg("u2", "second prompt"))
+	h.event("session.text.ended", "a1", "first answer")
+	h.event("session.text.ended", "a2", "second answer")
+	h.event("session.execution.succeeded", "", "")
+
+	got := h.history()
+	if last := got[len(got)-1]; last.Content != "second answer" {
+		t.Errorf("turn 2 response = %q; want %q", last.Content, "second answer")
+	}
+}
+
+// TestToolResultsApplyInToolCallOrder fails when arrival order decides
+// memory state.
+func TestToolResultsApplyInToolCallOrder(t *testing.T) {
+	h := newHarness(t)
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(h.dir, name), []byte(name+" body\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.prompt("u1", "read both")
+	h.compose(userMsg("u1", "read both"))
+	for _, c := range []struct{ id, path string }{{"c2", "b.txt"}, {"c1", "a.txt"}} {
+		h.post("tool", map[string]any{"tool": "read", "sessionID": "ses_1", "messageID": "a1", "id": c.id,
+			"input": map[string]any{"path": c.path}, "status": "completed", "result": map[string]any{"content": "page"}}, modelLimit{})
+	}
+	h.rec.emitted = nil
+	h.compose(userMsg("u1", "read both"),
+		assistantMsg("a1", "", toolCall("c1", "read", "a.txt"), toolCall("c2", "read", "b.txt")),
+		toolMsg("c1", "read", "page"), toolMsg("c2", "read", "page"))
+
+	var order []string
+	for _, d := range h.rec.emitted {
+		order = append(order, d.Meta["path"])
+	}
+	if want := []string{"a.txt", "b.txt"}; !slices.Equal(order, want) {
+		t.Errorf("applied paths = %v; want tool-call order %v", order, want)
+	}
+}
+
+// TestFileDeltaCarriesDiskBytes fails when the write tool's confirmation
+// line is stored as the file.
+func TestFileDeltaCarriesDiskBytes(t *testing.T) {
+	dir := t.TempDir()
+	const onDisk = "formatted file body\n"
+	if err := os.WriteFile(filepath.Join(dir, "out.txt"), []byte(onDisk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in := toolInput{Tool: "write", Status: "completed", Input: json.RawMessage(`{"path":"out.txt","content":"unformatted"}`)}
+	in.Result.Content = json.RawMessage(`[{"type":"text","text":"Wrote file successfully."}]`)
+
+	d := toolDelta(dir, in)
+	if d.Source != memops.SourceFSWrite || d.Content != onDisk || d.Meta["path"] != "out.txt" {
+		t.Errorf("delta = %+v; want fs.write of out.txt carrying %q", d, onDisk)
+	}
+
+	in.Tool, in.Input = "read", json.RawMessage(`{"path":"missing.txt"}`)
+	if d := toolDelta(dir, in); d.Source != memops.SourceToolResult {
+		t.Errorf("read of a missing file = %s; want tool.result", d.Source)
+	}
+}
+
+// TestAnswerWithholdsSubagent fails when a child session can start.
+func TestAnswerWithholdsSubagent(t *testing.T) {
+	h := newHarness(t)
+	h.post("prompt", readFixture(t, "0001-session.prompt.json"), modelLimit{})
+	var ans contextAnswer
+	if err := json.Unmarshal(h.post("context", readFixture(t, "0002-session.context.json"), modelLimit{}), &ans); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ans.Tools["subagent"]; ok {
+		t.Error("answer offers subagent")
+	}
+	if _, ok := ans.Tools["read"]; !ok {
+		t.Error("answer dropped read along with subagent")
+	}
+}
+
+// TestCeilingFromModelLimits fails when a model with a smaller window gets
+// the 200000 ceiling.
+func TestCeilingFromModelLimits(t *testing.T) {
+	cases := []struct {
+		name                     string
+		limit                    modelLimit
+		wantCeiling, wantReserve int
+	}{
+		{"small window", modelLimit{Context: 32000, Output: 8000}, 24000, 8000},
+		{"no limits reported", modelLimit{}, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"large window", modelLimit{Context: 1000000, Output: 64000}, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.prompt("u1", "hello")
+			var ans contextAnswer
+			body := h.post("context", map[string]any{"sessionID": "ses_1", "messages": []any{userMsg("u1", "hello")}}, tc.limit)
+			if err := json.Unmarshal(body, &ans); err != nil {
+				t.Fatal(err)
+			}
+			if got := h.svc.state.Budget.TokenCeiling; got != tc.wantCeiling {
+				t.Errorf("ceiling = %d; want %d", got, tc.wantCeiling)
+			}
+			if ans.MaxTokens != tc.wantReserve {
+				t.Errorf("maxTokens = %d; want %d", ans.MaxTokens, tc.wantReserve)
+			}
+		})
+	}
+}

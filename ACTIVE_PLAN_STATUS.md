@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | P1 | landed | expert | shipped | ab598100de30f1242 |  |
 | P2 | landed | expert | transient | a3334469e0cd6abe0 |  |
-| P3 | in progress | expert | shipped | a910fcf7df90b1c29 |  |
+| P3 | landed | expert | shipped | a910fcf7df90b1c29 |  |
 | P4 | dispatchable | expert | shipped |  |  |
 | P5 | dispatchable | expert | shipped |  |  |
 | P6 | dispatchable | expert | shipped |  |  |
