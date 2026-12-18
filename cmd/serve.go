@@ -18,7 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"mempro/internal/log"
-	"mempro/internal/opencodehook"
+	"mempro/internal/memservice"
 )
 
 // shutdownGrace bounds how long a stop waits for calls in flight.
@@ -28,15 +28,15 @@ var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "run the memory service for the opencode plugin until stopped",
 	Long: `Open the store directory (the format check, then startup recovery),
-listen on MEMPRO_SERVICE_ADDR (default ` + opencodehook.DefaultAddr + `, loopback
+listen on MEMPRO_SERVICE_ADDR (default ` + memservice.DefaultAddr + `, loopback
 only) and serve the opencode plugin in the foreground. Start it before
 opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		addr := os.Getenv("MEMPRO_SERVICE_ADDR")
 		if addr == "" {
-			addr = opencodehook.DefaultAddr
+			addr = memservice.DefaultAddr
 		}
-		if err := opencodehook.CheckLoopback(addr); err != nil {
+		if err := memservice.CheckLoopback(addr); err != nil {
 			return err
 		}
 		embedding, err := embeddingSettings()
@@ -51,7 +51,7 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if err != nil {
 			return fmt.Errorf("serve: %w", err)
 		}
-		svc := opencodehook.New(ops, embedding)
+		svc := memservice.New(ops, embedding)
 		srv := &http.Server{Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		srv.RegisterOnShutdown(svc.CloseHostChannel)
 
@@ -81,10 +81,10 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 // embeddingSettings reads the [embedding] table of
 // ~/.config/mempro/config.toml. A missing file or table names no model,
 // and recall runs symbolic-only.
-func embeddingSettings() (opencodehook.Embedding, error) {
+func embeddingSettings() (memservice.Embedding, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return opencodehook.Embedding{}, fmt.Errorf("serve: mempro settings: %w", err)
+		return memservice.Embedding{}, fmt.Errorf("serve: mempro settings: %w", err)
 	}
 	path := filepath.Join(home, ".config", "mempro", "config.toml")
 	var settings struct {
@@ -95,16 +95,16 @@ func embeddingSettings() (opencodehook.Embedding, error) {
 	}
 	if _, err := toml.DecodeFile(path, &settings); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return opencodehook.Embedding{}, nil
+			return memservice.Embedding{}, nil
 		}
-		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: %w", path, err)
+		return memservice.Embedding{}, fmt.Errorf("serve: %s: %w", path, err)
 	}
-	e := opencodehook.Embedding{Model: settings.Embedding.Model, VectorLength: settings.Embedding.VectorLength}
+	e := memservice.Embedding{Model: settings.Embedding.Model, VectorLength: settings.Embedding.VectorLength}
 	if provider, id, _ := strings.Cut(e.Model, "/"); e.Model != "" && (provider == "" || id == "") {
-		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", path, e.Model)
+		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", path, e.Model)
 	}
 	if e.VectorLength < 0 {
-		return opencodehook.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", path, e.VectorLength)
+		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", path, e.VectorLength)
 	}
 	return e, nil
 }

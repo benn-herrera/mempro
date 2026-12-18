@@ -1,7 +1,7 @@
-// Package opencodehook is the memory service: the loopback HTTP + JSON
+// Package memservice is the memory service: the loopback HTTP + JSON
 // handlers the opencode plugin calls, which drive the internal/turn phases
 // for one session's turns at a time.
-package opencodehook
+package memservice
 
 import (
 	"bytes"
@@ -326,7 +326,7 @@ func (s *Service) Stop(ctx context.Context) error {
 	}
 	if err := s.ops.Checkpoint(ctx, "clean-stop"); err != nil {
 		s.log(ctx, "checkpoint-error", memops.SanitizeDetail(err.Error()))
-		return fmt.Errorf("opencodehook: clean-stop checkpoint: %w", err)
+		return fmt.Errorf("memservice: clean-stop checkpoint: %w", err)
 	}
 	return nil
 }

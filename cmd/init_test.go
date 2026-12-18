@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"testing"
 
-	"mempro/internal/opencodehook"
+	"mempro/internal/memservice"
 	opencodeplugin "mempro/opencode-plugin"
 )
 
@@ -192,7 +192,7 @@ func TestEmbeddedPluginDefaultAddrMatchesService(t *testing.T) {
 	if m == nil {
 		t.Fatal("embedded plugin source declares no DEFAULT_SERVICE_ADDR")
 	}
-	if m[1] != opencodehook.DefaultAddr {
-		t.Errorf("plugin default address %q, service default %q", m[1], opencodehook.DefaultAddr)
+	if m[1] != memservice.DefaultAddr {
+		t.Errorf("plugin default address %q, service default %q", m[1], memservice.DefaultAddr)
 	}
 }

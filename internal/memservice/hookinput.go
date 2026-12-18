@@ -1,4 +1,4 @@
-package opencodehook
+package memservice
 
 import (
 	"encoding/json"

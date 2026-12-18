@@ -112,7 +112,7 @@ U16, settles SPEC §1.4 and §5.5. **Decide in the next design.**
 
 ### U14 Failed executions and execution-event correlation
 `session.execution.failed` and every `session.execution.interrupted` reason take SPEC §4.3.3's
-retraction path (`internal/opencodehook/service.go`; `interrupted.reason` is never decoded), so a
+retraction path (`internal/memservice/service.go`; `interrupted.reason` is never decoded), so a
 failed execution loses the user's prompt and the record of tool effects already on disk, as a user
 interrupt does. The first demo run logged 11 `system.turn-aborted` in about 45 turns, and
 `turn-aborted` carries no cause. opencode v2.6.3's execution events carry only `sessionID`, so they
@@ -436,7 +436,7 @@ index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
 
 ### B21. The embedding query runs on the composition's critical path.
 With embedding available, each composition waits up to 2 seconds for its query vector
-(`internal/opencodehook/hostchannel.go` `queryTimeout`) while holding the service lock that every
+(`internal/memservice/hostchannel.go` `queryTimeout`) while holding the service lock that every
 hook call takes. In the first demo run every query timeout was a reply wait, clustered with chat
 generation on the same local inference server. Candidate: embed the query off the critical path
 and compose with a vector one step behind, which may need SPEC §3.4 wording. Re-measure the
