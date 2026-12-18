@@ -3,7 +3,7 @@
 | Package | State | Rating | Lifetime | Dispatch | Notes |
 |---|---|---|---|---|---|
 | P1 | landed | mechanical | shipped | a51813b3701809ed7 |  |
-| P2 | dispatchable | expert | shipped |  |  |
+| P2 | landed | expert | shipped | afb9f1eca875b196a |  |
 | P3 | dispatchable | expert | shipped |  |  |
 | P4 | dispatchable | expert | shipped |  |  |
 | P5 | dispatchable | mechanical | shipped |  |  |
