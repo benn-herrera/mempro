@@ -7,21 +7,22 @@ all: build
 
 BINDIR := "bin"
 
-# GOPKGS is the set of Go package roots. All packages live under cmd/ and
-# internal/; test/ holds no Go code of its own, but the gitignored sim run
-# directories under test/rundata/ hold Go files that make a bare `./...` fail.
-# Scoping to the real roots covers 100% of the code and never descends into
-# test/. Use GOPKGS, not ./..., in every vet/test/cover recipe.
-GOPKGS := "./cmd/... ./internal/..."
+# GOPKGS is the set of Go package roots. All packages live under cmd/,
+# internal/ and opencode-plugin/; test/ holds no Go code of its own, but the
+# gitignored sim run directories under test/rundata/ hold Go files that make a
+# bare `./...` fail. Scoping to the real roots covers 100% of the code and
+# never descends into test/. Use GOPKGS, not ./..., in every vet/test/cover
+# recipe.
+GOPKGS := "./cmd/... ./internal/... ./opencode-plugin"
 
 # GOSRCDIRS scopes directory WALKS to the Go source roots, mirroring the
 # GOPKGS rationale: gofmt (and git's untracked-file scan) walk directory
 # trees, so pointing either at test/ would descend into the sim run
-# directories under test/rundata/, which hold Go files of their own. cmd/ and internal/
-# hold 100% of the Go code; test/ holds none. Used by fmt/fmt-check and by
-# test-changed's untracked-file scan. The pinned toolchain in
-# go.mod keeps gofmt output identical across machines/agents.
-GOSRCDIRS := "cmd internal"
+# directories under test/rundata/, which hold Go files of their own. cmd/,
+# internal/ and opencode-plugin/ hold 100% of the Go code; test/ holds none.
+# Used by fmt/fmt-check and by test-changed's untracked-file scan. The pinned
+# toolchain in go.mod keeps gofmt output identical across machines/agents.
+GOSRCDIRS := "cmd internal opencode-plugin"
 
 # GOTESTCOUNT is the test-cache control knob for the routine runs (`test`,
 # `test-changed`). EMPTY by default — Go's test cache
@@ -304,10 +305,10 @@ test-race: build recall-madlibs
 #     modified or deleted) -> selects only that package, no closure:
 #     _test.go files compile into no other package. Any other changed
 #     file there (non-test .go, testdata, embedded files) keeps the closure.
-#   - changed path outside cmd/internal -> selects nothing, but is LISTED
-#     (.md as ignored, anything else as not a selector: justfile,
+#   - changed path outside the GOSRCDIRS roots -> selects nothing, but is
+#     LISTED (.md as ignored, anything else as not a selector: justfile,
 #     tools/test/*, .gitignore). Untracked files outside
-#     cmd/internal are not scanned.
+#     the GOSRCDIRS roots are not scanned.
 # `just LIST=1 test-changed` prints the selected set without running it.
 #
 # DIAGNOSTIC (not a gate): gate steps over only the packages the working tree could affect.
@@ -321,7 +322,7 @@ test-changed: build fmt-check recall-madlibs
     for f in ${changed}; do
       case "${f}" in
         go.mod|go.sum) forcefull=1 ;;
-        cmd/*|internal/*)
+        cmd/*|internal/*|opencode-plugin/*)
           d="${f}"
           while [[ -n "${d}" ]] && ! ls "${d}"/*.go >/dev/null 2>&1; do
             case "${d}" in */*) d="${d%/*}" ;; *) d="" ;; esac

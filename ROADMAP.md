@@ -246,8 +246,7 @@ against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day
 ### A12. Install and config.
 `mempro init` writes the
 `~/.config/mempro/config.toml` template as SPEC §8.2.2 states it; the store directory holds no
-settings file. `mempro init` edits an opencode config that holds comments, keeping them, where today
-it leaves the file as it is and fails (SPEC §8.1). Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
+settings file. Implement the CLI verbs SPEC §4.1 keeps but `cmd/`
 lacks (`search`, `deps`, `log`), or remove them from SPEC. (SPEC §2.1, §4.1, §8; ARCHITECTURE
 "One inspection location".)
 
