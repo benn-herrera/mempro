@@ -92,7 +92,7 @@ func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	}
 	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
 	svc := New(rec, embedding)
-	h := &harness{t: t, svc: svc, h: svc.callHandler(), old: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
+	h := &harness{t: t, svc: svc, h: svc.Handler(), old: svc.oldHandler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
 	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
 	return h
 }
@@ -597,19 +597,21 @@ func TestRefusalCarriesEnvelope(t *testing.T) {
 }
 
 // TestCeilingFromModelLimits fails when a model with a smaller window gets
-// the 200000 ceiling, or a window at or below the reserve is not refused.
+// the 200000 ceiling, or a reported window at or below the reserve, zero
+// included, is not refused.
 func TestCeilingFromModelLimits(t *testing.T) {
 	cases := []struct {
 		name                     string
-		limit                    modelLimit
+		limit                    map[string]any
 		refused                  bool
 		wantCeiling, wantReserve int
 	}{
-		{"small window", modelLimit{Context: 32000, Output: 8000}, false, 24000, 8000},
-		{"no limits reported", modelLimit{}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
-		{"large window", modelLimit{Context: 1000000, Output: 64000}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
-		{"window at the reserve", modelLimit{Context: 8000, Output: 8000}, true, 0, 0},
-		{"window below the default reserve", modelLimit{Context: memops.DefaultResponseReserveTokens - 1}, true, 0, 0},
+		{"small window", map[string]any{"context": 32000, "output": 8000}, false, 24000, 8000},
+		{"no limits reported", map[string]any{}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"large window", map[string]any{"context": 1000000, "output": 64000}, false, memops.DefaultTokenCeiling, memops.DefaultResponseReserveTokens},
+		{"window at the reserve", map[string]any{"context": 8000, "output": 8000}, true, 0, 0},
+		{"window below the default reserve", map[string]any{"context": memops.DefaultResponseReserveTokens - 1}, true, 0, 0},
+		{"zero window reported", map[string]any{"context": 0}, true, 0, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -767,4 +769,74 @@ func TestComposeFromIndexesTurnStart(t *testing.T) {
 			t.Errorf("composed = %v, from = %d; want from 2, the last user message", ans.Composed, ans.From)
 		}
 	})
+}
+
+// TestPluginWireFixtures posts the bodies the plugin's own tests pin for
+// one captured read-then-edit turn, in capture order. It fails when the
+// service refuses one, or reads one otherwise than the plugin meant: the
+// turn does not open on the prompt's message, a tool result is not
+// applied as the file source it names, or the turn does not close.
+func TestPluginWireFixtures(t *testing.T) {
+	names, err := filepath.Glob(filepath.Join("..", "..", "opencode-plugin", "testdata", "wire", "*.json"))
+	if err != nil || len(names) == 0 {
+		t.Fatalf("wire fixtures: %v, %d found", err, len(names))
+	}
+	h := newHarness(t)
+	if err := os.WriteFile(filepath.Join(h.dir, "notes.txt"), []byte("Shopping list\neggs\nflour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var captureDir, promptMsg, promptText string
+	var wantSources []string
+	h.rec.emitted = nil
+	for _, name := range names {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// The fixtures hold the capture machine's project directory.
+		if d, ok := body["directory"].(string); ok {
+			captureDir = d
+			body["directory"] = h.dir
+		}
+		if p, ok := body["path"].(string); ok && captureDir != "" && strings.HasPrefix(p, captureDir+"/") {
+			body["path"] = filepath.Join(h.dir, strings.TrimPrefix(p, captureDir+"/"))
+		}
+		_, route, _ := strings.Cut(strings.TrimSuffix(filepath.Base(name), ".json"), "-")
+		if w := h.serve(route, body); w.Code != http.StatusOK {
+			t.Fatalf("%s refused: %d %s", filepath.Base(name), w.Code, w.Body.String())
+		}
+		switch route {
+		case "prompt":
+			promptMsg, promptText = body["messageID"].(string), body["text"].(string)
+		case "compose":
+			if h.svc.open == nil || h.svc.open.userMsgID != promptMsg {
+				t.Fatalf("%s: no turn open on the prompt's message %s", filepath.Base(name), promptMsg)
+			}
+		case "tool":
+			wantSources = append(wantSources, body["source"].(string))
+		}
+	}
+
+	var applied []string
+	for _, d := range h.rec.emitted {
+		if d.Source == memops.SourceFSRead || d.Source == memops.SourceFSWrite {
+			if d.Meta["path"] != "notes.txt" {
+				t.Errorf("%s delta path = %q; want notes.txt", d.Source, d.Meta["path"])
+			}
+			applied = append(applied, d.Source)
+		}
+	}
+	if len(wantSources) != 2 || !slices.Equal(applied, wantSources) {
+		t.Errorf("applied file sources = %v; want both tool results' %v", applied, wantSources)
+	}
+	if h.svc.open != nil {
+		t.Fatal("the turn did not close")
+	}
+	if !slices.ContainsFunc(h.history(), func(m model.Message) bool { return m.Role == "user" && m.Content == promptText }) {
+		t.Errorf("history holds no user message %q", promptText)
+	}
 }

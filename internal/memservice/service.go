@@ -244,10 +244,10 @@ func (s *Service) CloseHostChannel() {
 	}
 }
 
-// Handler routes the plugin's calls, one path per hook or event kind,
+// oldHandler routes the old hook calls, one path per hook or event kind,
 // and the host channel's long-poll and result post where embedding is
 // configured.
-func (s *Service) Handler() http.Handler {
+func (s *Service) oldHandler() http.Handler {
 	mux := http.NewServeMux()
 	routes := map[string]func(context.Context, envelope) (any, error){
 		"setup":      s.setup,
@@ -566,11 +566,11 @@ func ceilingFor(limit modelLimit) (tokenCeiling, reserve int, err error) {
 		reserve = min(reserve, limit.Output)
 	}
 	tokenCeiling = memops.DefaultTokenCeiling
-	if limit.Context > 0 {
-		if limit.Context <= reserve {
-			return 0, 0, fmt.Errorf("model context limit %d is at or below the output reserve %d", limit.Context, reserve)
+	if c := limit.Context; c != nil {
+		if *c <= reserve {
+			return 0, 0, fmt.Errorf("model context limit %d is at or below the output reserve %d", *c, reserve)
 		}
-		tokenCeiling = min(tokenCeiling, limit.Context-reserve)
+		tokenCeiling = min(tokenCeiling, *c-reserve)
 	}
 	return tokenCeiling, reserve, nil
 }

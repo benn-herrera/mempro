@@ -26,9 +26,9 @@ type protocolCall struct {
 	handle   func(context.Context, callHead, json.RawMessage) (any, error)
 }
 
-// callHandler routes the protocol calls, one path per call, and the host
+// Handler routes the protocol calls, one path per call, and the host
 // channel's long-poll and result post where embedding is configured.
-func (s *Service) callHandler() http.Handler {
+func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	calls := map[string]protocolCall{
 		"connect":        {[]string{"hostVersion"}, s.connectCall},

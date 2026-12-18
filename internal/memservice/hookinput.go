@@ -21,10 +21,12 @@ type envelope struct {
 }
 
 // modelLimit is the requesting model's limits from opencode's model
-// domain; zero means not reported.
+// domain. An absent context is not reported; a reported one is checked
+// against the output reserve, however small. An output of zero is not
+// reported.
 type modelLimit struct {
-	Context int `json:"context"`
-	Output  int `json:"output"`
+	Context *int `json:"context"`
+	Output  int  `json:"output"`
 }
 
 type promptInput struct {

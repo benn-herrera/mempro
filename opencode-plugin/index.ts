@@ -1,13 +1,14 @@
-// mempro's opencode plugin: forwards opencode's hooks and session events to the memory service
-// (`mempro serve`) and applies its answers. A call that fails, times out or is refused leaves the
-// hook input as opencode built it.
+// mempro's opencode plugin: translates opencode's hooks and session events into the memory service's
+// (`mempro serve`) protocol calls and applies its answers. A call that fails, times out or is refused
+// leaves the hook input as opencode built it.
 //
 // Written against the host's Effect plugin API: effects run on opencode's own fibers, so
 // `Effect.log*` lands in opencode's log, which the Promise API offers no route to. `effect` and
 // `@opencode/plugin` are the modules the host supplies to every plugin; nothing else is imported.
-import { Cause, Effect, Stream } from "effect"
+import { Cause, Deferred, Effect, Stream } from "effect"
 import type { Plugin } from "@opencode/plugin/effect"
 import type { SessionContext, SessionRequestMessage } from "@opencode/plugin/effect/session"
+import type { ToolHooks } from "@opencode/plugin/effect/tool"
 
 // The memory service's default address; a Go test of the service compares this literal with its own.
 const DEFAULT_SERVICE_ADDR = "127.0.0.1:47820"
@@ -19,10 +20,10 @@ const EVENT_RETRY_WAITS_MS = [1_000, 2_000, 4_000] as const
 // The service holds a long-poll for up to 25 s; the poll's own timeout must outlast that.
 const POLL_TIMEOUT_MS = 35_000
 const POLL_RETRY_MS = 1_000
-// A setup that gets no HTTP answer is re-posted after a wait that starts at the first and doubles up
-// to the last.
-const SETUP_RETRY_FIRST_MS = 1_000
-const SETUP_RETRY_MAX_MS = 30_000
+// A connect that gets no answer is re-posted after a wait that starts at the first and doubles up to
+// the last.
+const CONNECT_RETRY_FIRST_MS = 1_000
+const CONNECT_RETRY_MAX_MS = 30_000
 const CHANNEL_REFUSED_WAIT_MS = 60_000
 // Configured providers set up after this plugin, so the embedding model may be listed late.
 const MODEL_WAIT_MS = 30_000
@@ -30,6 +31,17 @@ const MODEL_WAIT_STEP_MS = 1_000
 // Ends an embed call that hangs, so its fiber does not run for the plugin's lifetime; the service has
 // stopped waiting for the result by then.
 const EMBED_TIMEOUT_MS = 120_000
+
+// opencode's automatic compaction comes due once a request leaves less than this share of the model's
+// input window free, or this many tokens where that is more.
+const COMPACTION_RESERVE_SHARE = 0.15
+const COMPACTION_RESERVE_MIN = 16_000
+
+// A session's checkpoint compaction is due once this many of its turns have closed since its last one.
+export const CHECKPOINT_CADENCE = 8
+// The summary every compaction stores, so none makes a model request; the plugin drops its compaction
+// part on replay.
+export const CHECKPOINT_SUMMARY = "mempro checkpoint compaction"
 
 // Registered by opencode's cross-session tool plugin; removed so no request offers them.
 const WITHHELD_TOOLS = ["opencode_session_create", "opencode_session_prompt"] as const
@@ -40,28 +52,88 @@ const FORWARDED_EVENTS = [
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
+  "session.compaction.ended",
 ] as const
 
-const MESSAGE_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant", "tool"])
+// The fields of opencode's session events that the plugin reads.
+export type ForwardedEvent =
+  | {
+      readonly type: "session.text.ended"
+      readonly data: { readonly sessionID: string; readonly assistantMessageID: string; readonly text: string }
+    }
+  | {
+      readonly type: "session.step.ended"
+      readonly data: {
+        readonly sessionID: string
+        readonly assistantMessageID: string
+        readonly tokens?: {
+          readonly input: number
+          readonly output: number
+          readonly cache: { readonly read: number; readonly write: number }
+        }
+      }
+    }
+  | {
+      readonly type:
+        | "session.execution.succeeded"
+        | "session.execution.failed"
+        | "session.execution.interrupted"
+        | "session.compaction.ended"
+      readonly data: { readonly sessionID: string }
+    }
 
 type SystemPart = SessionContext["system"][number]
+type MessagePart = SessionRequestMessage["content"][number]
+type ToolExecuteAfter = ToolHooks["execute.after"]
 
-type ContextAnswer =
+export interface TranscriptEntry {
+  readonly id: string
+  readonly role: "user" | "assistant" | "other"
+  readonly text: string
+  readonly toolCalls: readonly string[]
+}
+
+// The model's limits as opencode's model domain lists them.
+export interface ModelLimits {
+  readonly context: number
+  readonly input?: number
+  readonly output: number
+}
+
+export interface ComposeLimit {
+  readonly context?: number
+  readonly output?: number
+}
+
+interface HistoryEntry {
+  readonly role: string
+  readonly text: string
+}
+
+export type ComposeAnswer =
   | { readonly composed: false }
   | {
       readonly composed: true
-      readonly system: SystemPart[]
-      readonly messages: SessionRequestMessage[]
-      readonly tools: SessionContext["tools"]
+      readonly workingSet: string
+      readonly history: readonly HistoryEntry[]
+      readonly from: number
+      readonly bounded: Readonly<Record<string, string>>
       readonly maxTokens: number
     }
+
+export interface ComposedRequest {
+  readonly system: SystemPart[]
+  readonly messages: SessionRequestMessage[]
+  readonly tools: SessionContext["tools"]
+  readonly maxTokens: number
+}
 
 // `status` is absent where no answer arrived (a transport error or timeout).
 export type PostResult =
   | { readonly ok: true; readonly status: number; readonly body: unknown }
   | { readonly ok: false; readonly status?: number; readonly error: string }
 
-interface SetupAnswer {
+interface ConnectAnswer {
   readonly embedding?: { readonly model: string; readonly vectorLength?: number }
 }
 
@@ -71,14 +143,6 @@ interface HostRequest {
   readonly id: string
   readonly input: string[]
   readonly purpose: "query" | "document"
-}
-
-interface Envelope {
-  readonly seq: number
-  readonly version: string
-  readonly directory?: string
-  readonly limit?: { readonly context: number; readonly output: number }
-  readonly input: unknown
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -109,7 +173,7 @@ async function post(url: string, payload: unknown, timeoutMs: number, signal?: A
   }
 }
 
-function parseSetupAnswer(body: unknown): SetupAnswer | undefined {
+function parseConnectAnswer(body: unknown): ConnectAnswer | undefined {
   if (!isRecord(body)) return undefined
   const { embedding } = body
   if (embedding === undefined) return {}
@@ -128,6 +192,12 @@ function parseHostRequest(body: unknown): HostRequest | undefined {
   return { id: body.id, input, purpose }
 }
 
+function parseTurnsSinceMark(body: unknown): number | undefined {
+  if (!isRecord(body)) return undefined
+  const n = body.turnsSinceMark
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : undefined
+}
+
 // opencode's errors for a reference that names no embedding model it can serve.
 const UNKNOWN_MODEL_ERRORS: ReadonlySet<unknown> = new Set([
   "Generate.UnsupportedModelError",
@@ -138,95 +208,189 @@ function embedErrorKind(error: unknown): "unknown-model" | "failed" {
   return isRecord(error) && UNKNOWN_MODEL_ERRORS.has(error._tag) ? "unknown-model" : "failed"
 }
 
-function parsePromptAnswer(body: unknown): "steer" | "queue" | undefined {
-  if (!isRecord(body)) return undefined
-  return body.delivery === "queue" || body.delivery === "steer" ? body.delivery : undefined
+export function connectBody(hostVersion: string) {
+  return { hostVersion }
 }
 
-function isSystemPart(value: unknown): value is SystemPart {
-  return isRecord(value) && value.type === "text" && typeof value.text === "string"
+export function promptBody(input: { readonly sessionID: string; readonly messageID: string; readonly prompt: { readonly text: string } }, directory: string) {
+  return { session: input.sessionID, directory, messageID: input.messageID, text: input.prompt.text }
 }
 
-// Checks the role and that every part names its type. The parts' other fields are opencode's own,
-// which the service returns as it received them; the history messages it adds are text parts.
-function isRequestMessage(value: unknown): value is SessionRequestMessage {
-  return (
-    isRecord(value) &&
-    MESSAGE_ROLES.has(value.role) &&
-    Array.isArray(value.content) &&
-    value.content.every((part: unknown) => isRecord(part) && typeof part.type === "string")
-  )
+function messageID(message: SessionRequestMessage): string {
+  return "id" in message && typeof message.id === "string" ? message.id : ""
 }
 
-function isToolDefinitions(value: unknown): value is SessionContext["tools"] {
-  return (
-    isRecord(value) &&
-    Object.values(value).every((def) => isRecord(def) && typeof def.description === "string" && isRecord(def.input))
-  )
-}
-
-const MEDIA_HANDLE_KEY = "mempro.media"
-
-// A media part holds opencode's `Media.Asset`, whose JSON form leaves out what opencode reads back
-// from it (`mediaType`, `kind`, `inline()`). Each one therefore travels as a handle, an index into
-// `media`, and the answer's media parts get the original object back.
-export function encodeMessageMedia(messages: readonly SessionRequestMessage[]): {
-  messages: unknown[]
-  media: unknown[]
-} {
-  const media: unknown[] = []
-  const encoded = messages.map((message) => {
-    const parts: readonly SessionRequestMessage["content"][number][] = message.content
-    if (!parts.some((part) => part.type === "media")) return message
-    const content = parts.map((part) =>
-      part.type === "media" ? { ...part, media: { [MEDIA_HANDLE_KEY]: media.push(part.media) - 1 } } : part,
-    )
-    return { ...message, content }
+export function transcriptOf(messages: readonly SessionRequestMessage[]): TranscriptEntry[] {
+  return messages.map((message) => {
+    const parts: readonly MessagePart[] = message.content
+    const role = message.role === "user" || message.role === "assistant" ? message.role : "other"
+    const text =
+      role === "assistant"
+        ? parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
+        : ""
+    const toolCalls = parts.flatMap((part) => (part.type === "tool-call" ? [part.id] : []))
+    return { id: messageID(message), role, text, toolCalls }
   })
-  return { messages: encoded, media }
 }
 
-// A media part naming no handle from `media` becomes undefined, which no request message accepts.
-function restoreMessageMedia(message: unknown, media: readonly unknown[]): unknown {
-  if (!isRecord(message) || !Array.isArray(message.content)) return message
-  const parts: readonly unknown[] = message.content
-  const content = parts.map((part) => {
-    if (!isRecord(part) || part.type !== "media") return part
-    const handle = isRecord(part.media) ? part.media[MEDIA_HANDLE_KEY] : undefined
-    if (typeof handle !== "number" || !Number.isInteger(handle) || handle < 0 || handle >= media.length) {
-      return undefined
-    }
-    return { ...part, media: media[handle] }
-  })
-  return { ...message, content }
+// `context` is the most a request may hold before opencode's automatic compaction comes due: the input
+// window, the smaller of `input` and `context` where both are set, less opencode's compaction reserve.
+// A limit opencode reports as 0 is unknown and is left out.
+export function composeLimit(limits: ModelLimits | undefined): ComposeLimit {
+  if (limits === undefined) return {}
+  const { input = 0, context, output } = limits
+  const window = input > 0 && context > 0 ? Math.min(input, context) : Math.max(input, context)
+  const reserve = Math.max(Math.floor(window * COMPACTION_RESERVE_SHARE), COMPACTION_RESERVE_MIN)
+  return {
+    ...(window > 0 ? { context: window - reserve } : {}),
+    ...(output > 0 ? { output } : {}),
+  }
 }
 
-// `media` is the table `encodeMessageMedia` returned for the same call.
-export function parseContextAnswer(body: unknown, media: readonly unknown[]): ContextAnswer | undefined {
+export function composeBody(input: SessionContext, directory: string, limit: ComposeLimit) {
+  return { session: input.sessionID, directory, limit, transcript: transcriptOf(input.messages) }
+}
+
+// `transcriptLength` is the length of the transcript the `compose` call carried.
+export function parseComposeAnswer(body: unknown, transcriptLength: number): ComposeAnswer | undefined {
   if (!isRecord(body)) return undefined
   if (body.composed === false) return { composed: false }
-  const { composed, system, tools, maxTokens } = body
-  const messages = Array.isArray(body.messages)
-    ? body.messages.map((message: unknown) => restoreMessageMedia(message, media))
-    : undefined
+  const { composed, workingSet, history, from, bounded, maxTokens } = body
   if (
     composed !== true ||
-    !Array.isArray(system) ||
-    !system.every(isSystemPart) ||
-    messages === undefined ||
-    !messages.every(isRequestMessage) ||
-    !isToolDefinitions(tools) ||
+    typeof workingSet !== "string" ||
+    !Array.isArray(history) ||
+    !history.every((h: unknown) => isRecord(h) && typeof h.role === "string" && typeof h.text === "string") ||
+    typeof from !== "number" ||
+    !Number.isInteger(from) ||
+    from < 0 ||
+    from > transcriptLength ||
+    !isRecord(bounded) ||
+    !Object.values(bounded).every((out) => typeof out === "string") ||
     typeof maxTokens !== "number" ||
     !Number.isInteger(maxTokens) ||
     maxTokens <= 0
   ) {
     return undefined
   }
-  return { composed, system, messages, tools, maxTokens }
+  return { composed, workingSet, history, from, bounded, maxTokens }
+}
+
+// The turn's message as the request carries it: the very object opencode built, or a copy that drops
+// its compaction parts and carries a bounded tool result's output in place of its own. A message left
+// with no parts is dropped.
+function turnMessage(message: SessionRequestMessage, bounded: Readonly<Record<string, string>>): SessionRequestMessage[] {
+  const parts: readonly MessagePart[] = message.content
+  const isBounded = (part: MessagePart) => part.type === "tool-result" && Object.hasOwn(bounded, part.id)
+  if (!parts.some((part) => part.type === "compaction" || isBounded(part))) return [message]
+  const content = parts.flatMap((part): MessagePart[] => {
+    if (part.type === "compaction") return []
+    if (part.type === "tool-result" && Object.hasOwn(bounded, part.id)) {
+      return [{ ...part, result: { type: "text", value: bounded[part.id] } }]
+    }
+    return [part]
+  })
+  return content.length === 0 ? [] : [{ ...message, content }]
+}
+
+export function assembleRequest(
+  input: SessionContext,
+  answer: Extract<ComposeAnswer, { composed: true }>,
+): ComposedRequest {
+  const system: SystemPart[] = [
+    { type: "text", text: [...input.system.map((part) => part.text), answer.workingSet].join("\n\n") },
+  ]
+  const history = answer.history.flatMap((h): SessionRequestMessage[] =>
+    h.text === "" ? [] : [{ role: h.role, content: [{ type: "text", text: h.text }] }],
+  )
+  const turn = input.messages
+    .slice(answer.from)
+    .flatMap((message) => (message.role === "system" ? [] : turnMessage(message, answer.bounded)))
+  const tools = Object.fromEntries(Object.entries(input.tools).filter(([name]) => name !== "subagent"))
+  return { system, messages: [...history, ...turn], tools, maxTokens: answer.maxTokens }
+}
+
+const FILE_SOURCES: Readonly<Record<string, "fs.read" | "fs.write">> = {
+  read: "fs.read",
+  write: "fs.write",
+  edit: "fs.write",
+}
+
+function toolText(input: ToolExecuteAfter): string {
+  if (input.status !== "completed") return input.error.message
+  const content = input.result.content
+  if (typeof content === "string") return content
+  return (content ?? []).flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")
+}
+
+// A file source names the path the tool input names; a result whose input names none is a tool result.
+export function toolBody(input: ToolExecuteAfter) {
+  const source = input.status === "completed" && Object.hasOwn(FILE_SOURCES, input.tool) ? FILE_SOURCES[input.tool] : undefined
+  const path = isRecord(input.input) && typeof input.input.path === "string" ? input.input.path : ""
+  const head = { session: input.sessionID, callID: input.id, text: toolText(input) }
+  return source === undefined || path === ""
+    ? { ...head, source: "tool.result" as const }
+    : { ...head, source, path }
+}
+
+export type EventCall =
+  | { readonly call: "event"; readonly body: Readonly<Record<string, unknown>> }
+  | { readonly call: "session-mark"; readonly body: { readonly session: string } }
+
+// A step event without token counts has nothing to send.
+export function eventCall(event: ForwardedEvent): EventCall | undefined {
+  const session = event.data.sessionID
+  switch (event.type) {
+    case "session.text.ended":
+      return {
+        call: "event",
+        body: { kind: "response-text", session, messageID: event.data.assistantMessageID, text: event.data.text },
+      }
+    case "session.step.ended": {
+      const tokens = event.data.tokens
+      if (tokens === undefined) return undefined
+      return {
+        call: "event",
+        body: {
+          kind: "usage",
+          session,
+          messageID: event.data.assistantMessageID,
+          input: tokens.input,
+          cacheRead: tokens.cache.read,
+          cacheWrite: tokens.cache.write,
+          output: tokens.output,
+        },
+      }
+    }
+    case "session.execution.succeeded":
+      return { call: "event", body: { kind: "ended", session, outcome: "completed" } }
+    case "session.execution.failed":
+      return { call: "event", body: { kind: "ended", session, outcome: "failed" } }
+    case "session.execution.interrupted":
+      return { call: "event", body: { kind: "ended", session, outcome: "interrupted" } }
+    case "session.compaction.ended":
+      return { call: "session-mark", body: { session } }
+    default: {
+      const unreachable: never = event
+      throw new Error(`unforwarded event ${JSON.stringify(unreachable)}`)
+    }
+  }
+}
+
+// The session title: the first line of the first user message's first text part.
+export function firstUserLine(messages: readonly SessionRequestMessage[]): string {
+  for (const message of messages) {
+    if (message.role !== "user") continue
+    const parts: readonly MessagePart[] = message.content
+    for (const part of parts) {
+      if (part.type === "text") return part.text.trim().split("\n", 1)[0] ?? ""
+    }
+  }
+  return ""
 }
 
 // Re-runs `attempt` after each wait while it gets no HTTP answer; an answer of any status ends it.
-// The service drops a re-post it already applied, so `attempt` must post the same envelope each time.
+// The service drops a re-post it already applied, so `attempt` must post the same body each time.
 export function retryUnanswered<E, R>(
   attempt: Effect.Effect<PostResult, E, R>,
   wait: (ms: number) => Effect.Effect<void> = (ms) => Effect.sleep(ms),
@@ -242,30 +406,35 @@ export function retryUnanswered<E, R>(
   })
 }
 
-// How a run of the host channel ended: the service stopped answering, or refused the poll (404 or 422).
-export type ChannelEnd = "unanswered" | "refused"
+// How a connection ended: the host channel's poll got no answer, the service refused the poll (404 or
+// 422), or a call was refused with 409 because the service holds no connect of this load.
+export type ConnectionEnd = "unanswered" | "refused" | "conflict"
 
-// Posts setup until the service answers and hands the answer to `answered`, which runs the host channel
-// where the answer names an embedding model. A channel that ends sends the loop back to setup, so a
-// restarted service is set up afresh; the loop ends when an answer starts no channel.
-export function runSetupLoop<E, R>(
-  setup: Effect.Effect<PostResult, E, R>,
-  answered: (res: PostResult) => Effect.Effect<ChannelEnd | undefined, E, R>,
+// Posts `connect` until it is answered and hands the answer to `connected`, which runs for as long as
+// the connection holds. A connect that gets no answer, or an answer that does not decode, is re-posted
+// after a wait that doubles; a connection that ends sends the loop back to `connect`, after 60 s where
+// the service refused the host channel.
+export function runConnectLoop<E, R>(
+  connect: Effect.Effect<PostResult, E, R>,
+  connected: (res: PostResult) => Effect.Effect<ConnectionEnd | undefined, E, R>,
   wait: (ms: number) => Effect.Effect<void> = (ms) => Effect.sleep(ms),
-): Effect.Effect<void, E, R> {
+): Effect.Effect<never, E, R> {
   return Effect.gen(function* () {
-    let retryMs = SETUP_RETRY_FIRST_MS
+    let retryMs = CONNECT_RETRY_FIRST_MS
     for (;;) {
-      const res = yield* setup
-      if (!res.ok && res.status === undefined) {
-        if (retryMs === SETUP_RETRY_FIRST_MS) yield* Effect.logWarning("mempro: setup unanswered", { error: res.error })
+      const res = yield* connect
+      const end = res.ok ? yield* connected(res) : undefined
+      if (end === undefined) {
+        if (retryMs === CONNECT_RETRY_FIRST_MS) {
+          yield* Effect.logWarning("mempro: connect failed", {
+            error: res.ok ? "answer does not match the wire shape" : res.error,
+          })
+        }
         yield* wait(retryMs)
-        retryMs = Math.min(retryMs * 2, SETUP_RETRY_MAX_MS)
+        retryMs = Math.min(retryMs * 2, CONNECT_RETRY_MAX_MS)
         continue
       }
-      retryMs = SETUP_RETRY_FIRST_MS
-      const end = yield* answered(res)
-      if (end === undefined) return
+      retryMs = CONNECT_RETRY_FIRST_MS
       if (end === "refused") yield* wait(CHANNEL_REFUSED_WAIT_MS)
     }
   })
@@ -278,41 +447,54 @@ const plugin: Plugin.Plugin = {
       const address = process.env.MEMPRO_SERVICE_ADDR || DEFAULT_SERVICE_ADDR
       const base = `http://${address}`
       const directory = ctx.location.directory
-      const version = ctx.app.version
+      const hostVersion = ctx.app.version
       const load = crypto.randomUUID()
       let seq = 0
       let failOpen = 0
+      // Set while a `connect` of this load is answered and its connection holds; `lost` completes when a
+      // call is refused with 409.
+      let connected = false
+      let lost = Deferred.makeUnsafe<void>()
 
-      const failedOpen = (hook: string, error: string) =>
+      const failedOpen = (call: string, error: string) =>
         Effect.suspend(() => {
           failOpen++
-          return Effect.logWarning("mempro: fail-open", { hook, failOpen, error })
+          return Effect.logWarning("mempro: fail-open", { call, failOpen, error })
         }).pipe(Effect.as(undefined))
 
-      const send = (path: string, envelope: Envelope) =>
-        Effect.promise((signal) => post(`${base}/${path}`, { ...envelope, load }, RPC_TIMEOUT_MS, signal))
+      const send = (call: string, body: { readonly seq: number }) =>
+        Effect.promise((signal) => post(`${base}/${call}`, { ...body, load }, RPC_TIMEOUT_MS, signal))
 
-      // Resolves to the parsed answer, or to undefined once the failure is counted and logged.
+      // Resolves to the parsed answer, or to undefined once the failure is counted and logged. A 409
+      // ends the connection, so the connect loop calls `connect` again.
       const settle =
-        <T>(path: string, parse: (body: unknown) => T | undefined) =>
+        <T>(call: string, parse: (body: unknown) => T | undefined) =>
         (res: PostResult): Effect.Effect<T | undefined> => {
-          if (!res.ok) return failedOpen(path, res.error)
+          if (!res.ok) {
+            if (res.status === 409 && connected) {
+              connected = false
+              Deferred.doneUnsafe(lost, Effect.void)
+            }
+            return failedOpen(call, res.error)
+          }
           const answer = parse(res.body)
-          if (answer === undefined) return failedOpen(path, "answer does not match the wire shape")
+          if (answer === undefined) return failedOpen(call, "answer does not match the wire shape")
           return Effect.succeed(answer)
         }
 
-      const call = <T>(path: string, envelope: Envelope, parse: (body: unknown) => T | undefined) =>
-        send(path, envelope).pipe(Effect.flatMap(settle(path, parse)))
+      // Sends nothing, and fails open, until a `connect` of this load is answered.
+      const call = <T>(name: string, body: { readonly seq: number }, parse: (body: unknown) => T | undefined) =>
+        Effect.suspend(() =>
+          connected ? send(name, body).pipe(Effect.flatMap(settle(name, parse))) : failedOpen(name, "not connected"),
+        )
 
       const ignoreAnswer = (): true => true
 
-      const modelLimit = (model: SessionContext["model"]) =>
+      const modelLimits = (model: SessionContext["model"]) =>
         ctx.model.list({ location: { directory } }).pipe(
-          Effect.map(({ data }) => {
-            const info = data.find((m) => m.providerID === model.providerID && m.id === model.id)
-            return info && { context: info.limit.context, output: info.limit.output }
-          }),
+          Effect.map(({ data }): ModelLimits | undefined =>
+            data.find((m) => m.providerID === model.providerID && m.id === model.id)?.limit,
+          ),
           Effect.catchCause((cause) =>
             Effect.logWarning("mempro: model limits unavailable", { error: Cause.pretty(cause) }).pipe(
               Effect.as(undefined),
@@ -345,7 +527,7 @@ const plugin: Plugin.Plugin = {
       // Takes the service's embed requests by long-poll and posts each one's vectors or error. Never fails;
       // it ends when a poll gets no HTTP answer, the service refuses the poll or has no embedding model,
       // or the plugin's scope closes. Each run is a new `instance`, which the service takes as an attach.
-      const hostChannel = (embedding: NonNullable<SetupAnswer["embedding"]>) =>
+      const hostChannel = (embedding: NonNullable<ConnectAnswer["embedding"]>) =>
         Effect.gen(function* () {
           const slash = embedding.model.indexOf("/")
           const providerID = embedding.model.slice(0, slash)
@@ -422,15 +604,28 @@ const plugin: Plugin.Plugin = {
           }
         })
 
+      // Holds the connection until a call is refused with 409 or the host channel, where the answer names
+      // an embedding model, ends.
+      const holdConnection = (answer: ConnectAnswer) =>
+        Effect.gen(function* () {
+          lost = Deferred.makeUnsafe<void>()
+          connected = true
+          yield* Effect.logInfo("mempro: connected", { hostVersion })
+          const conflict = Deferred.await(lost).pipe(Effect.as("conflict" as const))
+          const end = yield* answer.embedding === undefined
+            ? conflict
+            : Effect.race(hostChannel(answer.embedding), conflict)
+          connected = false
+          return end
+        })
+
       yield* Effect.forkScoped(
-        runSetupLoop(
-          Effect.suspend(() => send("setup", { seq: seq++, version, input: { version } })),
-          (res) =>
-            settle("setup", parseSetupAnswer)(res).pipe(
-              Effect.flatMap((answer) =>
-                answer?.embedding === undefined ? Effect.succeed(undefined) : hostChannel(answer.embedding),
-              ),
-            ),
+        runConnectLoop(
+          Effect.suspend(() => send("connect", { seq: seq++, ...connectBody(hostVersion) })),
+          (res) => {
+            const answer = res.ok ? parseConnectAnswer(res.body) : undefined
+            return answer === undefined ? Effect.succeed(undefined) : holdConnection(answer)
+          },
         ),
       )
 
@@ -445,87 +640,75 @@ const plugin: Plugin.Plugin = {
         tools: ids.join(","),
       })
 
-      yield* ctx.session.hook("prompt", (input) => {
-        const s = seq++
-        return call("prompt", { seq: s, version, directory, input }, parsePromptAnswer).pipe(
-          Effect.map((delivery) => {
-            if (delivery !== undefined) input.delivery = delivery
+      yield* ctx.session.hook("prompt", (input) =>
+        call("prompt", { seq: seq++, ...promptBody(input, directory) }, ignoreAnswer).pipe(
+          Effect.map((accepted) => {
+            if (accepted) input.delivery = "queue"
           }),
-        )
-      })
+        ),
+      )
 
       yield* ctx.session.hook("context", (input) => {
         const s = seq++
-        const { messages, media } = encodeMessageMedia(input.messages)
-        return modelLimit(input.model).pipe(
-          Effect.flatMap((limit) =>
-            call("context", { seq: s, version, directory, limit, input: { ...input, messages } }, (body) =>
-              parseContextAnswer(body, media),
-            ),
-          ),
+        return modelLimits(input.model).pipe(
+          Effect.flatMap((limits) => {
+            const body = composeBody(input, directory, composeLimit(limits))
+            return call("compose", { seq: s, ...body }, (answer) => parseComposeAnswer(answer, body.transcript.length))
+          }),
           Effect.map((answer) => {
             if (answer === undefined || !answer.composed) return
-            input.system = answer.system
-            input.messages = answer.messages
-            input.tools = answer.tools
-            input.options.maxTokens = answer.maxTokens
+            const request = assembleRequest(input, answer)
+            input.system = request.system
+            input.messages = request.messages
+            input.tools = request.tools
+            input.options.maxTokens = request.maxTokens
           }),
         )
       })
 
       yield* ctx.tool.hook("execute.after", (input) =>
-        call("tool", { seq: seq++, version, input }, ignoreAnswer).pipe(Effect.asVoid),
+        call("tool", { seq: seq++, ...toolBody(input) }, ignoreAnswer).pipe(Effect.asVoid),
       )
 
-      yield* ctx.session.hook("experimental.idle", (input) => {
-        const s = seq++
-        return call("idle", { seq: s, version, input }, (body) =>
-          isRecord(body) && typeof body.checkpoint === "boolean" ? body.checkpoint : undefined,
-        ).pipe(
-          Effect.flatMap((checkpoint) =>
-            checkpoint === true
+      yield* ctx.session.hook("experimental.idle", (input) =>
+        call("session-status", { seq: seq++, session: input.sessionID }, parseTurnsSinceMark).pipe(
+          Effect.flatMap((turns) =>
+            turns !== undefined && turns >= CHECKPOINT_CADENCE
               ? ctx.session.compact({ sessionID: input.sessionID }).pipe(
                   Effect.asVoid,
-                  Effect.catchCause((cause) => failedOpen("idle", `compact: ${Cause.pretty(cause)}`)),
+                  Effect.catchCause((cause) => failedOpen("session-status", `compact: ${Cause.pretty(cause)}`)),
                 )
               : Effect.void,
           ),
           Effect.asVoid,
-        )
-      })
+        ),
+      )
 
-      yield* ctx.session.hook("compaction", (input) => {
-        const s = seq++
-        return call("compaction", { seq: s, version, input }, (body) =>
-          isRecord(body) && isRecord(body.result) && typeof body.result.summary === "string"
-            ? body.result.summary
-            : undefined,
-        ).pipe(
-          Effect.map((summary) => {
-            if (summary !== undefined) input.result = { summary }
-          }),
-        )
-      })
+      yield* ctx.session.hook("compaction", (input) =>
+        Effect.sync(() => {
+          input.result = { summary: CHECKPOINT_SUMMARY }
+        }),
+      )
 
-      yield* ctx.session.hook("title", (input) => {
-        const s = seq++
-        return call("title", { seq: s, version, input }, (body) =>
-          isRecord(body) && typeof body.result === "string" ? body.result : undefined,
-        ).pipe(
-          Effect.map((result) => {
-            if (result !== undefined) input.result = result
-          }),
-        )
-      })
+      yield* ctx.session.hook("title", (input) =>
+        Effect.sync(() => {
+          input.result = firstUserLine(input.messages)
+        }),
+      )
 
       // Each event takes its sequence number as it is delivered; forwarding is sequential, so the
       // service sees a turn's text and step events before its execution event.
       yield* ctx.event.subscribe({ types: FORWARDED_EVENTS }).pipe(
-        Stream.runForEach((event) =>
-          retryUnanswered(send("event", { seq: seq++, version, input: event })).pipe(
-            Effect.flatMap(settle("event", ignoreAnswer)),
-          ),
-        ),
+        Stream.runForEach((event) => {
+          const translated = eventCall(event)
+          if (translated === undefined) return Effect.void
+          const body = { seq: seq++, ...translated.body }
+          return Effect.suspend(() =>
+            connected
+              ? retryUnanswered(send(translated.call, body)).pipe(Effect.flatMap(settle(translated.call, ignoreAnswer)))
+              : failedOpen(translated.call, "not connected"),
+          )
+        }),
         Effect.catchCause((cause) =>
           Effect.logWarning("mempro: event subscription ended", { error: Cause.pretty(cause) }),
         ),

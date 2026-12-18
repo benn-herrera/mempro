@@ -224,7 +224,7 @@ func (c *hostChannel) poll(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(req); err != nil {
-		_ = c.ops.Log(context.WithoutCancel(ctx), memops.LogCategorySession, "hook-refused", "hook=host/poll error="+memops.SanitizeDetail(err.Error()))
+		_ = c.ops.Log(context.WithoutCancel(ctx), memops.LogCategorySession, "call-refused", "call=host/poll error="+memops.SanitizeDetail(err.Error()))
 		c.mu.Lock()
 		_, waiting := c.waiting[req.ID]
 		delete(c.waiting, req.ID)

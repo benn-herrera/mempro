@@ -447,7 +447,7 @@ ARCHITECTURE "Model access and inference telemetry".)
 Closing the previous turn (its commit, post-commit gc and the working-set save) and the day barrier
 run inside the next prompt's hook call, under the service lock and within the plugin's 10-second
 per-RPC timeout; a slow one fails the plugin open for that prompt. Move post-commit gc and the save
-off the RPC path where crash recovery allows; size it from the `session.hook-slow` lines (`hook=`,
+off the RPC path where crash recovery allows; size it from the `session.call-slow` lines (`call=`,
 `ms=`, logged past 5 seconds). (ARCHITECTURE "Close ordering", "Failure handling".)
 
 ### B23. Shell-tool commits and shell output are not observed.

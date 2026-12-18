@@ -1,0 +1,9 @@
+{
+  "load": "wire-fixture-load",
+  "seq": 3,
+  "session": "ses_d797e913cffev6Omnk2HqFGhkq",
+  "callID": "call_1b28b03f",
+  "source": "fs.read",
+  "path": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project/notes.txt",
+  "text": "Read file /Users/benn/projects/mempro/.devpro-temp/oc-capture/project/notes.txt, lines 1-3\n1: Shopping list\n2: eggs\n3: flour"
+}

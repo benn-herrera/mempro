@@ -1,0 +1,8 @@
+{
+  "load": "wire-fixture-load",
+  "seq": 1,
+  "session": "ses_d797e913cffev6Omnk2HqFGhkq",
+  "directory": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project",
+  "messageID": "msg_286816ec8001DziKp7PfTvuK6w",
+  "text": "Read notes.txt, then use the edit tool to append the line done to it."
+}
