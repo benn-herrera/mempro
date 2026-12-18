@@ -55,9 +55,13 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
   reports an unknown model as its own error kind, which the service records against the
   attachment.
 - **Timeouts.** A query waits at most 2 seconds for its vector, well inside the plugin's 10-second
-  per-RPC timeout; a document batch waits at most 120 seconds. A query that fails or times out
+  per-RPC timeout; a document batch waits at most 120 seconds, and the plugin ends an embed call
+  at 120 seconds with a `failed` result. A query that fails or times out
   while embedding is available runs symbolic-only and logs `recall.embed-error`; a document batch
-  that fails is the accepted residual (SPEC §3.4).
+  that fails is the accepted residual (SPEC §3.4). The query text is cut to its last 8000 bytes,
+  starting at a rune boundary, so the newest content is what embeds. Each query sent through the
+  host logs `recall.query-embed ms=<n> outcome=ok|failed`: its time from hand-off to vector or
+  failure.
 
 Not built (ROADMAP B16): text generation for the summarizer, clusterer and recall judgment, which
 takes the same channel through the plugin's `experimental.generate` (an opencode plugin hook,

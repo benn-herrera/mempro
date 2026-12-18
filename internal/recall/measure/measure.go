@@ -27,6 +27,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"mempro/internal/memops"
 	"mempro/internal/model"
@@ -34,10 +35,15 @@ import (
 	"mempro/internal/recall/scoring"
 )
 
-// maxEmbedChars caps the text sent to the embedder for one thread, query,
-// or chunk. Thread bodies rarely approach this; it keeps an /embeddings
+// maxEmbedChars caps the text sent to the embedder for one thread or
+// chunk. Thread bodies rarely approach this; it keeps an /embeddings
 // request within a typical model context window.
 const maxEmbedChars = 28000
+
+// maxQueryEmbedChars caps the turn query sent to the embedder, in bytes.
+// The query embeds on the turn's critical path, so it is held well under
+// maxEmbedChars.
+const maxQueryEmbedChars = 8000
 
 // Kc is the coarse top-K: the number of threads the coarse pass selects
 // for the fine pass. Ten captures essentially all genuine
@@ -1225,7 +1231,7 @@ func (s *Service) embedQuery(ctx context.Context, queryText string) []float64 {
 	if q, ok := s.embedder.(model.QueryEmbedder); ok {
 		embed = q.EmbedQuery
 	}
-	vecs, err := embed(ctx, []string{truncateForEmbed(queryText)})
+	vecs, err := embed(ctx, []string{newestForQueryEmbed(queryText)})
 	if errors.Is(err, model.ErrEmbedderUnavailable) {
 		return nil
 	}
@@ -1841,4 +1847,18 @@ func truncateForEmbed(s string) string {
 		return s[:maxEmbedChars]
 	}
 	return s
+}
+
+// newestForQueryEmbed bounds the turn query sent to the embedder to its
+// last maxQueryEmbedChars bytes or fewer, starting at a rune boundary:
+// the query ends with its newest text.
+func newestForQueryEmbed(s string) string {
+	if len(s) <= maxQueryEmbedChars {
+		return s
+	}
+	cut := len(s) - maxQueryEmbedChars
+	for i := 1; i < utf8.UTFMax && !utf8.RuneStart(s[cut]); i++ {
+		cut++
+	}
+	return s[cut:]
 }

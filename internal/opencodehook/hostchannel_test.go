@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -248,6 +249,22 @@ func TestQueryAndDocumentEmbedDifferently(t *testing.T) {
 	}
 	if d.Purpose != "document" {
 		t.Errorf("document request purpose = %q; want document", d.Purpose)
+	}
+}
+
+// TestQueryEmbedLogsTimeAndOutcome fails when a query's time and outcome
+// go unlogged.
+func TestQueryEmbedLogsTimeAndOutcome(t *testing.T) {
+	h, url := newChannelHarness(t, "lab/embed-small")
+	attachPlugin(t, url, "i1", embedReady, vectors)
+	h.waitReason("")
+
+	if _, err := (hostEmbedder{h.svc.host}).EmbedQuery(context.Background(), []string{"where is the retry budget set"}); err != nil {
+		t.Fatalf("EmbedQuery: %v", err)
+	}
+	got := h.logLines("recall.query-embed")
+	if len(got) != 1 || !strings.Contains(got[0], "outcome=ok") || !regexp.MustCompile(`\bms=\d+\b`).MatchString(got[0]) {
+		t.Errorf("query-embed lines = %q; want one with ms=<n> and outcome=ok", got)
 	}
 }
 

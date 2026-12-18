@@ -261,12 +261,18 @@ func (c *hostChannel) result(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// embed runs one embedding request through the plugin and waits at most
-// timeout for its vectors.
-func (c *hostChannel) embed(ctx context.Context, input []string, purpose string, timeout time.Duration) ([][]float64, error) {
+// available returns an error wrapping model.ErrEmbedderUnavailable while
+// embedding through the plugin is unavailable, nil while it is.
+func (c *hostChannel) available(ctx context.Context) error {
 	if reason := c.observe(ctx); reason != "" {
-		return nil, fmt.Errorf("embedding through opencode (%s): %w", reason, model.ErrEmbedderUnavailable)
+		return fmt.Errorf("embedding through opencode (%s): %w", reason, model.ErrEmbedderUnavailable)
 	}
+	return nil
+}
+
+// embed runs one embedding request through the plugin and waits at most
+// timeout for its vectors. The caller has checked available.
+func (c *hostChannel) embed(ctx context.Context, input []string, purpose string, timeout time.Duration) ([][]float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req := &hostRequest{Kind: "embed", Embed: embedRequest{Input: input, Purpose: purpose}, reply: make(chan hostResult, 1)}
@@ -312,13 +318,28 @@ func (c *hostChannel) embed(ctx context.Context, input []string, purpose string,
 type hostEmbedder struct{ c *hostChannel }
 
 func (e hostEmbedder) Embed(ctx context.Context, texts []string) ([][]float64, error) {
+	if err := e.c.available(ctx); err != nil {
+		return nil, err
+	}
 	return e.c.embed(ctx, texts, "document", documentTimeout)
 }
 
+// EmbedQuery logs each query it sends with its duration and outcome.
 func (e hostEmbedder) EmbedQuery(ctx context.Context, texts []string) ([][]float64, error) {
+	if err := e.c.available(ctx); err != nil {
+		return nil, err
+	}
 	input := make([]string, len(texts))
 	for i, t := range texts {
 		input[i] = prompt.EmbeddingQuery(e.c.embedding.Model, t)
 	}
-	return e.c.embed(ctx, input, "query", queryTimeout)
+	start := clock.Profiling()
+	vecs, err := e.c.embed(ctx, input, "query", queryTimeout)
+	outcome := "ok"
+	if err != nil {
+		outcome = "failed"
+	}
+	ms := strconv.FormatInt(clock.Since(start).Milliseconds(), 10)
+	_ = e.c.ops.Log(context.WithoutCancel(ctx), memops.LogCategoryRecall, "query-embed", "ms="+ms+" outcome="+outcome)
+	return vecs, err
 }

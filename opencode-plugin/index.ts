@@ -22,6 +22,9 @@ const POLL_RETRY_MS = 1_000
 // Configured providers set up after this plugin, so the embedding model may be listed late.
 const MODEL_WAIT_MS = 30_000
 const MODEL_WAIT_STEP_MS = 1_000
+// Ends an embed call that hangs, so its fiber does not run for the plugin's lifetime; the service has
+// stopped waiting for the result by then.
+const EMBED_TIMEOUT_MS = 120_000
 
 // Registered by opencode's cross-session tool plugin; removed so no request offers them.
 const WITHHELD_TOOLS = ["opencode_session_create", "opencode_session_prompt"] as const
@@ -333,6 +336,15 @@ const plugin: Plugin.Plugin = {
                   ...(embedding.vectorLength === undefined ? {} : { dimensions: embedding.vectorLength }),
                 }).pipe(
                   Effect.map(({ embeddings }) => ({ id: req.id, instance, embeddings })),
+                  Effect.timeoutOrElse({
+                    duration: EMBED_TIMEOUT_MS,
+                    orElse: () =>
+                      Effect.succeed({
+                        id: req.id,
+                        instance,
+                        error: { kind: "failed", message: `embed timed out after ${EMBED_TIMEOUT_MS} ms` },
+                      }),
+                  }),
                   Effect.catchCause((cause) => {
                     const error = Cause.squash(cause)
                     return Effect.succeed({
