@@ -387,7 +387,7 @@ func TestAppendThreadTurnRetainsPastWindow(t *testing.T) {
 	if err := SaveThreadFrontmatter(paths, fm.ID, fm); err != nil {
 		t.Fatalf("SaveThreadFrontmatter: %v", err)
 	}
-	total := ThreadTurnWindow + 5
+	total := memops.ThreadTurnWindow + 5
 	for n := 1; n <= total; n++ {
 		if err := AppendThreadTurn(paths, fm.ID, n, turnExcerpt(n)); err != nil {
 			t.Fatalf("AppendThreadTurn %d: %v", n, err)
@@ -420,7 +420,7 @@ func TestReadThreadBodyWindowsOnRead(t *testing.T) {
 	if err := SaveThreadFrontmatter(paths, fm.ID, fm); err != nil {
 		t.Fatalf("SaveThreadFrontmatter: %v", err)
 	}
-	total := ThreadTurnWindow + 5
+	total := memops.ThreadTurnWindow + 5
 	for n := 1; n <= total; n++ {
 		if err := AppendThreadTurn(paths, fm.ID, n, turnExcerpt(n)); err != nil {
 			t.Fatalf("AppendThreadTurn %d: %v", n, err)
@@ -439,7 +439,7 @@ func TestReadThreadBodyWindowsOnRead(t *testing.T) {
 	if !strings.Contains(body, marker(total)) {
 		t.Errorf("assembled body missing newest turn %d", total)
 	}
-	lowestInWindow := total - ThreadTurnWindow + 1
+	lowestInWindow := total - memops.ThreadTurnWindow + 1
 	if !strings.Contains(body, marker(lowestInWindow)) {
 		t.Errorf("assembled body missing lowest in-window turn %d", lowestInWindow)
 	}
@@ -482,7 +482,7 @@ func TestExcerptsNewestFirstStopsEarly(t *testing.T) {
 
 func TestExcerptsNewestFirstWindowBound(t *testing.T) {
 	paths := newThreadHome(t)
-	total := ThreadTurnWindow + 5
+	total := memops.ThreadTurnWindow + 5
 	appendTurns(t, paths, total)
 	var got []int
 	err := ExcerptsNewestFirst(paths, "thr_1", func(e memops.ThreadExcerpt) bool {
@@ -492,9 +492,9 @@ func TestExcerptsNewestFirstWindowBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExcerptsNewestFirst: %v", err)
 	}
-	if len(got) != ThreadTurnWindow || got[0] != total || got[len(got)-1] != total-ThreadTurnWindow+1 {
+	if len(got) != memops.ThreadTurnWindow || got[0] != total || got[len(got)-1] != total-memops.ThreadTurnWindow+1 {
 		t.Fatalf("yielded %d turns, %d..%d; want %d turns, %d..%d",
-			len(got), got[0], got[len(got)-1], ThreadTurnWindow, total, total-ThreadTurnWindow+1)
+			len(got), got[0], got[len(got)-1], memops.ThreadTurnWindow, total, total-memops.ThreadTurnWindow+1)
 	}
 }
 
@@ -687,7 +687,7 @@ func TestReadDebtWindowExcerpts(t *testing.T) {
 	// total = window + 5: turns 1..5 have scrolled out; the debt window is
 	// those, immediately below the most-recent ThreadTurnWindow.
 	const extra = 5
-	total := ThreadTurnWindow + extra
+	total := memops.ThreadTurnWindow + extra
 	for turn := 1; turn <= total; turn++ {
 		if err := AppendThreadTurn(paths, id, turn, "content "+strconv.Itoa(turn)); err != nil {
 			t.Fatalf("append turn %d: %v", turn, err)
@@ -738,7 +738,7 @@ func TestReadDebtWindowExcerpts_NoScrollOut(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed frontmatter: %v", err)
 	}
-	for turn := 1; turn <= ThreadTurnWindow; turn++ { // exactly the window, nothing scrolled out
+	for turn := 1; turn <= memops.ThreadTurnWindow; turn++ { // exactly the window, nothing scrolled out
 		if err := AppendThreadTurn(paths, id, turn, "content "+strconv.Itoa(turn)); err != nil {
 			t.Fatalf("append turn %d: %v", turn, err)
 		}

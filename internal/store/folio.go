@@ -24,7 +24,7 @@ import (
 // HotExcerptTail is how many of a live thread's newest excerpts stay loose:
 // the assembly window plus the steady-state embedding-debt window below it,
 // so neither window's reader opens the folio.
-const HotExcerptTail = ThreadTurnWindow + memops.EmbeddingDebtCap
+const HotExcerptTail = memops.ThreadTurnWindow + memops.EmbeddingDebtCap
 
 // Settle crashpoints. Each fires only for a thread whose settle has work in
 // that step.

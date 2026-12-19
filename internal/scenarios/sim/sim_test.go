@@ -1071,14 +1071,14 @@ func TestIntraProbeOracle_Completeness(t *testing.T) {
 	// arbitrary "comfortably scrolled out" depth; it no longer mirrors any
 	// runtime cap (the sim-side mirror of turn.EmbeddingDebtCap is gone — the
 	// band bound now reads the exported const directly).
-	if p := probe(t, store.ThreadTurnWindow+66); !p.predictHit {
+	if p := probe(t, memops.ThreadTurnWindow+66); !p.predictHit {
 		t.Errorf("oracle predicted MISS for a deep-past early chunk re-issuing its own tags; want HIT")
 	}
 	// Recent tail — the early chunk scrolled out only a few turns ago, in the
 	// band that USED to be a debt-window blind spot. It must STILL predict a
 	// HIT: no dead zone. 8 is an arbitrary small offset
 	// just past the assembly window, not a cap reference.
-	if p := probe(t, store.ThreadTurnWindow+8); !p.predictHit {
+	if p := probe(t, memops.ThreadTurnWindow+8); !p.predictHit {
 		t.Errorf("oracle predicted MISS for an early chunk just past the assembly window (former blind spot); want HIT — completeness asserted (§3.4)")
 	}
 }

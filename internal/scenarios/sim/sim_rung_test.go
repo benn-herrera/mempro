@@ -11,7 +11,6 @@ import (
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 	"testing"
 )
@@ -1000,7 +999,7 @@ func assertCompletenessFloor(t *testing.T, label string, m metricsBlob, policy g
 			"thread accrued %d turn-excerpts, below the %d (ThreadTurnWindow %d + EmbeddingDebtCap %d) needed to scroll "+
 			"a probe target into the flush-lag dead zone; no dead-zone probe is structurally possible at this span. A "+
 			"span of %s would qualify. (dead-zone tally %d/%d — expected 0/0)",
-			label, mainTurns, qualify, store.ThreadTurnWindow, turn.EmbeddingDebtCap, spanNote, hit, total)
+			label, mainTurns, qualify, memops.ThreadTurnWindow, turn.EmbeddingDebtCap, spanNote, hit, total)
 		return
 	}
 
@@ -1020,7 +1019,7 @@ func assertCompletenessFloor(t *testing.T, label string, m metricsBlob, policy g
 // crosses ThreadTurnWindow, but requiring the full window+cap ensures a real
 // dead-zone band exists before the anti-vacuity gate is willing to FAIL on zero.
 func completenessQualifyThreshold() int {
-	return store.ThreadTurnWindow + turn.EmbeddingDebtCap
+	return memops.ThreadTurnWindow + turn.EmbeddingDebtCap
 }
 
 // completenessSpanQualifies is the PURE B1 span-conditionality predicate

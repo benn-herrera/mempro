@@ -417,7 +417,7 @@ func pastWindowFixture(t *testing.T, paths MemproPaths) int {
 	t.Helper()
 	applyEvents(t, paths, 1, writeEvent("old.go", "old\n"), writeEvent("shared-old.go", "shared\n"))
 	applyEvents(t, paths, 10, writeEvent("new.go", "new\n"), writeEvent("shared-new.go", "shared\n"))
-	return ThreadTurnWindow + 5
+	return memops.ThreadTurnWindow + 5
 }
 
 func TestPruneTrackedFilesDropsEntriesPastWindow(t *testing.T) {

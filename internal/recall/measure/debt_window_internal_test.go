@@ -56,7 +56,7 @@ func TestRecall_DebtWindowCompleteness(t *testing.T) {
 	// below the window; with total = window+cap, the oldest 16 (turns 1..16)
 	// are exactly that debt window. Turn 8 carries a unique token that the
 	// probe matches and that appears nowhere else.
-	const total = store.ThreadTurnWindow + 16
+	const total = memops.ThreadTurnWindow + 16
 	const debtTurn = 8
 	const probeToken = "quasarxyz"
 	excerpts := make(map[int]string, total)
@@ -162,7 +162,7 @@ func TestRecall_NoDebtWindow_NoExtraPass(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed thread: %v", err)
 	}
-	const total = store.ThreadTurnWindow + 16
+	const total = memops.ThreadTurnWindow + 16
 	const probeToken = "quasarxyz"
 	for turn := 1; turn <= total; turn++ {
 		text := fmt.Sprintf("turn %d generic filler %d", turn, turn)

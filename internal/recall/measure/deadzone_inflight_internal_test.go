@@ -123,7 +123,7 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 			}
 			// debtCap scrolled-out excerpts (turns 1..debtCap) below a full
 			// assembly window — the state at the instant the cap-flush fires.
-			total := store.ThreadTurnWindow + debtCap
+			total := memops.ThreadTurnWindow + debtCap
 			texts := seedDeadZoneThread(t, paths, "thr_1", total, probeTurn, probeToken)
 
 			ge := &gatedEmbedder{
@@ -202,7 +202,7 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 				}
 			}
 			t.Fatalf("turn %d (in-flight, unembedded, below the newest-cap lexical band) is unfindable while %d excerpts are unflushed — SPEC §3.4 forbids this dead zone (results=%+v)",
-				probeTurn, next-store.ThreadTurnWindow, results)
+				probeTurn, next-memops.ThreadTurnWindow, results)
 		})
 	}
 }

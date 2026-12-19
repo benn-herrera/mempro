@@ -13,7 +13,6 @@ import (
 	"mempro/internal/dedup"
 	"mempro/internal/memops"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // Topic-tag protocol recovery surface. When an LLM response omits the
@@ -652,7 +651,7 @@ func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRec
 	// assembled context (it stays retained on disk for the recall fine
 	// tier). Signal that scroll-out so the debt counter can trigger a
 	// flush. Inert when no embedder is installed.
-	if owner && mergeTurn > store.ThreadTurnWindow {
+	if owner && mergeTurn > memops.ThreadTurnWindow {
 		recordExcerptScrollOut(state, threadID)
 	}
 	act := "engaged"

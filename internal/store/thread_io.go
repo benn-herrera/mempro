@@ -21,20 +21,6 @@ import (
 // YAML frontmatter block at the head of every thread.md file.
 const thrFrontmatterDelimiter = "---"
 
-// ThreadTurnWindow is the ASSEMBLY window: the count of a thread's
-// most-recent turn-excerpts that ReadThreadBody assembles into the live
-// body (the Layer-B byte budget is calibrated to it). It governs only
-// *assembly into context* — NOT on-disk retention. Every turn-excerpt
-// is retained past this window; the retained set is the durable
-// decision-class content the chunk-level recall index embeds for
-// intra-thread recall of early content. Retention is therefore decoupled
-// from the assembly window.
-//
-// v0.1 best-guess calibration: 512 turn-excerpts is a generous assembly
-// window; the distilled symbol memory persists in frontmatter
-// history_symbols. Calibratable against six-month-sim data.
-const ThreadTurnWindow = 512
-
 // turnFileDigits is the zero-padding width of a turn-excerpt filename:
 // turns/0000024.md. Seven digits comfortably covers any thread's
 // lifetime turn count.
@@ -217,12 +203,12 @@ func ReadThreadBody(paths MemproPaths, threadID string, byteBudget int) (string,
 // window — at most its ThreadTurnWindow most recent — newest first, until
 // yield returns false. An excerpt is read only when it is reached.
 func ExcerptsNewestFirst(paths MemproPaths, threadID string, yield func(memops.ThreadExcerpt) bool) error {
-	refs, err := threadExcerptRefs(paths, threadID, ThreadTurnWindow)
+	refs, err := threadExcerptRefs(paths, threadID, memops.ThreadTurnWindow)
 	if err != nil {
 		return err
 	}
 	turnsDir := ThreadTurnsDir(paths, threadID)
-	for i := len(refs) - 1; i >= max(0, len(refs)-ThreadTurnWindow); i-- {
+	for i := len(refs) - 1; i >= max(0, len(refs)-memops.ThreadTurnWindow); i-- {
 		text, err := readExcerptText(turnsDir, refs[i])
 		if err != nil {
 			return err
@@ -293,12 +279,12 @@ func ReadDebtWindowExcerpts(paths MemproPaths, threadID string, maxN int) ([]mem
 	if maxN <= 0 {
 		return nil, nil
 	}
-	refs, err := threadExcerptRefs(paths, threadID, ThreadTurnWindow+maxN)
+	refs, err := threadExcerptRefs(paths, threadID, memops.ThreadTurnWindow+maxN)
 	if err != nil {
 		return nil, fmt.Errorf("read debt-window excerpts %s: %w", threadID, err)
 	}
 	// windowFloor is the lowest ordinal still inside the assembly window.
-	windowFloor := len(refs) - ThreadTurnWindow
+	windowFloor := len(refs) - memops.ThreadTurnWindow
 	if windowFloor <= 0 {
 		return nil, nil
 	}

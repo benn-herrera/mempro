@@ -86,7 +86,7 @@ func TestRecall_LexicalFloorRanksAfterScored(t *testing.T) {
 	// excerpt (no anchor), so it surfaces only via the lexical completeness
 	// floor as a Score-0 intra hit.
 	seed("thr_1", []string{"thr_1"})
-	const total = store.ThreadTurnWindow + 16
+	const total = memops.ThreadTurnWindow + 16
 	const debtTurn = 8
 	for turn := 1; turn <= total; turn++ {
 		text := fmt.Sprintf("turn %d generic filler content %d", turn, turn)

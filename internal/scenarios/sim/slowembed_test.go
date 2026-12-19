@@ -105,7 +105,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	// Seed thr_1 with exactly a full assembly window + one debt cap of excerpts —
 	// the state at the instant a cap-flush fires. probeToken lives only in
 	// probeTurn; every other turn is generic filler.
-	total := store.ThreadTurnWindow + dcap
+	total := memops.ThreadTurnWindow + dcap
 	texts := seedSlowEmbedThread(t, paths, "thr_1", total, probeTurn, probeToken)
 
 	// (1) The cap-flush the runtime fires at the debt cap. The indexer picks it up,
@@ -141,7 +141,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	// old 1×cap band) it would be classified out — the exact defect B2 fixes.
 	if !inDebtWindowDepth(depth, pending) {
 		t.Fatalf("inDebtWindowDepth(%d, pending=%d) = false — the probe target is not in the widened dead zone; "+
-			"test setup is wrong (window=%d cap=%d)", depth, pending, store.ThreadTurnWindow, dcap)
+			"test setup is wrong (window=%d cap=%d)", depth, pending, memops.ThreadTurnWindow, dcap)
 	}
 	if inDebtWindowDepth(depth, 0) {
 		t.Fatalf("inDebtWindowDepth(%d, pending=0) = true — the target is inside the plain 1×cap band, so the "+

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	"mempro/internal/memops"
 	"mempro/internal/prompt"
 	"mempro/internal/recall/scoring"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -175,8 +175,8 @@ func inDebtWindowDepth(depth, pending int) bool {
 	if pending < 0 {
 		pending = 0
 	}
-	upper := store.ThreadTurnWindow + (1+pending)*turn.EmbeddingDebtCap
-	return depth >= store.ThreadTurnWindow && depth < upper
+	upper := memops.ThreadTurnWindow + (1+pending)*turn.EmbeddingDebtCap
+	return depth >= memops.ThreadTurnWindow && depth < upper
 }
 
 // intraDepthBucket maps a turn-depth (>=1) to a LOG-SCALE bucket index, using
@@ -426,7 +426,7 @@ func (g *generator) buildIntraProbeStep() (bufStep, bool) {
 		if ch.slotIdx != queriedSlotIdx {
 			continue
 		}
-		if cur-ch.turnNumber < store.ThreadTurnWindow {
+		if cur-ch.turnNumber < memops.ThreadTurnWindow {
 			continue // still in the assembly window — not index material (I6)
 		}
 		anyScrolledOut = true

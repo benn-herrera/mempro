@@ -447,7 +447,7 @@ func seedPrunableStore(t *testing.T, a *FileAdapter) {
 		t.Fatalf("find thr_1: %v", err)
 	}
 	rec.State = memops.ThreadActive
-	rec.TurnCount = store.ThreadTurnWindow + 5
+	rec.TurnCount = memops.ThreadTurnWindow + 5
 	if err := store.UpdateSpineRecord(a.paths, rec); err != nil {
 		t.Fatalf("update thr_1: %v", err)
 	}
@@ -639,7 +639,7 @@ func TestBarrier_RepairRestoresTrackedStoreUnit(t *testing.T) {
 
 	content := editedLines(dedup.LiveDiffWindow + 4)
 	ev := []memops.FileEvent{{Kind: memops.FileEventWrite, Path: "a.go", Content: content}}
-	if _, err := store.ApplyFileEvents(a.paths, "thr_1", store.ThreadTurnWindow+5, bDay1, ev); err != nil {
+	if _, err := store.ApplyFileEvents(a.paths, "thr_1", memops.ThreadTurnWindow+5, bDay1, ev); err != nil {
 		t.Fatalf("apply today's write: %v", err)
 	}
 	blob := store.TrackedBlobPath(a.paths, "thr_1", dedup.ContentID([]byte(content)))

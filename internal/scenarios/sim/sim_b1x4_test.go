@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -128,7 +127,7 @@ func TestGatePolicyPredicates(t *testing.T) {
 // bounds read the runtime's exported constants directly, so there is a single
 // source of truth and no mirror to drift.
 func TestInDebtWindowDepth(t *testing.T) {
-	w := store.ThreadTurnWindow
+	w := memops.ThreadTurnWindow
 	dcap := turn.EmbeddingDebtCap
 	cases := []struct {
 		depth, pending int
@@ -167,7 +166,7 @@ func TestInDebtWindowDepth(t *testing.T) {
 // is derived from the public runtime constants, never a hardcoded rung list.
 func TestCompletenessFloor_SpanConditionality(t *testing.T) {
 	threshold := completenessQualifyThreshold()
-	if want := store.ThreadTurnWindow + turn.EmbeddingDebtCap; threshold != want {
+	if want := memops.ThreadTurnWindow + turn.EmbeddingDebtCap; threshold != want {
 		t.Fatalf("qualify threshold = %d, want ThreadTurnWindow+EmbeddingDebtCap = %d", threshold, want)
 	}
 

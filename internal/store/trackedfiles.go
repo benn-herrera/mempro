@@ -287,7 +287,7 @@ func PruneTrackedFiles(paths MemproPaths, threadID string, turnCount int) (Track
 		out.Skip = PruneUnreadable
 		return out, nil
 	}
-	keep := dedup.Retain(entries, turnCount, ThreadTurnWindow)
+	keep := dedup.Retain(entries, turnCount, memops.ThreadTurnWindow)
 	kept := make(map[string]bool, len(keep.Blobs)+len(keep.Diffs))
 	for id := range keep.Blobs {
 		kept[id] = true

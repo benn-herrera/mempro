@@ -1,5 +1,19 @@
 package memops
 
+// ThreadTurnWindow is the ASSEMBLY window: the count of a thread's
+// most-recent turn-excerpts that ReadThreadBody assembles into the live
+// body (the Layer-B byte budget is calibrated to it). It governs only
+// *assembly into context* — NOT on-disk retention. Every turn-excerpt
+// is retained past this window; the retained set is the durable
+// decision-class content the chunk-level recall index embeds for
+// intra-thread recall of early content. Retention is therefore decoupled
+// from the assembly window.
+//
+// v0.1 best-guess calibration: 512 turn-excerpts is a generous assembly
+// window; the distilled symbol memory persists in frontmatter
+// history_symbols. Calibratable against six-month-sim data.
+const ThreadTurnWindow = 512
+
 // EmbeddingDebtCap is the embedding debt window: the count of
 // turn-excerpts a thread may accrue scrolled-out-of-the-assembly-window
 // before the turn loop enqueues a fine-tier embedding flush of that thread
