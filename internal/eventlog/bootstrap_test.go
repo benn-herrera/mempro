@@ -9,23 +9,22 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/store"
 	"mempro/internal/version"
 )
 
 func TestLogBootstrapLine(t *testing.T) {
 	home := t.TempDir()
-	paths := store.PathsForHome(home)
+	logsDir := filepath.Join(home, "logs")
 
 	fixed := time.Date(2026, 5, 8, 2, 55, 44, 0, time.FixedZone("PDT", -7*3600))
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	if err := LogBootstrap(paths, 4); err != nil {
+	if err := LogBootstrap(home, logsDir, 4); err != nil {
 		t.Fatalf("LogBootstrap: %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(paths.LogsDir, "2026-05-08.log"))
+	data, err := os.ReadFile(filepath.Join(logsDir, "2026-05-08.log"))
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}
@@ -53,14 +52,14 @@ func TestLogBootstrapLine(t *testing.T) {
 // line and destroys both records.
 func TestLogBootstrapHealsTornTailFirst(t *testing.T) {
 	home := t.TempDir()
-	paths := store.PathsForHome(home)
+	logsDir := filepath.Join(home, "logs")
 
 	fixed := time.Date(2026, 5, 8, 2, 55, 44, 0, time.UTC)
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	day := filepath.Join(paths.LogsDir, "2026-05-08.log")
-	if err := os.MkdirAll(paths.LogsDir, 0o755); err != nil {
+	day := filepath.Join(logsDir, "2026-05-08.log")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		t.Fatalf("mkdir logs: %v", err)
 	}
 	const torn = "2026-05-08T02:00:00Z thread.engaged thr_1 turn_cou"
@@ -68,7 +67,7 @@ func TestLogBootstrapHealsTornTailFirst(t *testing.T) {
 		t.Fatalf("seed torn tail: %v", err)
 	}
 
-	if err := LogBootstrap(paths, version.CurrentHomeFormat); err != nil {
+	if err := LogBootstrap(home, logsDir, version.CurrentHomeFormat); err != nil {
 		t.Fatalf("LogBootstrap: %v", err)
 	}
 
@@ -97,15 +96,16 @@ func TestLogBootstrapCommitDegrades(t *testing.T) {
 	if version.ReadBuild().Revision != "" {
 		t.Skip("binary carries a VCS stamp; the degrade path is not observable here")
 	}
-	paths := store.PathsForHome(t.TempDir())
+	home := t.TempDir()
+	logsDir := filepath.Join(home, "logs")
 	fixed := time.Date(2026, 5, 8, 2, 55, 44, 0, time.UTC)
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	if err := LogBootstrap(paths, version.CurrentHomeFormat); err != nil {
+	if err := LogBootstrap(home, logsDir, version.CurrentHomeFormat); err != nil {
 		t.Fatalf("LogBootstrap: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(paths.LogsDir, "2026-05-08.log"))
+	data, err := os.ReadFile(filepath.Join(logsDir, "2026-05-08.log"))
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}

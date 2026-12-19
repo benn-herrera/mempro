@@ -103,11 +103,11 @@ func openHome() (*fileadapter.FileAdapter, error) {
 	// records is the EFFECTIVE revision this session runs against, not the
 	// constant — on an allow-newer open the two differ, and which one was
 	// actually opened is the forensic value of the line.
-	if err := eventlog.LogBootstrap(paths, decision.Format); err != nil {
+	if err := eventlog.LogBootstrap(paths.Home, paths.LogsDir, decision.Format); err != nil {
 		fmt.Fprintf(os.Stderr, "warn: log system.bootstrap: %v\n", err)
 	}
 	if decision.MigratedFrom != 0 {
-		if err := eventlog.Log(paths, memops.LogCategorySystem, "home-format-migrated",
+		if err := eventlog.Log(paths.LogsDir, memops.LogCategorySystem, "home-format-migrated",
 			fmt.Sprintf("from=%d to=%d", decision.MigratedFrom, decision.Format)); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: log system.home-format-migrated: %v\n", err)
 		}
@@ -129,7 +129,7 @@ func warnNewerHomeAccepted(paths store.MemproPaths, onDisk int) {
 			"         This binary does not understand the newer layout; writing to it can CORRUPT it.\n"+
 			"         Upgrade mempro instead unless you know exactly why you are doing this.\n",
 		onDisk, version.CurrentHomeFormat)
-	if err := eventlog.Log(paths, memops.LogCategorySystem, "home-format-override",
+	if err := eventlog.Log(paths.LogsDir, memops.LogCategorySystem, "home-format-override",
 		fmt.Sprintf("on-disk=%d binary=%d", onDisk, version.CurrentHomeFormat)); err != nil {
 		fmt.Fprintf(os.Stderr, "warn: log system.home-format-override: %v\n", err)
 	}

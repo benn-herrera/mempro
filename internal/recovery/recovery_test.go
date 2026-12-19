@@ -284,7 +284,7 @@ func TestCell3_HandEditNeverReset(t *testing.T) {
 func tornTurnHome(t *testing.T) (store.MemproPaths, string) {
 	t.Helper()
 	paths := newHome(t)
-	if err := eventlog.Log(paths, "system", "baseline", "committed-line"); err != nil {
+	if err := eventlog.Log(paths.LogsDir, "system", "baseline", "committed-line"); err != nil {
 		t.Fatalf("eventlog: %v", err)
 	}
 	ctx := context.Background()
@@ -308,7 +308,7 @@ func tornTurnHome(t *testing.T) (store.MemproPaths, string) {
 	}
 	writeHome(t, paths, userMDRel, committed+"TORN CANONICAL WRITE\n")
 	writeHome(t, paths, "threads/thr_99/thread.md", "in-flight debris\n")
-	if err := eventlog.Log(paths, "system", "inflight", "beyond-HEAD-line"); err != nil {
+	if err := eventlog.Log(paths.LogsDir, "system", "inflight", "beyond-HEAD-line"); err != nil {
 		t.Fatalf("eventlog: %v", err)
 	}
 	return paths, committed
@@ -1115,7 +1115,7 @@ func TestTmpSweepScope_HandCreatedPreserved(t *testing.T) {
 
 func TestLogTailHealedAdditively(t *testing.T) {
 	paths := baselineHome(t)
-	if err := eventlog.Log(paths, "system", "ok", "complete-line"); err != nil {
+	if err := eventlog.Log(paths.LogsDir, "system", "ok", "complete-line"); err != nil {
 		t.Fatalf("eventlog: %v", err)
 	}
 	// Tear the tail: append a partial line with no newline.

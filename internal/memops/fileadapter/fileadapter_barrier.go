@@ -229,7 +229,7 @@ func (a *FileAdapter) drainArchivalPressure(ctx context.Context, day int, res *m
 	// pressure the retired population cannot relieve is a standing
 	// condition the long sims must see.
 	if target := len(recs) - memops.ArchiveLowWater; archived < target {
-		_ = eventlog.Log(a.paths, memops.LogCategoryArchive, "under-drain",
+		_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryArchive, "under-drain",
 			fmt.Sprintf("spine=%d low-water=%d wanted=%d archived=%d retired-exhausted",
 				len(recs)-archived, memops.ArchiveLowWater, target, archived))
 	}
@@ -283,9 +283,9 @@ func (a *FileAdapter) pruneTrackedFiles(ctx context.Context) error {
 		}
 		switch {
 		case out.Skip != "":
-			_ = eventlog.Log(a.paths, memops.LogCategoryDedup, "prune-skip", fmt.Sprintf("thr=%s reason=%s", rec.ID, out.Skip))
+			_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryDedup, "prune-skip", fmt.Sprintf("thr=%s reason=%s", rec.ID, out.Skip))
 		case out.Files > 0:
-			_ = eventlog.Log(a.paths, memops.LogCategoryDedup, "pruned", fmt.Sprintf("thr=%s files=%d bytes=%d", rec.ID, out.Files, out.Bytes))
+			_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryDedup, "pruned", fmt.Sprintf("thr=%s files=%d bytes=%d", rec.ID, out.Files, out.Bytes))
 		}
 	}
 	return nil
@@ -1035,7 +1035,7 @@ func (a *FileAdapter) completeArchivalBatch(ctx context.Context, day int) error 
 	}
 	a.resetTurnScope()
 	for _, e := range batch {
-		_ = eventlog.Log(a.paths, archiveLogCategory, archiveActionArchived,
+		_ = eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionArchived,
 			fmt.Sprintf("thr=%s project=%s bytes=0 completed=roll-forward", e.ThrID, e.Project))
 	}
 	return nil
@@ -1105,5 +1105,5 @@ func primaryObjectBytes(paths store.MemproPaths) int64 {
 }
 
 func (a *FileAdapter) logBarrier(action, details string) {
-	_ = eventlog.Log(a.paths, memops.LogCategoryBarrier, action, details)
+	_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryBarrier, action, details)
 }

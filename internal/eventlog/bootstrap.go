@@ -6,7 +6,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/store"
 	"mempro/internal/version"
 )
 
@@ -23,7 +22,7 @@ import (
 // is knowing which one the session actually ran against. The commit
 // degrades to "unknown" on an unstamped binary rather than dropping the
 // field, so the line's shape is constant for log scrapers.
-func LogBootstrap(paths store.MemproPaths, homeFormat int) error {
+func LogBootstrap(home, logsDir string, homeFormat int) error {
 	// Heal first. This line is BY CONSTRUCTION the first event a process
 	// writes, and it lands BEFORE Reconcile — the home-format gate must
 	// precede crash recovery, so recovery's phase-0 log-tail heal has not
@@ -32,14 +31,14 @@ func LogBootstrap(paths store.MemproPaths, homeFormat int) error {
 	// which is exactly the merge HealTail exists to prevent. The heal is
 	// additive (never truncates), so the torn fragment survives on disk for
 	// Reconcile to find and report moments later.
-	if err := HealTail(filepath.Join(paths.LogsDir, dayFileName(clock.Timeline()))); err != nil {
+	if err := HealTail(filepath.Join(logsDir, dayFileName(clock.Timeline()))); err != nil {
 		return fmt.Errorf("eventlog: LogBootstrap: %w", err)
 	}
 	details := fmt.Sprintf("version=%s home-format=%d commit=%s home=%s",
 		version.Substrate,
 		homeFormat,
 		version.ReadBuild().CommitLabel(),
-		paths.Home,
+		home,
 	)
-	return Log(paths, memops.LogCategorySystem, "bootstrap", details)
+	return Log(logsDir, memops.LogCategorySystem, "bootstrap", details)
 }

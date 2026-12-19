@@ -711,5 +711,5 @@ func origLabel(eff store.Marker, present bool) string {
 // recovery that is otherwise converging (the failure itself would then
 // block every subsequent open).
 func logEvent(paths store.MemproPaths, action, details string) {
-	_ = eventlog.Log(paths, memops.LogCategoryRecovery, action, details)
+	_ = eventlog.Log(paths.LogsDir, memops.LogCategoryRecovery, action, details)
 }

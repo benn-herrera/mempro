@@ -10,22 +10,21 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/store"
 )
 
 func TestLogWritesLine(t *testing.T) {
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
+	logsDir := filepath.Join(tmp, "logs")
 
 	fixed := time.Date(2026, 5, 9, 14, 23, 5, 0, time.FixedZone("PST", -8*3600))
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	if err := Log(paths, "session", "started", "version=0.1.0"); err != nil {
+	if err := Log(logsDir, "session", "started", "version=0.1.0"); err != nil {
 		t.Fatalf("Log: %v", err)
 	}
 
-	expected := filepath.Join(paths.LogsDir, "2026-05-09.log")
+	expected := filepath.Join(logsDir, "2026-05-09.log")
 	data, err := os.ReadFile(expected)
 	if err != nil {
 		t.Fatalf("read log: %v", err)
@@ -39,7 +38,7 @@ func TestLogWritesLine(t *testing.T) {
 
 func TestLogRotatesAcrossDays(t *testing.T) {
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
+	logsDir := filepath.Join(tmp, "logs")
 
 	day1 := time.Date(2026, 5, 9, 23, 59, 30, 0, time.UTC)
 	day2 := time.Date(2026, 5, 10, 0, 0, 30, 0, time.UTC)
@@ -47,11 +46,11 @@ func TestLogRotatesAcrossDays(t *testing.T) {
 	restore := clock.SetTimeline(func() time.Time { return current })
 	defer restore()
 
-	if err := Log(paths, "system", "bootstrap", "n=1"); err != nil {
+	if err := Log(logsDir, "system", "bootstrap", "n=1"); err != nil {
 		t.Fatalf("day1 log: %v", err)
 	}
 	current = day2
-	if err := Log(paths, "system", "bootstrap", "n=2"); err != nil {
+	if err := Log(logsDir, "system", "bootstrap", "n=2"); err != nil {
 		t.Fatalf("day2 log: %v", err)
 	}
 
@@ -62,7 +61,7 @@ func TestLogRotatesAcrossDays(t *testing.T) {
 		{name: "2026-05-09.log", matches: "system.bootstrap n=1"},
 		{name: "2026-05-10.log", matches: "system.bootstrap n=2"},
 	} {
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, c.name))
+		data, err := os.ReadFile(filepath.Join(logsDir, c.name))
 		if err != nil {
 			t.Fatalf("read %s: %v", c.name, err)
 		}
@@ -74,7 +73,7 @@ func TestLogRotatesAcrossDays(t *testing.T) {
 
 func TestLogConcurrentWritersDoNotTear(t *testing.T) {
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
+	logsDir := filepath.Join(tmp, "logs")
 
 	fixed := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
 	restore := clock.SetTimeline(func() time.Time { return fixed })
@@ -89,7 +88,7 @@ func TestLogConcurrentWritersDoNotTear(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < perWriter; j++ {
-				if err := Log(paths, "test", "concurrent", "w="+strconv.Itoa(i)+" j="+strconv.Itoa(j)); err != nil {
+				if err := Log(logsDir, "test", "concurrent", "w="+strconv.Itoa(i)+" j="+strconv.Itoa(j)); err != nil {
 					t.Errorf("Log: %v", err)
 					return
 				}
@@ -98,7 +97,7 @@ func TestLogConcurrentWritersDoNotTear(t *testing.T) {
 	}
 	wg.Wait()
 
-	data, err := os.ReadFile(filepath.Join(paths.LogsDir, "2026-05-09.log"))
+	data, err := os.ReadFile(filepath.Join(logsDir, "2026-05-09.log"))
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}
@@ -116,15 +115,15 @@ func TestLogConcurrentWritersDoNotTear(t *testing.T) {
 
 func TestLogContextModified(t *testing.T) {
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
+	logsDir := filepath.Join(tmp, "logs")
 	fixed := time.Date(2026, 5, 9, 9, 0, 0, 0, time.UTC)
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	if err := LogContextModified(paths, "user.prompt", 137); err != nil {
+	if err := LogContextModified(logsDir, "user.prompt", 137); err != nil {
 		t.Fatalf("LogContextModified: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(paths.LogsDir, "2026-05-09.log"))
+	data, err := os.ReadFile(filepath.Join(logsDir, "2026-05-09.log"))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -136,7 +135,7 @@ func TestLogContextModified(t *testing.T) {
 
 func TestLogRejectsBadInput(t *testing.T) {
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
+	logsDir := filepath.Join(tmp, "logs")
 	cases := []struct {
 		name             string
 		category, action string
@@ -148,7 +147,7 @@ func TestLogRejectsBadInput(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if err := Log(paths, c.category, c.action, ""); err == nil {
+			if err := Log(logsDir, c.category, c.action, ""); err == nil {
 				t.Fatalf("expected error for %s", c.name)
 			}
 		})

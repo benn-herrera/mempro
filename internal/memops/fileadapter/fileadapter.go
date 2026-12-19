@@ -554,7 +554,7 @@ func (a *FileAdapter) EmitDelta(ctx context.Context, delta memops.Delta) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := eventlog.LogContextModified(a.paths, delta.Source, len(delta.Content)); err != nil {
+	if err := eventlog.LogContextModified(a.paths.LogsDir, delta.Source, len(delta.Content)); err != nil {
 		return fmt.Errorf("fileadapter: emit delta: %w", err)
 	}
 	a.touchTurnScope(eventlog.DayLogRel(clock.Timeline()))
@@ -566,7 +566,7 @@ func (a *FileAdapter) Log(ctx context.Context, category, action, details string)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := eventlog.Log(a.paths, category, action, details); err != nil {
+	if err := eventlog.Log(a.paths.LogsDir, category, action, details); err != nil {
 		return fmt.Errorf("fileadapter: log: %w", err)
 	}
 	// The event log is tracked and continuously appended; recording the

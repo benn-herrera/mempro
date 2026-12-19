@@ -178,7 +178,7 @@ func (a *FileAdapter) Consolidate(ctx context.Context, reason string) error {
 	if err := store.ClearMarker(a.paths); err != nil {
 		return fmt.Errorf("fileadapter: consolidate: clear marker: %w", err)
 	}
-	if err := eventlog.Log(a.paths, memops.LogCategoryConsolidate, consolidateAction,
+	if err := eventlog.Log(a.paths.LogsDir, memops.LogCategoryConsolidate, consolidateAction,
 		fmt.Sprintf("reason=%s gc=%s", reason, gcStatus)); err != nil {
 		return fmt.Errorf("fileadapter: consolidate: log: %w", err)
 	}
@@ -525,7 +525,7 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	// pressure per project even though the drain is substrate-global.
 	for _, id := range archivable {
 		c := caps[id]
-		if err := eventlog.Log(a.paths, archiveLogCategory, archiveActionArchived,
+		if err := eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionArchived,
 			fmt.Sprintf("thr=%s project=%s bytes=%d", id, c.rec.Project, c.bodySize)); err != nil {
 			return memops.ArchiveResult{}, fmt.Errorf("fileadapter: archive batch: log %s: %w", id, err)
 		}
@@ -678,7 +678,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 	}
 	a.resetTurnScope() // the recovery commit's Add(".") absorbed pending entries
 
-	if err := eventlog.Log(a.paths, archiveLogCategory, archiveActionRecovered,
+	if err := eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionRecovered,
 		fmt.Sprintf("thr=%s project=%s", thrID, rec.Project)); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: log: %w", thrID, err)
 	}
@@ -726,7 +726,7 @@ func (a *FileAdapter) recoverDriftRecord(ctx context.Context, thrID string, entr
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover drift record %s: commit: %w", thrID, err)
 	}
 	a.resetTurnScope() // the recovery commit's Add(".") absorbed pending entries
-	if err := eventlog.Log(a.paths, archiveLogCategory, archiveActionRecoveredRecord,
+	if err := eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionRecoveredRecord,
 		fmt.Sprintf("thr=%s project=%s", thrID, rec.Project)); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover drift record %s: log: %w", thrID, err)
 	}

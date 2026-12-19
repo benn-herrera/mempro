@@ -19,29 +19,28 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/store"
 )
 
 // writeMu serializes the open-append-close cycle so concurrent writers
 // from the same process do not interleave their bytes mid-line.
 var writeMu sync.Mutex
 
-// Log appends one event line to <Home>/logs/<YYYY-MM-DD>.log.
+// Log appends one event line to <logsDir>/<YYYY-MM-DD>.log.
 //
 // Creates the day's file (and the logs directory) if missing. category
 // and action are joined with "." into the event name; details is
 // free-form. category and action must be non-empty and contain no
 // whitespace; details may be empty (the line still gets a trailing
 // space-then-newline).
-func Log(paths store.MemproPaths, category, action, details string) error {
+func Log(logsDir, category, action, details string) error {
 	if category == "" || action == "" {
 		return fmt.Errorf("eventlog: category and action are required")
 	}
 	if containsSpace(category) || containsSpace(action) {
 		return fmt.Errorf("eventlog: category/action must not contain whitespace")
 	}
-	if paths.LogsDir == "" {
-		return fmt.Errorf("eventlog: MemproPaths.LogsDir is empty")
+	if logsDir == "" {
+		return fmt.Errorf("eventlog: logs directory is empty")
 	}
 
 	now := clock.Timeline()
@@ -51,13 +50,13 @@ func Log(paths store.MemproPaths, category, action, details string) error {
 		details,
 	)
 
-	dayPath := filepath.Join(paths.LogsDir, dayFileName(now))
+	dayPath := filepath.Join(logsDir, dayFileName(now))
 
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
-	if err := os.MkdirAll(paths.LogsDir, 0o755); err != nil {
-		return fmt.Errorf("eventlog: mkdir %s: %w", paths.LogsDir, err)
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		return fmt.Errorf("eventlog: mkdir %s: %w", logsDir, err)
 	}
 	f, err := os.OpenFile(dayPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -89,8 +88,8 @@ func DayLogRel(at time.Time) string {
 // is one of the delta source names ("user.prompt", "model.response",
 // "tool.result", "thread.fetched", ...); byteSize is the delta size in
 // bytes.
-func LogContextModified(paths store.MemproPaths, source string, byteSize int) error {
-	return Log(paths, "context", "modified", fmt.Sprintf("source=%s bytes=%d", source, byteSize))
+func LogContextModified(logsDir, source string, byteSize int) error {
+	return Log(logsDir, "context", "modified", fmt.Sprintf("source=%s bytes=%d", source, byteSize))
 }
 
 func containsSpace(s string) bool {

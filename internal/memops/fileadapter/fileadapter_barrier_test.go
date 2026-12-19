@@ -812,13 +812,13 @@ func TestBarrier_LifecycleTags(t *testing.T) {
 	ctx := context.Background()
 
 	// Day-N life events (clock is still pinned at bDay0 by newBarrierHome).
-	if err := eventlog.Log(a.paths, "thread", "created", "thr_created1 via=slash-topic project=prj_1"); err != nil {
+	if err := eventlog.Log(a.paths.LogsDir, "thread", "created", "thr_created1 via=slash-topic project=prj_1"); err != nil {
 		t.Fatalf("log created: %v", err)
 	}
-	if err := eventlog.Log(a.paths, "retire", "complete", "thr=thr_retired1 resolution=resolved"); err != nil {
+	if err := eventlog.Log(a.paths.LogsDir, "retire", "complete", "thr=thr_retired1 resolution=resolved"); err != nil {
 		t.Fatalf("log retire: %v", err)
 	}
-	if err := eventlog.Log(a.paths, "project", "created", "id=prj_created1 name=Fresh"); err != nil {
+	if err := eventlog.Log(a.paths.LogsDir, "project", "created", "id=prj_created1 name=Fresh"); err != nil {
 		t.Fatalf("log project: %v", err)
 	}
 
