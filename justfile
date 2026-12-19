@@ -564,6 +564,88 @@ integration-test: build
 recall-returns-evicted-thread: build
     {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test ./internal/memservice -run '^TestRecallReturnsEvictedThread_Live$' -count=1 -v -timeout {{ GOTESTTIMEOUT }}
 
+# Wipes and restages .devpro-temp/NAME/; fails, not skips, when the endpoint LIVE_ENV
+# names is unreachable or the staged opencode loads config from outside the stage.
+# Not part of `just test`.
+[doc("Stage a contained opencode + mempro environment under .devpro-temp/NAME/ for a tmux-driven live session")]
+stage-integration-test NAME: build
+    {{ LIVE_ENV }} tools/test/stage-integration-test.sh {{ quote(NAME) }}
+
+# The session-* recipes read a stage while a live session runs against it; each takes the
+# stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger
+# protocol and the files read are in the docstring of tools/test/staged_session.py.
+STAGED_SESSION := "PYTHONPATH=. python3 tools/test/staged_session.py"
+RECALL_SESSION := "PYTHONPATH=. python3 tools/test/recall_session.py"
+
+# Print the current baselines: log lines, model.response count, highest capture.
+[positional-arguments]
+session-mark NAME:
+    @{{ STAGED_SESSION }} mark "$@"
+
+# Append a ledger entry for a prompt about to be sent: ID [--text TEXT].
+[positional-arguments]
+session-ledger-add NAME *ARGS:
+    @{{ STAGED_SESSION }} ledger-add "$@"
+
+# Print the log's model.response count.
+[positional-arguments]
+session-turn-count NAME:
+    @{{ STAGED_SESSION }} turn-count "$@"
+
+# Wait for the newest ledger entry's turn to close and record its active set; exit 1 on timeout.
+[positional-arguments]
+session-wait-turn NAME *ARGS:
+    @{{ STAGED_SESSION }} wait-turn "$@"
+
+# Wait for service run N's bootstrap, plugin-connected and embed-ready lines (--run N).
+[positional-arguments]
+session-wait-ready NAME *ARGS:
+    @{{ STAGED_SESSION }} wait-ready "$@"
+
+# Wait for THREAD's vectors to be written after the newest turn's close; exit 1 on an index error.
+[positional-arguments]
+session-wait-embedded NAME *ARGS:
+    @{{ STAGED_SESSION }} wait-embedded "$@"
+
+# Print one turn's readout as JSON (--entry K; default the newest).
+[positional-arguments]
+session-turn NAME *ARGS:
+    @{{ STAGED_SESSION }} turn "$@"
+
+# CARRIES(turn, text): --text TEXT [--regex] [--entry K].
+[positional-arguments]
+session-carries NAME *ARGS:
+    @{{ STAGED_SESSION }} carries "$@"
+
+# HISTORY(turn): the history slot of the turn's first composed request (--entry K).
+[positional-arguments]
+session-history NAME *ARGS:
+    @{{ STAGED_SESSION }} history "$@"
+
+# Print a recall-session prompt's exact text (tools/test/recall-session.md).
+[positional-arguments]
+session-recall-prompt ID:
+    @{{ RECALL_SESSION }} prompt "$@"
+
+# Record the ledger entry for a recall-session prompt about to be sent; print the text to send.
+[positional-arguments]
+session-recall-begin-turn NAME ID:
+    @{{ RECALL_SESSION }} begin-turn "$@"
+
+# Whether a problem's files moved from project/<dir> to retired/<slug>/; exit 1 if not.
+[positional-arguments]
+session-recall-retire-check NAME PROBLEM:
+    @{{ RECALL_SESSION }} retire-check "$@"
+
+# Grade a recall session: write NAME's report.md and evidence/; exit 0 on PASS, 1 on FAIL.
+[positional-arguments]
+session-grade-recall NAME:
+    @{{ RECALL_SESSION }} grade "$@"
+
+# The Python tests for the scripts under tools/test/ (stdlib unittest).
+py-test python="python3":
+    PYTHONPATH=. {{ python }} -m unittest discover -s tools/test -p 'test_*.py'
+
 # Remove the compiled binary.
 clean:
     rm -f {{ BINDIR }}/mempro

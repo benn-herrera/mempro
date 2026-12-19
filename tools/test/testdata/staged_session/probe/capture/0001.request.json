@@ -1,0 +1,8 @@
+{
+  "seq": 1,
+  "time": "2026-12-19T09:49:05.811490Z",
+  "method": "GET",
+  "path": "/v1/models",
+  "headers": {"Accept": "application/json"},
+  "body": ""
+}

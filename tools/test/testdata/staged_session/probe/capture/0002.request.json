@@ -1,0 +1,36 @@
+{
+  "seq": 2,
+  "time": "2026-12-19T09:49:06.000000Z",
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "headers": {"Content-Type": "application/json"},
+  "body": {
+    "model": "Ornith-1.5-122B",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.\n\nYou are mempro — a research-assistant runtime with persistent working\nmemory across projects. The information below is your working context for\nthe current turn.\n\nTOPIC TAG REQUIREMENT\n\nBegin every response with a topic tag in this exact form, on its own line:\n\n    *topic: <thread-list> [<anchor-list>]*\n"
+      },
+      {
+        "role": "user",
+        "content": "Create two small files: notes/a.txt containing the word alpha, and notes/b.txt containing the word beta. Then read notes/a.txt back with your read tool, and finally move the notes directory to ../retired/notes-probe/ using a shell command. Keep your reply to one sentence."
+      }
+    ],
+    "tools": [
+      {"type": "function", "function": {"name": "edit"}},
+      {"type": "function", "function": {"name": "glob"}},
+      {"type": "function", "function": {"name": "grep"}},
+      {"type": "function", "function": {"name": "question"}},
+      {"type": "function", "function": {"name": "read"}},
+      {"type": "function", "function": {"name": "shell"}},
+      {"type": "function", "function": {"name": "skill"}},
+      {"type": "function", "function": {"name": "webfetch"}},
+      {"type": "function", "function": {"name": "websearch"}},
+      {"type": "function", "function": {"name": "write"}},
+      {"type": "function", "function": {"name": "execute"}}
+    ],
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "max_completion_tokens": 16384
+  }
+}

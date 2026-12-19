@@ -1,0 +1,23 @@
+2026-12-19T01:49:04-08:00 system.bootstrap version=0.2.10 home-format=4 commit=ffa8838-dirty home=/stage/mempro-home
+2026-12-19T01:49:04-08:00 recovery.begin orig=none turn= daily=present reentry=false
+2026-12-19T01:49:04-08:00 recovery.complete cells=cell-2-derived-stale reset=false stamped=0 unrepairable=0
+2026-12-19T01:49:05-08:00 session.plugin-connected host_version=0.0.0-embed-v2.6.4-202612182053
+2026-12-19T01:49:05-08:00 project.created id=prj_1 name=project
+2026-12-19T01:49:05-08:00 context.modified source=user.prompt bytes=272
+2026-12-19T01:49:06-08:00 recall.embed-ready model=reaper/Qwen3-Embedding-8B
+2026-12-19T01:49:24-08:00 model.request-usage input=6737 cache_read=0 cache_write=0 output=65 ceiling=200000 turn=1
+2026-12-19T01:49:24-08:00 context.modified source=fs.write bytes=33
+2026-12-19T01:49:25-08:00 recall.query-embed ms=1203 outcome=ok
+2026-12-19T01:49:28-08:00 model.request-usage input=3579 cache_read=3328 cache_write=0 output=42 ceiling=200000 turn=1
+2026-12-19T01:49:28-08:00 context.modified source=fs.write bytes=33
+2026-12-19T01:49:29-08:00 recall.query-embed ms=1156 outcome=ok
+2026-12-19T01:49:32-08:00 model.request-usage input=104 cache_read=6880 cache_write=0 output=29 ceiling=200000 turn=1
+2026-12-19T01:49:32-08:00 context.modified source=fs.read bytes=32
+2026-12-19T01:49:33-08:00 recall.query-embed ms=1269 outcome=ok
+2026-12-19T01:49:36-08:00 model.request-usage input=207 cache_read=6976 cache_write=0 output=38 ceiling=200000 turn=1
+2026-12-19T01:49:36-08:00 context.modified source=tool.result bytes=26
+2026-12-19T01:49:37-08:00 recall.query-embed ms=1195 outcome=ok
+2026-12-19T01:49:39-08:00 model.request-usage input=89 cache_read=7168 cache_write=0 output=49 ceiling=200000 turn=1
+2026-12-19T01:49:39-08:00 context.modified source=model.response bytes=228
+2026-12-19T01:49:39-08:00 thread.created thr_1 anchors=6 project=prj_1
+2026-12-19T01:49:39-08:00 recall.embed-error reason=no-plugin model=reaper/Qwen3-Embedding-8B

@@ -1,0 +1,31 @@
+{
+  "seq": 5,
+  "time": "2026-12-19T09:49:25.000000Z",
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "headers": {"Content-Type": "application/json"},
+  "body": {
+    "model": "Ornith-1.5-122B",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are an AI agent running in OpenCode, a coding agent harness.\n\nYou are mempro — a research-assistant runtime with persistent working\nmemory across projects.\n"
+      },
+      {
+        "role": "user",
+        "content": "Create two small files: notes/a.txt containing the word alpha, and notes/b.txt containing the word beta. Then read notes/a.txt back with your read tool, and finally move the notes directory to ../retired/notes-probe/ using a shell command. Keep your reply to one sentence."
+      },
+      {
+        "role": "assistant",
+        "content": "*topic: *new-topic* [file-creation, notes-probe, read-back, move-dir]*\n\n",
+        "tool_calls": [{"id": "call_f30da273516a34b869e707a0c9099170_0", "type": "function", "function": {"name": "write", "arguments": "{\"path\":\"notes/a.txt\",\"content\":\"alpha\\n\"}"}}]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_f30da273516a34b869e707a0c9099170_0",
+        "content": "Created file successfully: notes/a.txt"
+      }
+    ],
+    "stream": true
+  }
+}

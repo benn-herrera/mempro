@@ -1,0 +1,12 @@
+{
+  "seq": 4,
+  "time": "2026-12-19T09:49:24.500000Z",
+  "method": "POST",
+  "path": "/v1/embeddings",
+  "headers": {"Content-Type": "application/json"},
+  "body": {
+    "encoding_format": "float",
+    "model": "Qwen3-Embedding-8B",
+    "input": ["Instruct: Given the current turn of a coding agent's work, retrieve records of the agent's past work on the same or a related problem\nQuery:Create two small files"]
+  }
+}
