@@ -102,7 +102,7 @@ about 16 shared symbols to reach the 0.4 floor and 26–28 to reach the 0.65 aut
 natural-language prompt carries few or none, and composition recall adds unrelated identifiers to
 Q, lowering the score further. The simulation's recall steps are shaped to avoid this dilution
 (`internal/scenarios/sim/campaign.go`), so its recall-fidelity series do not show it. In
-symbolic-only mode (released opencode v2.6.3) SPEC §3.4's findability does not hold for a dormant
+symbolic-only mode (released opencode v2.6.4, which offers no embed route) SPEC §3.4's findability does not hold for a dormant
 thread. Open: which overlap measure scores symbolic recall. Recommended option: an asymmetric,
 specificity-weighted overlap — query-side containment weighted by symbol rarity (`symbols.jsonl`
 gives each symbol's thread count; `memops.IsHighSpecificity` exists) — with thresholds
@@ -115,7 +115,7 @@ U16, settles SPEC §1.4 and §5.5. **Decide in the next design.**
 retraction path (`internal/memservice/service.go`; `interrupted.reason` is never decoded), so a
 failed execution loses the user's prompt and the record of tool effects already on disk, as a user
 interrupt does. The first demo run logged 11 `system.turn-aborted` in about 45 turns, and
-`turn-aborted` carries no cause. opencode v2.6.3's execution events carry only `sessionID`, so they
+`turn-aborted` carries no cause. opencode v2.6.4's execution events carry only `sessionID`, so they
 cannot be matched to a turn by message ID, and a late `succeeded` can close the next turn. Open:
 what a failed execution leaves in memory, and how an execution event finds its turn. Recommended
 option: SPEC §4.3.3 distinguishes a user interrupt (retracted) from a failure (the prompt and the
@@ -157,14 +157,6 @@ retired, or marked finished by the model's tag — leaves the active set early. 
 per-step `model.request-usage` line gives each request's tokens against the ceiling.
 **Decide in the next design.**
 
-### U18 `mempro init` and an opencode config with comments
-SPEC §8.1 "opencode settings" states as the outcome that init leaves an opencode config holding
-comments as it is, names the two settings to add, and fails. ARCHITECTURE "Integration shape" and
-A12 treat keeping the comments as the intended behavior, not yet built, so an A12 executor would
-break SPEC as written. Open: which outcome SPEC §8.1 states. Recommended option: SPEC §8.1 states
-the intended outcome, the comments kept, and ARCHITECTURE "Integration shape" keeps the current
-behavior under its "Not built (ROADMAP A12)" marker. **Decide in the next design.**
-
 ## Sequence
 
 ## Part A: blocks a first usable build of the plugin route
@@ -205,8 +197,10 @@ stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot pol
 First: `newHarness` (`internal/scenarios/harness_setup.go`)
 does not run the startup reconcile that production runs, so a harness store directory's files stay
 uncommitted and crash recovery quarantines them; crash scenarios through the shared harness are
-not evidence until it does. Then: a recovery turn on a context call with no preceding prompt;
-reconcile against opencode's stored messages at service start; start order (service listening
+not evidence until it does. Then: a recovery turn on a `compose`
+call with no preceding prompt; reconcile at the plugin's first `connect` of a service run,
+against the stored turns the plugin reports in it (SPEC §1.6, §1.9; ARCHITECTURE "Service
+protocol" defines no field for them yet); start order (service listening
 before opencode, managed background server included); opencode's data home outside
 `~/.mempro/`; restart persistence per **U9**. Add a record that
 distinguishes a retraction rollback from a crash rollback, so reconcile re-ingests
@@ -407,8 +401,10 @@ The memory service never calls a model (SPEC
 model-judgment signal — is requested through opencode. The host-request channel from the service
 through the plugin to opencode and back exists and carries embeddings, but has no text-generation
 request kind, so no thread closes and nothing that needs a judgment runs under opencode. Add a
-text-generation request kind to the channel (released v2.6.3 offers `generate.text`,
-`../opencode/packages/client/src/effect/api/api.ts`) and route the judgments over it. Recall's
+text-generation request kind to the channel (the plugin context of the
+release the host side follows offers `experimental.generate.text`,
+`../opencode/packages/plugin/src/effect/plugin.ts`; its top-level `generate` is
+deprecated) and route the judgments over it. Recall's
 model-judgment signal is built under "Recall's model-judgment signal is not built" and uses this
 path; "Deterministic-only memory" would remove the need for it. (SPEC §3.5, §5.2, §5.3, §8.2.1.)
 
@@ -437,7 +433,7 @@ index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
 ### B21. The embedding query runs on the composition's critical path.
 With embedding available, each composition waits up to 2 seconds for its query vector
 (`internal/memservice/hostchannel.go` `queryTimeout`) while holding the service lock that every
-hook call takes. In the first demo run every query timeout was a reply wait, clustered with chat
+plugin call takes. In the first demo run every query timeout was a reply wait, clustered with chat
 generation on the same local inference server. Candidate: embed the query off the critical path
 and compose with a vector one step behind, which may need SPEC §3.4 wording. Re-measure the
 2-second bound from the `recall.query-embed` lines (`ms=`, `outcome=`) first. (SPEC §3.4;
@@ -456,7 +452,7 @@ Nothing produces `fs.commit` (a shell-tool commit of a tracked path) or `user.sh
 completion is admitted to the session as a synthetic message without the prompt hook, so the model
 steps that answer it compose with no turn (`session.uncaptured-request reason=no-prompt`) and
 enter no turn's record; the first demo run lost five steps so. Build both producers and give a
-shell completion a turn; the turnless composition is A8's recovery turn on a context call with no
+shell completion a turn; the turnless composition is A8's recovery turn on a `compose` call with no
 preceding prompt. (ARCHITECTURE "Event observation".)
 
 ### B24. The simulation does not drive tool steps or model text through the phases.
@@ -709,7 +705,7 @@ class. (SPEC §3.0, §3.1.)
 
 ### Encrypted at-rest storage (back of mind).
 
-### Configuration migration on system upgrade, covering opencode-held settings that `mempro init` writes as well as `~/.config/mempro/`.
+### Configuration migration on system upgrade, covering `~/.config/mempro/` and the installed plugin.
 
 ### Multi-user (v2.0; locked, not under active consideration).
 

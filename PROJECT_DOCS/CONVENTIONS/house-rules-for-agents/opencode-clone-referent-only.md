@@ -1,7 +1,7 @@
 ### opencode clone: referent only
 
 The opencode source clone at `../opencode` is read-only. Never edit it. It stays on the tag of the
-opencode release the host side follows, and moves only in the change that moves the host side to
+release the host side follows (ARCHITECTURE "Tense"), and moves only in the change that moves the host side to
 another release (SPEC §1.9).
 - **Open:** U11 — whether to adopt the rule: never place external state (an agent's data home,
   telemetry) inside the store directory or a test memory store, because crash recovery

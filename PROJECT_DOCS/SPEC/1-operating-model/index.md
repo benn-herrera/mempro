@@ -11,8 +11,7 @@ owns everything else: the terminal UI, session storage, the message data model, 
 agents, permissions, tools, providers and configuration. Where opencode has made a choice outside
 context management, mempro uses it as it is ([§1.7](1.7-opencode-storage.md)'s database cleanup is the one exception). mempro does not define interaction modes, a
 workflow, or how much the user takes part. opencode's plugins and Code Mode (opencode's way of
-letting the model call tools by writing code) work unchanged. Everything that depends on opencode
-is on the host side, and the memory service is host-neutral ([§1.9](1.9-the-host-boundary.md)). The
+letting the model call tools by writing code) work unchanged. The
 components and their wiring: ARCHITECTURE "Plugin route".
 
 An **Open:** line marks a decision not yet made; a tag such as U7, B6a or A12a names it.
