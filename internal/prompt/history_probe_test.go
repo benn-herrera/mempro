@@ -290,7 +290,8 @@ func TestHistoryPrecedentProbe_Live(t *testing.T) {
 	t.Logf("fixtures: n=%d seed=%d system bytes min/mean/max = %d/%d/%d, history-tail share=%d bytes",
 		n, probeSeed, fstats.SystemBytesMin, fstats.SystemBytesMean, fstats.SystemBytesMax, historyShareBytes())
 
-	client := model.NewHTTPClient(testsupport.ReaperURL(), testsupport.ReaperAPIKey)
+	probeChatModel := testsupport.LiveChatModel(t)
+	client := model.NewHTTPClient(testsupport.LiveURL(t), testsupport.LiveAPIKey(t))
 	testsupport.RequireModelPresent(t, func(ctx context.Context) ([]string, error) {
 		infos, err := client.ListModels(ctx)
 		if err != nil {
@@ -306,7 +307,7 @@ func TestHistoryPrecedentProbe_Live(t *testing.T) {
 	if err := os.MkdirAll(probeOutDir, 0o755); err != nil {
 		t.Fatalf("create output dir: %v", err)
 	}
-	records := loadPriorRecords(t)
+	records := loadPriorRecords(t, probeChatModel)
 
 	// Precondition: the k=0 baseline is carried from the prior probe, not
 	// re-paid — and it anchors comparability, so fixture drift is fatal.

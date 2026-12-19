@@ -437,6 +437,21 @@ cover: build recall-madlibs
     @go tool cover -func=cover.out | tail -1
 
 SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "" }
+
+# The live endpoint's settings, each overridable from the environment. There
+# is no default chat model: a live test that needs one fails naming
+# MEMPRO_LIVE_CHAT_MODEL until it is set. LIVE_ENV is the environment
+# prefix every live-test command line carries; the API key is read from its
+# file when the command runs, so the echoed line shows the file, not the key.
+LIVE_URL := env("MEMPRO_LIVE_URL", "http://reaper.local:4000/v1")
+LIVE_PROVIDER := env("MEMPRO_LIVE_PROVIDER", "reaper")
+LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-Embedding-8B")
+LIVE_CHAT_MODEL := env("MEMPRO_LIVE_CHAT_MODEL", "")
+LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat $HOME/.api_keys/reaper.key)"' \
+    + ' MEMPRO_LIVE_URL=' + quote(LIVE_URL) \
+    + ' MEMPRO_LIVE_PROVIDER=' + quote(LIVE_PROVIDER) \
+    + ' MEMPRO_LIVE_EMBEDDING_MODEL=' + quote(LIVE_EMBEDDING_MODEL) \
+    + ' MEMPRO_LIVE_CHAT_MODEL=' + quote(LIVE_CHAT_MODEL)
 DURATION := env_var_or_default("DURATION", "1w")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
@@ -456,8 +471,7 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 #   just LIVE_INFERENCE=true DURATION=1d sim          # inference-in-loop
 #   just LIVE_EMBEDDING=true LIVE_INFERENCE=true DURATION=1d sim
 # (env-var form works too: `DURATION=1d just sim`.) A live run uses the
-# `reaper` endpoint from internal/testsupport (override with
-# MEMPRO_REAPER_URL) and FAILS (not skips) if it is unreachable. Embedding-in-loop keeps the
+# endpoint LIVE_ENV names and FAILS (not skips) if it is unreachable. Embedding-in-loop keeps the
 # recall oracle valid; inference-in-loop is a SHORT behavior-validation mode
 # (oracle gates relaxed) REFUSED past a 1-sim-day cap — pass DURATION=1d
 # alongside it. SIM_WRAP wraps Darwin runs with caffeinate + taskpolicy
@@ -465,7 +479,7 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 #
 # Acceptance simulation rung walk (mock by default; see Sim Knobs above).
 sim: build recall-madlibs
-    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
+    {{ if LIVE_EMBEDDING == "true" { LIVE_ENV } else if LIVE_INFERENCE == "true" { LIVE_ENV } else { "" } }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
 
 # Shared body for sim-baseline and sim-fidelity: one test line, so the two cannot drift.
@@ -516,7 +530,7 @@ B1X4_COMPLETENESS_DURATION := env_var_or_default("B1X4_COMPLETENESS_DURATION", "
 #
 # B1: §3.4 recall-completeness floor rung (live embedder + mock inference).
 sim-completeness-rung: build recall-madlibs
-    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
+    {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration={{ B1X4_COMPLETENESS_DURATION }} -sim.live-embedding=true -sim.live-inference=false
 
 # X4/X4-PROD rung: the whole-request token CEILING. Live inference at the
@@ -527,19 +541,28 @@ sim-completeness-rung: build recall-madlibs
 #
 # X4/X4-PROD: whole-request token-ceiling rung (live inference, 1 sim-day cap).
 sim-tokenceiling-rung: build recall-madlibs
-    {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
+    {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true
 
-# Live-inference tests requiring the `reaper` provider reachable. ALWAYS
-# COMPILE (part of the normal `just test` compile); EXECUTION opts in via
-# MEMPRO_LIVE_TESTS — without it they skip, so bare `just test` compiles
-# and hits no endpoint. Under the opt-in an unreachable/misconfigured
-# endpoint is a FAILURE, not a skip. Override the endpoint with
-# MEMPRO_REAPER_URL.
+# Live-inference tests requiring the endpoint LIVE_ENV names reachable.
+# ALWAYS COMPILE (part of the normal `just test` compile); EXECUTION opts in
+# via MEMPRO_LIVE_TESTS — without it they skip, so bare `just test` compiles
+# and hits no endpoint. Under the opt-in an unset setting or an
+# unreachable/misconfigured endpoint is a FAILURE, not a skip.
 #
-# Live reaper-endpoint tests (opt-in via MEMPRO_LIVE_TESTS).
+# Live-endpoint tests (opt-in via MEMPRO_LIVE_TESTS).
 integration-test: build
-    MEMPRO_LIVE_TESTS=1 go test {{ GOPKGS }} --count=1
+    {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test {{ GOPKGS }} --count=1
+
+# Drives the memory service through the plugin's calls with scripted model
+# replies until a thread leaves the active set, then shows a prompt only it
+# answers recalls it into the composed request and engages it again. The
+# live embedder at the endpoint LIVE_ENV names answers the host's embedding
+# requests; the test fails, saying so, when it is unreachable.
+#
+# Live: a thread outside the active set is found again by recall.
+recall-returns-evicted-thread: build
+    {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test ./internal/memservice -run '^TestRecallReturnsEvictedThread_Live$' -count=1 -v -timeout {{ GOTESTTIMEOUT }}
 
 # Remove the compiled binary.
 clean:

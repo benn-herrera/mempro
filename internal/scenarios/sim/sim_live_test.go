@@ -5,9 +5,9 @@
 // TestSim; with NEITHER set (bare `just test` / `just sim`) setupLiveElements
 // returns zero values immediately — no endpoint touch — so the deterministic
 // mock acceptance gate never reaches any live code here and never skips. When
-// a toggle is on, the usable-endpoint guard runs against the `reaper` endpoint
-// from internal/testsupport (base URL overridable via MEMPRO_REAPER_URL),
-// so live mode invoked with nothing reachable is a LOUD failure, not a skip.
+// a toggle is on, the usable-endpoint guard runs against the live endpoint
+// whose settings internal/testsupport reads from the environment, so live
+// mode invoked with nothing reachable is a LOUD failure, not a skip.
 //
 // NEVER reads/writes/operates in ~/.mempro.
 
@@ -45,8 +45,7 @@ var (
 // acceptance gate path, and it must stay a no-op here (no skip, no probe).
 //
 // When a toggle is on it runs the usable-endpoint guard against the testsupport
-// `reaper` endpoint (FAIL-not-skip on an unreachable endpoint; override the
-// URL with MEMPRO_REAPER_URL). For embedding it
+// live endpoint (FAIL-not-skip on an unreachable endpoint). For embedding it
 // builds a recaller factory installing the real recall embedder (the harness
 // Prepares its index and keeps it current via the per-thread-creation
 // AddThread seam); mock inference is unchanged, so the recall oracle stays
@@ -74,15 +73,15 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 
 	// Usable-endpoint guard. Runs whenever EITHER toggle is on;
 	// a failure here is fatal (fail-not-skip).
-	url := testsupport.ReaperURL()
-	probeLiveEndpoint(t, url)
+	url, key := testsupport.LiveURL(t), testsupport.LiveAPIKey(t)
+	probeLiveEndpoint(t, url, key)
 
 	if *liveEmbedding {
+		embeddingModel := testsupport.LiveEmbeddingModel(t)
 		log.Info("sim-live: installing live §3.4 embedder — url=%s model=%s dims=native (embedding-in-loop)",
-			url, testsupport.ReaperEmbeddingModel)
+			url, embeddingModel)
 		recaller = func(ops memops.MemoryOps) measure.Recaller {
-			return measure.NewService(ops,
-				model.NewHTTPEmbedder(url, testsupport.ReaperAPIKey, testsupport.ReaperEmbeddingModel, 0))
+			return measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
 		}
 	}
 
@@ -93,8 +92,8 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 				"Requested span %s exceeds the cap %s — re-run with -sim.duration=1d (or shorter).",
 				d, liveInferenceMaxDuration)
 		}
-		liveClient = model.NewHTTPClient(url, testsupport.ReaperAPIKey)
-		liveModel = testsupport.ReaperChatModel
+		liveClient = model.NewHTTPClient(url, key)
+		liveModel = testsupport.LiveChatModel(t)
 		oracleBlind = true
 		log.Info("sim-live: installing live chat model — url=%s model=%s (inference-in-loop; "+
 			"oracle/coherence gates BLINDED, behavior-validation only)", url, liveModel)
@@ -211,9 +210,9 @@ func reportInferenceBehavior(t *testing.T, h *scenarios.Harness, d time.Duration
 //
 // It re-writes the metrics blob after Setting the series because runSimRung
 // already wrote it once; h.Metrics still holds every prior series, so the
-// re-write is the full blob plus the tag-fidelity additions. It never fails the
-// test on an embedder problem — an unreachable/unconfigured embedder degrades the
-// residue to unadjudicated (logged, counted); only a blob-rewrite fault is fatal.
+// re-write is the full blob plus the tag-fidelity additions. An unreachable
+// embedder degrades the residue to unadjudicated (logged, counted); an unset
+// live setting or a blob-rewrite fault is fatal.
 func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadConfig, liveInference bool) {
 	t.Helper()
 	if !liveInference {
@@ -240,7 +239,7 @@ func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadCo
 		}
 	}
 
-	emb := resolveGraderEmbedder(ctx) // nil when unreachable/unconfigured
+	emb := resolveGraderEmbedder(ctx, t) // nil when unreachable
 	res := gradeTagFidelity(ctx, emb, plan, observed, live, tagFidelityRankK, tagFidelityBorderlineEps)
 	res.unmatchedGroups = unmatched
 
@@ -315,20 +314,21 @@ func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadCo
 }
 
 // resolveGraderEmbedder builds the grader's OWN embedder against the testsupport
-// `reaper` endpoint — the same endpoint the sim-live install path uses —
-// WITHOUT touching the runtime Recaller (oracle independence). It is non-fatal:
-// an unreachable endpoint returns nil so the residue falls back to
+// live endpoint — the same endpoint the sim-live install path uses —
+// WITHOUT touching the runtime Recaller (oracle independence). An unreachable
+// endpoint is non-fatal: it returns nil so the residue falls back to
 // unadjudicated; a nil handle is the honest "no adjudication available" signal.
-func resolveGraderEmbedder(ctx context.Context) graderEmbedder {
-	url := testsupport.ReaperURL()
-	if err := pingLiveEndpoint(ctx, url); err != nil {
+func resolveGraderEmbedder(ctx context.Context, t *testing.T) graderEmbedder {
+	t.Helper()
+	url, key, embeddingModel := testsupport.LiveURL(t), testsupport.LiveAPIKey(t), testsupport.LiveEmbeddingModel(t)
+	if err := pingLiveEndpoint(ctx, url, key); err != nil {
 		log.Warn("tag-fidelity: grader embedder %s at %s unreachable (%v) — residue unadjudicated",
-			testsupport.ReaperEmbeddingModel, url, err)
+			embeddingModel, url, err)
 		return nil
 	}
 	log.Info("tag-fidelity: grader embedder = %s at %s dims=native (measurement-side, independent of runtime recaller)",
-		testsupport.ReaperEmbeddingModel, url)
-	return model.NewHTTPEmbedder(url, testsupport.ReaperAPIKey, testsupport.ReaperEmbeddingModel, 0)
+		embeddingModel, url)
+	return model.NewHTTPEmbedder(url, key, embeddingModel, 0)
 }
 
 // liveProbeTimeout bounds the reachability probe. A live model server
@@ -338,10 +338,10 @@ const liveProbeTimeout = 10 * time.Second
 
 // pingLiveEndpoint reports whether the endpoint at url answers a cheap
 // GET <url>/models within liveProbeTimeout.
-func pingLiveEndpoint(ctx context.Context, url string) error {
+func pingLiveEndpoint(ctx context.Context, url, key string) error {
 	pctx, cancel := context.WithTimeout(ctx, liveProbeTimeout)
 	defer cancel()
-	_, err := model.NewHTTPClient(url, testsupport.ReaperAPIKey).ListModels(pctx)
+	_, err := model.NewHTTPClient(url, key).ListModels(pctx)
 	return err
 }
 
@@ -349,11 +349,11 @@ func pingLiveEndpoint(ctx context.Context, url string) error {
 // must be REACHABLE. A probe failure is FATAL (fail-not-skip), naming the URL
 // and its override so the operator knows which endpoint is down. No key
 // material appears in any log line.
-func probeLiveEndpoint(t *testing.T, url string) {
+func probeLiveEndpoint(t *testing.T, url, key string) {
 	t.Helper()
-	if err := pingLiveEndpoint(context.Background(), url); err != nil {
+	if err := pingLiveEndpoint(context.Background(), url, key); err != nil {
 		t.Fatalf("sim-live: endpoint %s unreachable (GET /models failed: %v). "+
-			"Bring the endpoint up or point MEMPRO_REAPER_URL at a reachable one.", url, err)
+			"Bring the endpoint up or point MEMPRO_LIVE_URL at a reachable one.", url, err)
 	}
 	log.Info("sim-live: at=%s — endpoint %s usable; installing the selected live element(s)",
 		clock.Profiling().Format(time.RFC3339), url)

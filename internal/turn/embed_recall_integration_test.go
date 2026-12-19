@@ -2,8 +2,8 @@
 // ALWAYS COMPILES (no build tag) and gates EXECUTION at runtime: without
 // the live opt-in (testsupport.LiveTestsEnv) it skips, so bare `just test`
 // compiles and skips it, hitting no endpoint. Run it via
-// `just integration-test`, which sets the opt-in; it needs the `reaper`
-// provider reachable. Under the opt-in an unreachable/misconfigured
+// `just integration-test`, which sets the opt-in and the live endpoint's
+// settings. Under the opt-in an unreachable/misconfigured
 // endpoint is a FAILURE, not a skip.
 //
 // It exercises the real HTTPEmbedder end to end — measure.Service.Prepare
@@ -28,11 +28,11 @@ import (
 // a knot-theory query recalls the knot thread as the top candidate.
 func TestEmbeddingRecall_Live(t *testing.T) {
 	testsupport.RequireLive(t)
-	url := testsupport.ReaperURL()
+	url, key, embeddingModel := testsupport.LiveURL(t), testsupport.LiveAPIKey(t), testsupport.LiveEmbeddingModel(t)
 
 	// Fail fast if the configured embedding model is not actually served —
 	// a stale model ref otherwise surfaces as an opaque mid-run error.
-	client := model.NewHTTPClient(url, testsupport.ReaperAPIKey)
+	client := model.NewHTTPClient(url, key)
 	testsupport.RequireModelPresent(t, func(ctx context.Context) ([]string, error) {
 		infos, err := client.ListModels(ctx)
 		if err != nil {
@@ -43,7 +43,7 @@ func TestEmbeddingRecall_Live(t *testing.T) {
 			ids[i] = m.ID
 		}
 		return ids, nil
-	}, testsupport.ReaperEmbeddingModel)
+	}, embeddingModel)
 
 	paths, meta := newTestHome(t)
 	seedThreadWithBody(t, paths, meta.ID, "thr_1",
@@ -54,7 +54,7 @@ func TestEmbeddingRecall_Live(t *testing.T) {
 			"changes lepton flavor as it propagates, implying nonzero neutrino mass.")
 	ops := fileadapter.NewFileAdapter(paths)
 
-	svc := measure.NewService(ops, model.NewHTTPEmbedder(url, testsupport.ReaperAPIKey, testsupport.ReaperEmbeddingModel, 0))
+	svc := measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
 	err := svc.Prepare(context.Background())
 	testsupport.FailOnErr(t, "embedding recall prepare", err)
 

@@ -471,13 +471,6 @@ The event log format defines `session.started` (a service run started, with `act
 SPEC §3.11 requires a checkpoint after a project is created; the memory service takes none then.
 (ARCHITECTURE "Turn transaction and journal".)
 
-### B27. No test shows a thread outside the active set found again by recall.
-No test drives work on enough distinct problems to push a thread out of the active set
-(`layer.b-top-k`, default 3) and then shows recall finding it: a recall match on that thread, its
-content in the next composed request, and the turn engaging it. Add an integration test that does,
-run on demand by its own runner target and never as part of `just test`. (SPEC §3.1, §3.4;
-ARCHITECTURE "Recall paths (four, ordered by cost)", "Testing as the measurement instrument".)
-
 ---
 
 ## Near-term

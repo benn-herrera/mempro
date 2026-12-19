@@ -2,13 +2,9 @@
 // (no build tag) and gate EXECUTION at runtime: without the live opt-in
 // (testsupport.LiveTestsEnv) they skip, so bare `just test` compiles and
 // skips them, hitting no endpoint. Run them via `just integration-test`,
-// which sets the opt-in; they require the `reaper` provider reachable.
-// Under the opt-in an unreachable/misconfigured endpoint is a FAILURE, not
-// a skip — you explicitly asked for the live path.
-//
-// reaper coordinates default to the dev-machine address and are
-// overridable via MEMPRO_REAPER_URL. The API key is the local
-// non-metered placeholder `dummy` — no secret involved.
+// which sets the opt-in and the live endpoint's settings. Under the opt-in
+// an unreachable/misconfigured endpoint is a FAILURE, not a skip — you
+// explicitly asked for the live path.
 
 package model
 
@@ -21,7 +17,7 @@ import (
 
 func TestHTTPEmbedder_Live(t *testing.T) {
 	testsupport.RequireLive(t)
-	emb := NewHTTPEmbedder(testsupport.ReaperURL(), testsupport.ReaperAPIKey, testsupport.ReaperEmbeddingModel, 0)
+	emb := NewHTTPEmbedder(testsupport.LiveURL(t), testsupport.LiveAPIKey(t), testsupport.LiveEmbeddingModel(t), 0)
 	vecs, err := emb.Embed(context.Background(), []string{
 		"how does shear thinning affect emulsion viscosity",
 		"rheology of emulsions, pseudoplastic flow and droplet coalescence",

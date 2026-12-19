@@ -250,7 +250,8 @@ func TestExcerptGenreProbe_Live(t *testing.T) {
 	t.Logf("fixtures: n=%d seed=%d system bytes min/mean/max = %d/%d/%d",
 		n, probeSeed, fstats.SystemBytesMin, fstats.SystemBytesMean, fstats.SystemBytesMax)
 
-	client := model.NewHTTPClient(testsupport.ReaperURL(), testsupport.ReaperAPIKey)
+	probeChatModel := testsupport.LiveChatModel(t)
+	client := model.NewHTTPClient(testsupport.LiveURL(t), testsupport.LiveAPIKey(t))
 	testsupport.RequireModelPresent(t, func(ctx context.Context) ([]string, error) {
 		infos, err := client.ListModels(ctx)
 		if err != nil {
@@ -266,7 +267,7 @@ func TestExcerptGenreProbe_Live(t *testing.T) {
 	if err := os.MkdirAll(probeOutDir, 0o755); err != nil {
 		t.Fatalf("create output dir: %v", err)
 	}
-	records := loadPriorRecords(t)
+	records := loadPriorRecords(t, probeChatModel)
 
 	// Preconditions: both carried baselines exist for every fixture, and
 	// the rebuilt fixtures byte-match what the baselines saw — fixture

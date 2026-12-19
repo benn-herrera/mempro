@@ -66,10 +66,6 @@ const (
 	// down for a sanity pass via MEMPRO_PROBE_N.
 	probeN = 50
 
-	// probeChatModel is the reaper-served chat model under test — the
-	// same model the live sim uses.
-	probeChatModel = testsupport.ReaperChatModel
-
 	// probeMaxTokens mirrors the production response cap
 	// (model.DefaultRequest). It must NOT be lowered to save wall-clock:
 	// gemma-4-main is served with thinking mode on, and the reasoning
@@ -488,7 +484,7 @@ func callsPath() string {
 
 // loadPriorRecords reads the resumable call log, keeping only records that
 // match this probe's seed + model (fixtures are a pure function of seed).
-func loadPriorRecords(t *testing.T) map[string]callRecord {
+func loadPriorRecords(t *testing.T, chatModel string) map[string]callRecord {
 	t.Helper()
 	prior := make(map[string]callRecord)
 	raw, err := os.ReadFile(callsPath())
@@ -509,7 +505,7 @@ func loadPriorRecords(t *testing.T) map[string]callRecord {
 			t.Logf("skipping corrupt call-log line (will re-measure): %v", err)
 			continue
 		}
-		if rec.Seed != probeSeed || rec.Model != probeChatModel {
+		if rec.Seed != probeSeed || rec.Model != chatModel {
 			continue
 		}
 		prior[recordKey(rec.Fixture, rec.Variant)] = rec
@@ -773,7 +769,8 @@ func TestElicitationProbe_Live(t *testing.T) {
 		n, probeSeed, fstats.SystemBytesMin, fstats.SystemBytesMean, fstats.SystemBytesMax,
 		fstats.SpineLinesMin, fstats.SpineLinesMax)
 
-	client := model.NewHTTPClient(testsupport.ReaperURL(), testsupport.ReaperAPIKey)
+	probeChatModel := testsupport.LiveChatModel(t)
+	client := model.NewHTTPClient(testsupport.LiveURL(t), testsupport.LiveAPIKey(t))
 	testsupport.RequireModelPresent(t, func(ctx context.Context) ([]string, error) {
 		infos, err := client.ListModels(ctx)
 		if err != nil {
@@ -789,7 +786,7 @@ func TestElicitationProbe_Live(t *testing.T) {
 	if err := os.MkdirAll(probeOutDir, 0o755); err != nil {
 		t.Fatalf("create output dir: %v", err)
 	}
-	records := loadPriorRecords(t)
+	records := loadPriorRecords(t, probeChatModel)
 
 	// A prior recorded V3 transport error means the endpoint rejected the
 	// trailing assistant message — carry the unsupported verdict across
