@@ -12,6 +12,9 @@ What it is built from and what is new: [`THESIS.md`](THESIS.md); operating model
 
 ## Why
 
+Standard rolling window context management with intermittent compaction can be charitably
+described as peristalsis and accurately described as the output of that process.
+
 An assistant without a past cannot be a partner. Memory must be continuous — and it must be owned
 by something that does not forget.
 
@@ -129,7 +132,7 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
          "package": "@opencode/ai/providers/openai-compatible",
          "settings": {
            "baseURL": "http://<host>:<port>/v1",
-           "apiKey": "dummy",
+           "apiKey": "<api-key>",
            "timeout": false,
            "chunkTimeout": 120000
          },
@@ -162,7 +165,7 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
        "embed": {
          "name": "embed",
          "package": "@opencode/ai/providers/openai-compatible",
-         "settings": { "baseURL": "http://<host>:<port>/v1", "apiKey": "dummy" },
+         "settings": { "baseURL": "http://<host>:<port>/v1", "apiKey": "<api-key>" },
          "models": {
            "<embedding-model>": {
              "type": "embedding",

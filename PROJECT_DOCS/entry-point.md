@@ -8,6 +8,11 @@ This thesis does not:
 - Put forth project mechanisms, coding languages, or code structure – that belongs to ARCHITECTURE
 - Dictate project-specific process – that belongs to CONVENTIONS
 
+## Why
+
+An assistant without a past cannot be a partner. Memory must be continuous and it must be owned
+by something that does not forget.
+
 ## mempro in plain terms
 
 mempro is a memory system for a coding agent running under opencode. It keeps a durable record
@@ -66,6 +71,14 @@ The effect they produce together: one continuous career — work picks up across
 across projects as if there had never been a boundary.
 
 The machinery behind both is standard, and listed above. SPEC defines them.
+
+## Working with the model
+
+A model is not deterministic. mempro is deterministic wherever it can be; where a model acts, the
+goal is the best odds of desired behavior, not an impossible guarantee. Those odds are best when
+the model's role is shaped to its tendencies: actions in the form it naturally takes. A role that
+cuts against those tendencies costs on every turn and still fails. mempro gives it tools shaped
+like its hands.
 
 ## Three kinds of memory
 
