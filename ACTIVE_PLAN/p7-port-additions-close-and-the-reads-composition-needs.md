@@ -16,12 +16,24 @@
   - `internal/memops` gains:
     - `Close(ctx)`;
     - a thread's excerpts newest first, with early stop;
-    - a thread's tracked-file index, as a new `memops` entry type;
+    - a thread's tracked-file index, as `memops.TrackedFileEntry`;
     - a tracked content blob by id, and a tracked diff by id;
     - one project's digest;
-    - the directive sections for a project.
-  - The directive reader becomes one shared reader, outside both adapters. The executor names its
-    package.
+    - the directive sections for a project, as `memops.DirectiveSection`.
+  - Types move, never copied:
+    - `dedup.FileEntry` and `dedup.FileChange` become `memops.TrackedFileEntry` and
+      `memops.TrackedFileChange`, and `dedup` imports `memops` for them. `memops` keeps importing
+      only `internal/version`.
+    - `workset.DirectiveSection` becomes `memops.DirectiveSection`.
+    - Every referencing file (the `dedup.FileEntry` fact above, plus `internal/dedup`,
+      `internal/workset` and their tests) uses the moved names.
+  - New `internal/frontmatter` (`Split`, `Delimiter`), moved out of `internal/store`'s
+    `thread_io.go`, which now calls it. The shared directive reader needs the splitter, and it
+    cannot import `store`: that import would fail P19's precondition, and `store` becomes
+    unimportable once it moves under `fileadapter/internal/`.
+  - New `internal/directive`: the one shared directive reader, outside both adapters. It holds
+    `Sections(dir, project)`, the directive file-name constants, and the lenient frontmatter strip
+    that `loadDirectiveSections` and `readDirectiveBody` did. `fileadapter` calls it.
   - `fileadapter` implements each new method. Its `Close` does nothing.
 - **Tests:** none here. P8's contract suite covers these methods.
 - **Done-line:** `just build`, `just test` pass.

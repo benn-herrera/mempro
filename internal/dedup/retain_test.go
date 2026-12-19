@@ -4,15 +4,17 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"mempro/internal/memops"
 )
 
 func TestRetainWindowBoundary(t *testing.T) {
-	entries := []FileEntry{
-		{Path: "a", ID: "ida", Turn: 10, Changes: []FileChange{
+	entries := []memops.TrackedFileEntry{
+		{Path: "a", ID: "ida", Turn: 10, Changes: []memops.TrackedFileChange{
 			{From: "a0", To: "a1", Diff: true, Size: 5},
 			{From: "a1", To: "ida", Diff: false},
 		}},
-		{Path: "b", ID: "idb", Turn: 11, Changes: []FileChange{{From: "b0", To: "idb", Diff: true, Size: 3}}},
+		{Path: "b", ID: "idb", Turn: 11, Changes: []memops.TrackedFileChange{{From: "b0", To: "idb", Diff: true, Size: 3}}},
 		{Path: "c", ID: "idc", Turn: 30},
 	}
 	// turnCount − window = 10: turn 10 drops, turn 11 is kept.

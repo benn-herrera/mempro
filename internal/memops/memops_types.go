@@ -1,5 +1,7 @@
 package memops
 
+import "time"
+
 // This file holds the operation-supporting types referenced by the
 // MemoryOps interface — filters, options, working-set inputs, bootstrap
 // and verification result shapes. The domain data-model types
@@ -518,6 +520,33 @@ type FileEvent struct {
 	Kind    FileEventKind
 	Path    string
 	Content string
+}
+
+// TrackedFileEntry is one tracked path of a thread: its current content and
+// its most recent changes, oldest first.
+type TrackedFileEntry struct {
+	Path    string
+	ID      string
+	Size    int // length in bytes of the current content
+	Turn    int // excerpt number of the path's latest read or write
+	At      time.Time
+	Changes []TrackedFileChange
+}
+
+// TrackedFileChange is one content-id transition of a tracked path.
+type TrackedFileChange struct {
+	Turn     int
+	At       time.Time
+	From, To string
+	Diff     bool // whether the diff was kept at write time
+	Size     int  // the kept diff's length in bytes; 0 when Diff is false
+}
+
+// DirectiveSection is one directive source rendered as a single Layer E
+// section.
+type DirectiveSection struct {
+	Header string // e.g. "defaults", "user", "project: alpha"
+	Body   string
 }
 
 // VerifyReport aggregates the result of a Verify run.

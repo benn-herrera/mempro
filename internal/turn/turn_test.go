@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/dedup"
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
@@ -1192,7 +1191,7 @@ func TestRunPreambleBeforeTagDrivesFetchSuppressEngage(t *testing.T) {
 }
 
 // trackedEntry returns path's entry in threadID's tracked-file store.
-func trackedEntry(t *testing.T, paths store.MemproPaths, threadID, path string) (dedup.FileEntry, bool) {
+func trackedEntry(t *testing.T, paths store.MemproPaths, threadID, path string) (memops.TrackedFileEntry, bool) {
 	t.Helper()
 	entries, err := store.ReadTrackedIndex(paths, threadID)
 	if err != nil {
@@ -1203,7 +1202,7 @@ func trackedEntry(t *testing.T, paths store.MemproPaths, threadID, path string) 
 			return e, true
 		}
 	}
-	return dedup.FileEntry{}, false
+	return memops.TrackedFileEntry{}, false
 }
 
 // TestRunBuffersFileEditsIntoThreadStore — fs.read / fs.write / fs.commit

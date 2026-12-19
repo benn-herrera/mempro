@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"mempro/internal/clock"
+	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/version"
 )
@@ -126,7 +127,7 @@ func Init(paths MemproPaths, opts InitOptions) error {
 		path    string
 		content string
 	}{
-		{filepath.Join(paths.DirectivesDir, "defaults.md"), seedDefaultsMD},
+		{filepath.Join(paths.DirectivesDir, directive.DefaultsFile), seedDefaultsMD},
 		{paths.Readme, seedReadmeMD},
 	}
 	for _, s := range rewriteFiles {
@@ -152,7 +153,7 @@ func Init(paths MemproPaths, opts InitOptions) error {
 
 	// Accrual file: preserve if present. user.md holds the user's own
 	// user-wide directives; re-init cannot reconstruct it.
-	userMD := filepath.Join(paths.DirectivesDir, "user.md")
+	userMD := filepath.Join(paths.DirectivesDir, directive.UserFile)
 	createdUserMD, err := writeIfMissing(userMD, []byte(seedUserMD))
 	if err != nil {
 		return fmt.Errorf("init: write %s: %w", filepath.Base(userMD), err)

@@ -3,34 +3,15 @@ package dedup
 import (
 	"cmp"
 	"slices"
-	"time"
+
+	"mempro/internal/memops"
 )
-
-// FileChange is one id transition of a tracked path.
-type FileChange struct {
-	Turn     int
-	At       time.Time
-	From, To string
-	Diff     bool // whether the diff was kept at write time
-	Size     int  // the kept diff's length in bytes; 0 when Diff is false
-}
-
-// FileEntry is one tracked path of a thread: its current content and its
-// most recent changes, oldest first.
-type FileEntry struct {
-	Path    string
-	ID      string
-	Size    int // length in bytes of the current content
-	Turn    int // excerpt number of the path's latest read or write
-	At      time.Time
-	Changes []FileChange
-}
 
 // PlanThread is one Layer B thread's input to [Plan].
 type PlanThread struct {
 	ID      string
 	Project string
-	Entries []FileEntry
+	Entries []memops.TrackedFileEntry
 }
 
 // ExpansionKind is what a planned expansion renders.
@@ -66,7 +47,7 @@ type projectPath struct{ project, path string }
 type placedEntry struct {
 	rank   int
 	thread *PlanThread
-	entry  *FileEntry
+	entry  *memops.TrackedFileEntry
 }
 
 // placedChange is a change with where it sits, for recency ordering.
@@ -74,7 +55,7 @@ type placedChange struct {
 	rank   int
 	thread *PlanThread
 	index  int // position within its entry's Changes
-	change *FileChange
+	change *memops.TrackedFileChange
 }
 
 // Plan decides which excerpt positions expand file content, across the

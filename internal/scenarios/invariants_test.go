@@ -417,15 +417,15 @@ func cleanExpansionReport() memops.FileExpansionReport {
 func expansionThreads() []dedup.PlanThread {
 	at := func(h int) time.Time { return time.Date(2026, 5, 1, h, 0, 0, 0, time.UTC) }
 	return []dedup.PlanThread{
-		{ID: "thr_1", Project: "prj_1", Entries: []dedup.FileEntry{
+		{ID: "thr_1", Project: "prj_1", Entries: []memops.TrackedFileEntry{
 			{Path: "a.go", ID: "id-a", Size: 500, Turn: 3, At: at(3)},
 			{Path: "big.go", ID: "id-big", Size: 1000, Turn: 1, At: at(1)},
 			{Path: "copy.go", ID: "id-a", Size: 500, Turn: 2, At: at(2)},
 		}},
-		{ID: "thr_2", Project: "prj_1", Entries: []dedup.FileEntry{
+		{ID: "thr_2", Project: "prj_1", Entries: []memops.TrackedFileEntry{
 			{Path: "b.go", ID: "id-b", Size: 999, Turn: 1, At: at(1)},
 		}},
-		{ID: "thr_3", Project: "prj_2", Entries: []dedup.FileEntry{
+		{ID: "thr_3", Project: "prj_2", Entries: []memops.TrackedFileEntry{
 			{Path: "a.go", ID: "id-c", Size: 10, Turn: 1, At: at(1)},
 		}},
 	}
@@ -465,10 +465,10 @@ func TestFileExpansionCheck_FailsOnMissingEndMarker(t *testing.T) {
 func TestFileExpansionCheck_FailsOnLiteralNotAtLatest(t *testing.T) {
 	cases := []struct {
 		name  string
-		entry dedup.FileEntry // added to thr_1 (prj_1), which precedes thr_2's b.go
+		entry memops.TrackedFileEntry // added to thr_1 (prj_1), which precedes thr_2's b.go
 	}{
-		{"newer entry in another thread", dedup.FileEntry{Path: "b.go", ID: "id-b", Size: 999, Turn: 4, At: time.Date(2026, 5, 1, 2, 0, 0, 0, time.UTC)}},
-		{"equal at in an earlier thread", dedup.FileEntry{Path: "b.go", ID: "id-b", Size: 999, Turn: 4, At: time.Date(2026, 5, 1, 1, 0, 0, 0, time.UTC)}},
+		{"newer entry in another thread", memops.TrackedFileEntry{Path: "b.go", ID: "id-b", Size: 999, Turn: 4, At: time.Date(2026, 5, 1, 2, 0, 0, 0, time.UTC)}},
+		{"equal at in an earlier thread", memops.TrackedFileEntry{Path: "b.go", ID: "id-b", Size: 999, Turn: 4, At: time.Date(2026, 5, 1, 1, 0, 0, 0, time.UTC)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

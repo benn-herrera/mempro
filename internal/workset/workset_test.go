@@ -91,7 +91,7 @@ func TestLayerERendersDirectivesAndConventions(t *testing.T) {
 	in := Inputs{
 		ActiveProject: activeMeta,
 		Budget:        defaultBudget(),
-		Directives: []DirectiveSection{
+		Directives: []memops.DirectiveSection{
 			{Header: "defaults", Body: "DEFAULTS_BODY\n"},
 			{Header: "user", Body: "USER_BODY\n"},
 			{Header: "project: alpha", Body: "PROJECT_BODY\n"},
@@ -125,7 +125,7 @@ func TestLayerESkipsEmptyDirectives(t *testing.T) {
 	in := Inputs{
 		ActiveProject: activeMeta,
 		Budget:        defaultBudget(),
-		Directives: []DirectiveSection{
+		Directives: []memops.DirectiveSection{
 			{Header: "defaults", Body: ""},
 			{Header: "user", Body: "real content\n"},
 		},
@@ -485,7 +485,7 @@ func TestComposeFullIntegration(t *testing.T) {
 	in := Inputs{
 		ActiveProject: activeMeta,
 		Budget:        defaultBudget(),
-		Directives: []DirectiveSection{
+		Directives: []memops.DirectiveSection{
 			{Header: "defaults", Body: "DEFAULTS\n"},
 		},
 		Conventions: []ConventionFile{

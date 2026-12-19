@@ -38,7 +38,6 @@ import (
 
 	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
-	"mempro/internal/dedup"
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
 	"mempro/internal/store"
@@ -316,7 +315,7 @@ func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read thr_1 body: %v", err)
 			}
-			hasEntry := slices.ContainsFunc(entries, func(e dedup.FileEntry) bool { return e.Path == path })
+			hasEntry := slices.ContainsFunc(entries, func(e memops.TrackedFileEntry) bool { return e.Path == path })
 			hasLine := strings.Contains(body, "] "+path+"\n")
 			if hasEntry != c.committed || hasLine != c.committed {
 				t.Errorf("store entry %v, identifier line %v; want both %v", hasEntry, hasLine, c.committed)

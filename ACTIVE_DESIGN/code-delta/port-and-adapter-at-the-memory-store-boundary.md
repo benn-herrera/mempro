@@ -4,9 +4,11 @@
 - **Port surface** (`internal/memops`):
   - Add `Close(ctx)`; the git backend's is a no-op.
   - Add the reads composition needs, each returning `memops` types: a thread's excerpts newest
-    first with early stop (today `store.ExcerptsNewestFirst`); a thread's tracked-file index (a
-    `memops` type replacing `dedup.FileEntry` at the port); a tracked content blob and a tracked
-    diff by id; one project's digest; the directive sections for a project.
+    first with early stop (today `store.ExcerptsNewestFirst`); a thread's tracked-file index
+    (`memops.TrackedFileEntry` and `TrackedFileChange`, which replace `dedup.FileEntry` and
+    `FileChange` everywhere; `dedup` imports them); a tracked content blob and a tracked diff by
+    id; one project's digest; the directive sections for a project (`memops.DirectiveSection`,
+    moved from `workset`).
   - Remove `ComposeWorkingSet`.
   - `ArchiveEntry` keeps `ThrID`, `ArchivedAt`, `RecoveredAt`, `Project`, `SpineSummary` and
     `Anchors`. `CommitHash`, `ParentCommitHash`, `TreeHash` and `OriginalPath` move to the git
@@ -30,7 +32,9 @@
     `SymbolRecord` moves to `index`.
   - `verify`'s record checks (`checkSpine`, `checkProjectMeta`) take records; its file-structure
     checks move into the git backend.
-  - The directive reader (`loadDirectiveSections`, `readDirectiveBody`) becomes one shared reader
+  - The directive reader (`loadDirectiveSections`, `readDirectiveBody`) becomes `internal/directive`,
+    with the frontmatter splitter moved out of `store` to `internal/frontmatter` so the reader
+    needs no `store` import. It is one shared reader
     both adapters call.
   - The operational files move from `store` and `recovery` to `internal/opstate` (ARCHITECTURE
     "Module map" lists them).

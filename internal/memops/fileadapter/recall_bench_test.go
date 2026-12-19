@@ -5,7 +5,7 @@
 // ProposeRecall does, per call:
 //  1. store.ReadSpine            — read+parse spine.jsonl (one file).
 //  2. store.LoadAllThreadFrontmatter — per live thread: os.ReadFile +
-//     SplitFrontmatter + yaml.Unmarshal. The suspected dominant cost
+//     frontmatter.Split + yaml.Unmarshal. The suspected dominant cost
 //     and the thing a frontmatter cache would eliminate.
 //  3. scoring.ProposeFromIndex   — pure in-memory Jaccard, no I/O.
 //
@@ -141,7 +141,7 @@ func BenchmarkProposeRecall_Full(b *testing.B) {
 }
 
 // BenchmarkProposeRecall_LoadAllThreadFrontmatter times only step 2 —
-// the per-thread os.ReadFile + SplitFrontmatter + yaml.Unmarshal that a
+// the per-thread os.ReadFile + frontmatter.Split + yaml.Unmarshal that a
 // parsed-frontmatter cache would eliminate. allocs/op here is the
 // allocation budget such a cache would cut.
 func BenchmarkProposeRecall_LoadAllThreadFrontmatter(b *testing.B) {

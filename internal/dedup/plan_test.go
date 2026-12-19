@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"mempro/internal/memops"
 )
 
 var planBase = time.Date(2026, 5, 8, 3, 0, 0, 0, time.UTC)
@@ -44,37 +46,37 @@ func TestPlan(t *testing.T) {
 		{
 			name: "latest position wins across threads",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{{Path: "f", ID: "old", Size: 10, Turn: 5, At: at(1)}}},
-				{ID: "B", Project: "p", Entries: []FileEntry{{Path: "f", ID: "new", Size: 12, Turn: 7, At: at(2)}}},
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "old", Size: 10, Turn: 5, At: at(1)}}},
+				{ID: "B", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "new", Size: 12, Turn: 7, At: at(2)}}},
 			},
 			want: []string{"B:7 p/f literal new size=12 cur=12"},
 		},
 		{
 			name: "equal at: earlier thread holds the latest position",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{{Path: "f", ID: "x", Size: 10, Turn: 5, At: at(1)}}},
-				{ID: "B", Project: "p", Entries: []FileEntry{{Path: "f", ID: "y", Size: 10, Turn: 7, At: at(1)}}},
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "x", Size: 10, Turn: 5, At: at(1)}}},
+				{ID: "B", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "y", Size: 10, Turn: 7, At: at(1)}}},
 			},
 			want: []string{"A:5 p/f literal x size=10 cur=10"},
 		},
 		{
 			name: "same path in another project is another file",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{{Path: "f", ID: "x", Size: 10, Turn: 5, At: at(1)}}},
-				{ID: "B", Project: "q", Entries: []FileEntry{{Path: "f", ID: "y", Size: 10, Turn: 7, At: at(2)}}},
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "x", Size: 10, Turn: 5, At: at(1)}}},
+				{ID: "B", Project: "q", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "y", Size: 10, Turn: 7, At: at(2)}}},
 			},
 			want: []string{"A:5 p/f literal x size=10 cur=10", "B:7 q/f literal y size=10 cur=10"},
 		},
 		{
 			name: "shared id: every path gets a literal candidate and keeps its diffs",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{
 					{Path: "x", ID: "s", Size: 100, Turn: 9, At: at(5)},
-					{Path: "y", ID: "s", Size: 100, Turn: 4, At: at(2), Changes: []FileChange{
+					{Path: "y", ID: "s", Size: 100, Turn: 4, At: at(2), Changes: []memops.TrackedFileChange{
 						{Turn: 4, At: at(2), From: "y0", To: "s", Diff: true, Size: 10},
 					}},
 				}},
-				{ID: "B", Project: "p", Entries: []FileEntry{{Path: "z", ID: "s", Size: 100, Turn: 8, At: at(5)}}},
+				{ID: "B", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "z", ID: "s", Size: 100, Turn: 8, At: at(5)}}},
 			},
 			want: []string{
 				"A:4 p/y diff y0>s size=10 cur=100",
@@ -86,8 +88,8 @@ func TestPlan(t *testing.T) {
 		{
 			name: "size at literalMax gets nothing, literalMax-1 gets the literal",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{
-					{Path: "big", ID: "b", Size: literalMax, Turn: 3, At: at(3), Changes: []FileChange{
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{
+					{Path: "big", ID: "b", Size: literalMax, Turn: 3, At: at(3), Changes: []memops.TrackedFileChange{
 						{Turn: 3, At: at(3), From: "b0", To: "b", Diff: true, Size: 1},
 					}},
 					{Path: "fits", ID: "f", Size: literalMax - 1, Turn: 3, At: at(3)},
@@ -98,12 +100,12 @@ func TestPlan(t *testing.T) {
 		{
 			name: "N most recent changes by at, from two threads, the unkept one dropped and not replaced",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{{Path: "f", ID: "c6", Size: 100, Turn: 6, At: at(6), Changes: []FileChange{
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "c6", Size: 100, Turn: 6, At: at(6), Changes: []memops.TrackedFileChange{
 					{Turn: 1, At: at(1), From: "c0", To: "c1", Diff: true, Size: 5},
 					{Turn: 3, At: at(3), From: "c2", To: "c3", Diff: true, Size: 5},
 					{Turn: 6, At: at(6), From: "c5", To: "c6", Diff: false},
 				}}}},
-				{ID: "B", Project: "p", Entries: []FileEntry{{Path: "f", ID: "c5", Size: 100, Turn: 5, At: at(5), Changes: []FileChange{
+				{ID: "B", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "c5", Size: 100, Turn: 5, At: at(5), Changes: []memops.TrackedFileChange{
 					{Turn: 2, At: at(2), From: "c1", To: "c2", Diff: true, Size: 5},
 					{Turn: 4, At: at(4), From: "c3", To: "c4", Diff: true, Size: 5},
 					{Turn: 5, At: at(5), From: "c4", To: "c5", Diff: true, Size: 5},
@@ -118,7 +120,7 @@ func TestPlan(t *testing.T) {
 		{
 			name: "after the file shrank, diffs at or above 0.7 of current size are dropped, not replaced by older ones",
 			threads: []PlanThread{
-				{ID: "A", Project: "p", Entries: []FileEntry{{Path: "f", ID: "c3", Size: 100, Turn: 3, At: at(3), Changes: []FileChange{
+				{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{{Path: "f", ID: "c3", Size: 100, Turn: 3, At: at(3), Changes: []memops.TrackedFileChange{
 					{Turn: 0, At: at(0), From: "cx", To: "c0", Diff: true, Size: 5},
 					{Turn: 1, At: at(1), From: "c0", To: "c1", Diff: true, Size: 70},
 					{Turn: 2, At: at(2), From: "c1", To: "c2", Diff: true, Size: 69},
@@ -143,11 +145,11 @@ func TestPlan(t *testing.T) {
 
 func TestPlanPositionOrder(t *testing.T) {
 	threads := []PlanThread{
-		{ID: "A", Project: "p", Entries: []FileEntry{
-			{Path: "b", ID: "b1", Size: 100, Turn: 2, At: at(2), Changes: []FileChange{
+		{ID: "A", Project: "p", Entries: []memops.TrackedFileEntry{
+			{Path: "b", ID: "b1", Size: 100, Turn: 2, At: at(2), Changes: []memops.TrackedFileChange{
 				{Turn: 2, At: at(2), From: "b0", To: "b1", Diff: true, Size: 5},
 			}},
-			{Path: "a", ID: "a2", Size: 100, Turn: 2, At: at(2), Changes: []FileChange{
+			{Path: "a", ID: "a2", Size: 100, Turn: 2, At: at(2), Changes: []memops.TrackedFileChange{
 				{Turn: 2, At: at(2), From: "a0", To: "a1", Diff: true, Size: 5},
 				{Turn: 2, At: at(2), From: "a1", To: "a2", Diff: true, Size: 5},
 			}},

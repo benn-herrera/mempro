@@ -19,6 +19,8 @@
 | `internal/compose/` | loads composition inputs through the `MemoryOps` port and the active project's conventions files, and calls `workset.Compose` |
 | `internal/opstate/` | the operational files both backends keep beside the store: the turn journal, recovered-journal artifacts, the working-set record |
 | `internal/atomicfile/` | write-temp-fsync-rename for files outside the memory store (metrics blobs, the installed plugin) |
+| `internal/directive/` | the one directive reader both backends call: directive file names and a project's directive sections, frontmatter stripped |
+| `internal/frontmatter/` | the YAML-frontmatter delimiter and splitter, shared by the git backend's thread files and the directive reader |
 ```
 
 **As it stands:**

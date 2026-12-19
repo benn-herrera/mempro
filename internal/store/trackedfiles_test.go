@@ -50,7 +50,7 @@ func writeEvent(path, content string) memops.FileEvent {
 	return memops.FileEvent{Kind: memops.FileEventWrite, Path: path, Content: content}
 }
 
-func readIndex(t *testing.T, paths MemproPaths) []dedup.FileEntry {
+func readIndex(t *testing.T, paths MemproPaths) []memops.TrackedFileEntry {
 	t.Helper()
 	entries, err := ReadTrackedIndex(paths, fileStoreThread)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestFileStoreChangeAddsDiff(t *testing.T) {
 	if e.ID != id2 || e.Size != len(v2) || e.Turn != 2 || !e.At.Equal(fileStoreAt(2)) {
 		t.Errorf("entry = %+v", e)
 	}
-	wantChange := dedup.FileChange{Turn: 2, At: fileStoreAt(2), From: id1, To: id2, Diff: true, Size: len(diff)}
+	wantChange := memops.TrackedFileChange{Turn: 2, At: fileStoreAt(2), From: id1, To: id2, Diff: true, Size: len(diff)}
 	if len(e.Changes) != 1 || !e.Changes[0].At.Equal(wantChange.At) {
 		t.Fatalf("changes = %+v", e.Changes)
 	}

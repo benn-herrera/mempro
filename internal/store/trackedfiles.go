@@ -71,7 +71,7 @@ func ReadTrackedDiff(paths MemproPaths, threadID, from, to string) ([]byte, erro
 // path order. A missing index is no tracked files. An index that does not
 // decode, is not strictly ascending by path, or names a malformed content
 // id or timestamp is an error.
-func ReadTrackedIndex(paths MemproPaths, threadID string) ([]dedup.FileEntry, error) {
+func ReadTrackedIndex(paths MemproPaths, threadID string) ([]memops.TrackedFileEntry, error) {
 	recs, err := ReadJSONL[trackedRecord](TrackedIndexPath(paths, threadID))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -79,7 +79,7 @@ func ReadTrackedIndex(paths MemproPaths, threadID string) ([]dedup.FileEntry, er
 	if err != nil {
 		return nil, fmt.Errorf("read tracked index %s: %w", threadID, err)
 	}
-	entries := make([]dedup.FileEntry, 0, len(recs))
+	entries := make([]memops.TrackedFileEntry, 0, len(recs))
 	for i, r := range recs {
 		if i > 0 {
 			switch prev := recs[i-1].Path; {
@@ -98,29 +98,29 @@ func ReadTrackedIndex(paths MemproPaths, threadID string) ([]dedup.FileEntry, er
 	return entries, nil
 }
 
-func (r trackedRecord) entry() (dedup.FileEntry, error) {
+func (r trackedRecord) entry() (memops.TrackedFileEntry, error) {
 	if !isContentID(r.ID) {
-		return dedup.FileEntry{}, fmt.Errorf("id %q is not a content id", r.ID)
+		return memops.TrackedFileEntry{}, fmt.Errorf("id %q is not a content id", r.ID)
 	}
 	at, err := time.Parse(time.RFC3339, r.At)
 	if err != nil {
-		return dedup.FileEntry{}, fmt.Errorf("at: %w", err)
+		return memops.TrackedFileEntry{}, fmt.Errorf("at: %w", err)
 	}
-	e := dedup.FileEntry{Path: r.Path, ID: r.ID, Size: r.Size, Turn: r.Turn, At: at}
+	e := memops.TrackedFileEntry{Path: r.Path, ID: r.ID, Size: r.Size, Turn: r.Turn, At: at}
 	for _, c := range r.Changes {
 		if !isContentID(c.From) || !isContentID(c.To) {
-			return dedup.FileEntry{}, fmt.Errorf("change %q -> %q: not content ids", c.From, c.To)
+			return memops.TrackedFileEntry{}, fmt.Errorf("change %q -> %q: not content ids", c.From, c.To)
 		}
 		cat, err := time.Parse(time.RFC3339, c.At)
 		if err != nil {
-			return dedup.FileEntry{}, fmt.Errorf("change at: %w", err)
+			return memops.TrackedFileEntry{}, fmt.Errorf("change at: %w", err)
 		}
-		e.Changes = append(e.Changes, dedup.FileChange{Turn: c.Turn, At: cat, From: c.From, To: c.To, Diff: c.Diff, Size: c.Size})
+		e.Changes = append(e.Changes, memops.TrackedFileChange{Turn: c.Turn, At: cat, From: c.From, To: c.To, Diff: c.Diff, Size: c.Size})
 	}
 	return e, nil
 }
 
-func trackedRecordOf(e dedup.FileEntry) trackedRecord {
+func trackedRecordOf(e memops.TrackedFileEntry) trackedRecord {
 	r := trackedRecord{
 		Path: e.Path, ID: e.ID, Size: e.Size, Turn: e.Turn, At: e.At.Format(time.RFC3339Nano),
 		Changes: make([]trackedChange, 0, len(e.Changes)),
@@ -219,7 +219,7 @@ func ApplyFileEvents(paths MemproPaths, threadID string, turn int, at time.Time,
 		if !ok {
 			i = len(entries)
 			byPath[ev.Path] = i
-			entries = append(entries, dedup.FileEntry{Path: ev.Path})
+			entries = append(entries, memops.TrackedFileEntry{Path: ev.Path})
 		}
 		e := &entries[i]
 		if ok && e.ID != id {
@@ -233,7 +233,7 @@ func ApplyFileEvents(paths MemproPaths, threadID string, turn int, at time.Time,
 					return written, fmt.Errorf("apply file events %s: %s: %w", threadID, ev.Path, err)
 				}
 			}
-			e.Changes = append(e.Changes, dedup.FileChange{Turn: turn, At: at, From: e.ID, To: id, Diff: kept, Size: len(diff)})
+			e.Changes = append(e.Changes, memops.TrackedFileChange{Turn: turn, At: at, From: e.ID, To: id, Diff: kept, Size: len(diff)})
 			e.Changes = e.Changes[max(0, len(e.Changes)-dedup.LiveDiffWindow):]
 		}
 		if err := put(TrackedBlobPath(paths, threadID, id), TrackedBlobRel(threadID, id), []byte(ev.Content)); err != nil {
@@ -249,7 +249,7 @@ func ApplyFileEvents(paths MemproPaths, threadID string, turn int, at time.Time,
 	return append(written, TrackedIndexRel(threadID)), nil
 }
 
-func writeTrackedIndex(paths MemproPaths, threadID string, entries []dedup.FileEntry) error {
+func writeTrackedIndex(paths MemproPaths, threadID string, entries []memops.TrackedFileEntry) error {
 	recs := make([]trackedRecord, len(entries))
 	for i, e := range entries {
 		recs[i] = trackedRecordOf(e)

@@ -18,9 +18,11 @@ package fileadapter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +31,7 @@ import (
 	"unicode/utf8"
 
 	"mempro/internal/clock"
+	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/index"
 	"mempro/internal/memops"
@@ -293,6 +296,18 @@ func (a *FileAdapter) LoadDebtWindowExcerpts(ctx context.Context, threadID strin
 	return ex, nil
 }
 
+// WalkThreadExcerptsNewestFirst yields the assembly window's excerpts
+// newest first, reading each turn file only when it is reached.
+func (a *FileAdapter) WalkThreadExcerptsNewestFirst(ctx context.Context, threadID string, yield func(memops.ThreadExcerpt) bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := store.ExcerptsNewestFirst(a.paths, threadID, yield); err != nil {
+		return fmt.Errorf("fileadapter: walk thread excerpts: %w", err)
+	}
+	return nil
+}
+
 // FindThread looks up the spine record for threadID.
 func (a *FileAdapter) FindThread(ctx context.Context, threadID string) (memops.SpineRecord, bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -410,6 +425,38 @@ func (a *FileAdapter) ListProjects(ctx context.Context) ([]memops.ProjectMeta, e
 		return nil, fmt.Errorf("fileadapter: list projects: %w", err)
 	}
 	return metas, nil
+}
+
+// LoadProjectDigest reads <Home>/projects/<id>/digest.json.
+func (a *FileAdapter) LoadProjectDigest(ctx context.Context, projectID string) (memops.ProjectDigest, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return memops.ProjectDigest{}, false, err
+	}
+	path := filepath.Join(a.paths.ProjectsDir, projectID, "digest.json")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return memops.ProjectDigest{}, false, nil
+	}
+	if err != nil {
+		return memops.ProjectDigest{}, false, fmt.Errorf("fileadapter: read %s: %w", path, err)
+	}
+	var d memops.ProjectDigest
+	if err := json.Unmarshal(data, &d); err != nil {
+		return memops.ProjectDigest{}, false, fmt.Errorf("fileadapter: parse %s: %w", path, err)
+	}
+	return d, true, nil
+}
+
+// LoadDirectives reads <Home>/directives/ through the shared reader.
+func (a *FileAdapter) LoadDirectives(ctx context.Context, project memops.ProjectMeta) ([]memops.DirectiveSection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sections, err := directive.Sections(a.paths.DirectivesDir, project)
+	if err != nil {
+		return sections, fmt.Errorf("fileadapter: load directives: %w", err)
+	}
+	return sections, nil
 }
 
 // ---------- Session working set ----------
@@ -608,6 +655,42 @@ func (a *FileAdapter) RecordFileEvents(ctx context.Context, threadID string, tur
 	return nil
 }
 
+// LoadTrackedFiles reads threadID's files.jsonl.
+func (a *FileAdapter) LoadTrackedFiles(ctx context.Context, threadID string) ([]memops.TrackedFileEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	entries, err := store.ReadTrackedIndex(a.paths, threadID)
+	if err != nil {
+		return nil, fmt.Errorf("fileadapter: load tracked files: %w", err)
+	}
+	return entries, nil
+}
+
+// LoadTrackedContent reads the content blob id of threadID.
+func (a *FileAdapter) LoadTrackedContent(ctx context.Context, threadID, id string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := store.ReadTrackedBlob(a.paths, threadID, id)
+	if err != nil {
+		return nil, fmt.Errorf("fileadapter: load tracked content: %w", err)
+	}
+	return data, nil
+}
+
+// LoadTrackedDiff reads the kept diff from -> to of threadID.
+func (a *FileAdapter) LoadTrackedDiff(ctx context.Context, threadID, from, to string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, err := store.ReadTrackedDiff(a.paths, threadID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("fileadapter: load tracked diff: %w", err)
+	}
+	return data, nil
+}
+
 // checkFileEvents returns the parsed at, or a short reason naming the
 // first input RecordFileEvents must reject.
 func (a *FileAdapter) checkFileEvents(threadID string, turn int, at string, events []memops.FileEvent) (time.Time, string) {
@@ -646,6 +729,11 @@ func (a *FileAdapter) Init(ctx context.Context, opts memops.InitOptions) error {
 	if err := store.Init(a.paths, store.InitOptions{Quiet: opts.Quiet, Logger: opts.Logger}); err != nil {
 		return fmt.Errorf("fileadapter: init: %w", err)
 	}
+	return nil
+}
+
+// Close does nothing: the adapter holds no handle open between calls.
+func (a *FileAdapter) Close(ctx context.Context) error {
 	return nil
 }
 

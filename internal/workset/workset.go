@@ -49,7 +49,7 @@ type Inputs struct {
 
 	// Layer E: directive bodies (frontmatter already stripped by the
 	// adapter) and arbitrary convention-file bodies in render order.
-	Directives  []DirectiveSection
+	Directives  []memops.DirectiveSection
 	Conventions []ConventionFile
 
 	// Layer A1: spine records for the active project in canonical order
@@ -68,14 +68,6 @@ type Inputs struct {
 	// Layer C: spine records for dormant threads, keyed by id. A
 	// missing key is treated as substrate-missing and silently skipped.
 	DormantSpine map[string]memops.SpineRecord
-}
-
-// DirectiveSection is one directive source rendered as a single Layer E
-// section. The adapter does the frontmatter stripping and decides
-// optional-vs-required policy before passing here.
-type DirectiveSection struct {
-	Header string // e.g. "defaults", "user", "project: alpha"
-	Body   string
 }
 
 // ConventionFile is one convention file's content with its source path

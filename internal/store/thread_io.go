@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -14,12 +13,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"mempro/internal/frontmatter"
 	"mempro/internal/memops"
 )
-
-// thrFrontmatterDelimiter is the literal `---` line that brackets the
-// YAML frontmatter block at the head of every thread.md file.
-const thrFrontmatterDelimiter = "---"
 
 // turnFileDigits is the zero-padding width of a turn-excerpt filename:
 // turns/0000024.md. Seven digits comfortably covers any thread's
@@ -140,7 +136,7 @@ func LoadThreadFrontmatter(paths MemproPaths, threadID string) (memops.ThreadMet
 		return memops.ThreadMeta{}, fmt.Errorf("load thread %s: read: %w", threadID, err)
 	}
 
-	fmBytes, _, err := SplitFrontmatter(data)
+	fmBytes, _, err := frontmatter.Split(data)
 	if err != nil {
 		return memops.ThreadMeta{}, fmt.Errorf("load thread %s: %w", threadID, err)
 	}
@@ -339,10 +335,10 @@ func SaveThreadFrontmatter(paths MemproPaths, threadID string, fm memops.ThreadM
 
 	var buf bytes.Buffer
 	buf.Grow(len(fmBytes) + len(title) + 16)
-	buf.WriteString(thrFrontmatterDelimiter)
+	buf.WriteString(frontmatter.Delimiter)
 	buf.WriteByte('\n')
 	buf.Write(fmBytes)
-	buf.WriteString(thrFrontmatterDelimiter)
+	buf.WriteString(frontmatter.Delimiter)
 	buf.WriteByte('\n')
 	buf.WriteString("# ")
 	buf.WriteString(title)
@@ -522,103 +518,6 @@ func AppendThreadTurn(paths MemproPaths, threadID string, turnNumber int, excerp
 		return fmt.Errorf("append thread turn %s: %w", threadID, err)
 	}
 	return nil
-}
-
-// SplitFrontmatter scans data for the opening `---\n` delimiter, then
-// for the matching closing `---\n` delimiter. Returns the frontmatter
-// bytes (excluding the delimiters) and the body bytes that follow. A
-// single leading newline immediately after the closing delimiter is
-// consumed (the conventional blank line) but no further trimming is
-// applied.
-//
-// The closing delimiter must be matched against an entire line; an
-// embedded `---` inside a code block is therefore safe.
-//
-// SplitFrontmatter is strict: a missing opening or closing delimiter is
-// returned as an error. Callers that treat frontmatter as optional
-// (e.g. directive markdown loaders) should fall back to the original
-// content when this returns a non-nil error.
-func SplitFrontmatter(data []byte) (fm []byte, body string, err error) {
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-
-	if !scanner.Scan() {
-		return nil, "", fmt.Errorf("frontmatter: file is empty")
-	}
-	if strings.TrimRight(scanner.Text(), " \t") != thrFrontmatterDelimiter {
-		return nil, "", fmt.Errorf("frontmatter: missing opening delimiter %q (got %q)",
-			thrFrontmatterDelimiter, scanner.Text())
-	}
-
-	var fmBuf bytes.Buffer
-	closed := false
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimRight(line, " \t") == thrFrontmatterDelimiter {
-			closed = true
-			break
-		}
-		fmBuf.WriteString(line)
-		fmBuf.WriteByte('\n')
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, "", fmt.Errorf("frontmatter: scan: %w", err)
-	}
-	if !closed {
-		return nil, "", fmt.Errorf("frontmatter: missing closing delimiter %q", thrFrontmatterDelimiter)
-	}
-
-	bodyOffset := bodyStart(data)
-	if bodyOffset < 0 {
-		return nil, "", fmt.Errorf("frontmatter: closing delimiter not located in data")
-	}
-	bodyBytes := data[bodyOffset:]
-	if len(bodyBytes) > 0 && bodyBytes[0] == '\n' {
-		bodyBytes = bodyBytes[1:]
-	}
-	return fmBuf.Bytes(), string(bodyBytes), nil
-}
-
-// bodyStart returns the byte offset in data of the first byte after the
-// closing `---` line of the frontmatter, or -1 if the structure is not
-// well-formed.
-func bodyStart(data []byte) int {
-	openEnd := lineStartingWith(data, 0, thrFrontmatterDelimiter)
-	if openEnd < 0 {
-		return -1
-	}
-	closeEnd := lineStartingWith(data, openEnd, thrFrontmatterDelimiter)
-	if closeEnd < 0 {
-		return -1
-	}
-	return closeEnd
-}
-
-// lineStartingWith finds the next line that, after right-trimming
-// spaces and tabs, equals prefix exactly, starting search at offset
-// start. Returns the offset of the first byte after that line's
-// terminating `\n`, or -1 if no such line exists.
-func lineStartingWith(data []byte, start int, prefix string) int {
-	i := start
-	for i < len(data) {
-		j := i
-		for j < len(data) && data[j] != '\n' {
-			j++
-		}
-		line := data[i:j]
-		trimmed := strings.TrimRight(string(line), " \t")
-		if trimmed == prefix {
-			if j < len(data) {
-				return j + 1
-			}
-			return j
-		}
-		if j >= len(data) {
-			return -1
-		}
-		i = j + 1
-	}
-	return -1
 }
 
 // marshalFrontmatter encodes f as YAML. yaml.v3 honors struct

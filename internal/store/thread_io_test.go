@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"mempro/internal/frontmatter"
 	"mempro/internal/memops"
 )
 
@@ -137,7 +138,7 @@ history_symbols:
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	body := thrFrontmatterDelimiter + "\n" + legacy + thrFrontmatterDelimiter + "\n# thr_7\n"
+	body := frontmatter.Delimiter + "\n" + legacy + frontmatter.Delimiter + "\n# thr_7\n"
 	if err := os.WriteFile(ThreadMetaPath(paths, "thr_7"), []byte(body), 0o644); err != nil {
 		t.Fatalf("write thread.md: %v", err)
 	}

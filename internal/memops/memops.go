@@ -176,6 +176,12 @@ type MemoryOps interface {
 	// returned in turn-number order.
 	LoadDebtWindowExcerpts(ctx context.Context, threadID string, maxN int) ([]ThreadExcerpt, error)
 
+	// WalkThreadExcerptsNewestFirst calls yield with the thread's excerpts
+	// in the most-recent assembly window (ThreadTurnWindow), newest first,
+	// reading each only when it is reached; it stops when yield returns
+	// false. A thread with no excerpts calls yield never and returns nil.
+	WalkThreadExcerptsNewestFirst(ctx context.Context, threadID string, yield func(ThreadExcerpt) bool) error
+
 	// FindThread looks up the spine record for threadID. The second
 	// return is false when no record exists. Folds in
 	// store.FindSpineRecord. An I/O error on the underlying spine
@@ -241,6 +247,18 @@ type MemoryOps interface {
 	// ListProjects returns every known project, sorted by ID. Folds
 	// in store.ListProjects.
 	ListProjects(ctx context.Context) ([]ProjectMeta, error)
+
+	// LoadProjectDigest returns projectID's derived digest. found=false,
+	// with a nil error, when the project has none; a digest present but
+	// unreadable is an error.
+	LoadProjectDigest(ctx context.Context, projectID string) (digest ProjectDigest, found bool, err error)
+
+	// LoadDirectives returns project's directive sections in render order:
+	// defaults, user, then the project's own. A missing source contributes
+	// nothing. A source that cannot be read is left out and its error
+	// joined into the returned error, which comes back alongside the
+	// sections that were read.
+	LoadDirectives(ctx context.Context, project ProjectMeta) ([]DirectiveSection, error)
 
 	// ---------- Symbol index operations ----------
 
@@ -346,6 +364,18 @@ type MemoryOps interface {
 	// than read or write, or an empty path or one containing "\n" is
 	// logged and rejected with an error, and nothing is written.
 	RecordFileEvents(ctx context.Context, threadID string, turn int, at string, events []FileEvent) error
+
+	// LoadTrackedFiles returns threadID's tracked-file index in path
+	// order. A thread with no tracked files returns (nil, nil).
+	LoadTrackedFiles(ctx context.Context, threadID string) ([]TrackedFileEntry, error)
+
+	// LoadTrackedContent returns the bytes of threadID's tracked content
+	// whose content id is id, checked against that id.
+	LoadTrackedContent(ctx context.Context, threadID, id string) ([]byte, error)
+
+	// LoadTrackedDiff returns threadID's kept diff from content id from to
+	// content id to.
+	LoadTrackedDiff(ctx context.Context, threadID, from, to string) ([]byte, error)
 
 	// ---------- Substrate recovery points ----------
 
@@ -514,6 +544,10 @@ type MemoryOps interface {
 	// surface doesn't expose any of that — callers just ask for the
 	// substrate to be ready.
 	Init(ctx context.Context, opts InitOptions) error
+
+	// Close releases what the adapter holds open on the substrate. Nothing
+	// is called on the port after it.
+	Close(ctx context.Context) error
 
 	// Verify performs a read-only structural validation pass over the
 	// canonical state and returns a report. Errors-or-drift in the

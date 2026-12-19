@@ -16,12 +16,9 @@ package fileadapter
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"mempro/internal/dedup"
@@ -50,15 +47,19 @@ func (a *FileAdapter) ComposeWorkingSet(ctx context.Context, in memops.WorksetIn
 		budget = memops.DefaultBudget()
 	}
 
+	directives, err := a.LoadDirectives(ctx, in.ActiveProject)
+	if err != nil {
+		logf("workset: layer E: %v", err)
+	}
 	inputs := workset.Inputs{
 		ActiveProject:      in.ActiveProject,
 		ActiveThreads:      in.ActiveThreads,
 		DormantThreads:     in.DormantThreads,
 		Budget:             budget,
-		Directives:         a.loadDirectiveSections(in.ActiveProject, logf),
+		Directives:         directives,
 		Conventions:        a.loadConventions(in.ActiveProject, logf),
 		ActiveProjectSpine: a.loadActiveSpine(in.ActiveProject.ID, logf),
-		OtherProjects:      a.loadOtherProjectDigests(in.ActiveProject.ID, logf),
+		OtherProjects:      a.loadOtherProjectDigests(ctx, in.ActiveProject.ID, logf),
 		DormantSpine:       a.loadDormantSpine(in.DormantThreads, logf),
 	}
 	var report memops.FileExpansionReport
@@ -94,47 +95,6 @@ func (a *FileAdapter) loadActiveSpine(projectID string, logf func(string, ...any
 
 // ---------- Layer E fetch ----------
 
-// directive filenames are stable across the codebase.
-const (
-	directiveDefaultsFile = "defaults.md"
-	directiveUserFile     = "user.md"
-	directiveProjectFile  = "project.md"
-)
-
-// loadDirectiveSections returns the Layer E directive bodies in the
-// canonical render order (defaults → user → project). Each source is
-// optional: a missing file contributes nothing and is not warned
-// about; a present-but-unreadable file is warned.
-func (a *FileAdapter) loadDirectiveSections(active memops.ProjectMeta, logf func(string, ...any)) []workset.DirectiveSection {
-	sources := []struct {
-		header string
-		path   string
-	}{
-		{"defaults", filepath.Join(a.paths.DirectivesDir, directiveDefaultsFile)},
-		{"user", filepath.Join(a.paths.DirectivesDir, directiveUserFile)},
-		{
-			"project: " + active.Name,
-			filepath.Join(a.paths.DirectivesDir, active.ID, directiveProjectFile),
-		},
-	}
-	out := make([]workset.DirectiveSection, 0, len(sources))
-	for _, src := range sources {
-		body, err := readDirectiveBody(src.path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			logf("workset: layer E: read %s: %v", src.path, err)
-			continue
-		}
-		if body == "" {
-			continue
-		}
-		out = append(out, workset.DirectiveSection{Header: src.header, Body: body})
-	}
-	return out
-}
-
 // loadConventions reads each ConventionsPaths entry into a
 // ConventionFile. An unreadable file is warned and skipped.
 func (a *FileAdapter) loadConventions(active memops.ProjectMeta, logf func(string, ...any)) []workset.ConventionFile {
@@ -153,46 +113,13 @@ func (a *FileAdapter) loadConventions(active memops.ProjectMeta, logf func(strin
 	return out
 }
 
-// readDirectiveBody loads a directive markdown file and returns its
-// body with any YAML frontmatter (between `---` lines at file head)
-// stripped. A file with no frontmatter returns its full content.
-//
-// Errors propagate; os.IsNotExist is the caller's signal for an
-// optional file that simply doesn't exist yet.
-func readDirectiveBody(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return stripFrontmatter(string(data)), nil
-}
-
-// stripFrontmatter returns content with a leading `---\n...\n---\n`
-// block removed. If the content has no well-formed frontmatter
-// (missing opening or closing delimiter), content is returned
-// unchanged.
-//
-// This is the lenient companion to store.SplitFrontmatter: directive
-// markdown files treat frontmatter as optional, so a parse failure
-// here means "no frontmatter present" rather than a hard error. The
-// underlying line-by-line scan and closing-delimiter handling — and
-// thus the embedded-triple-dash-in-a-code-block behavior — come from
-// store.SplitFrontmatter.
-func stripFrontmatter(content string) string {
-	_, body, err := store.SplitFrontmatter([]byte(content))
-	if err != nil {
-		return content
-	}
-	return body
-}
-
 // ---------- Layer A2 fetch ----------
 
 // loadOtherProjectDigests returns the digest entries for every project
 // except the active one and the default escape-hatch. A missing digest
 // file is silent (the project simply has no A2 line); a present-but-
 // malformed digest is warned and skipped.
-func (a *FileAdapter) loadOtherProjectDigests(activeID string, logf func(string, ...any)) []workset.ProjectDigestEntry {
+func (a *FileAdapter) loadOtherProjectDigests(ctx context.Context, activeID string, logf func(string, ...any)) []workset.ProjectDigestEntry {
 	metas, err := store.ListProjects(a.paths)
 	if err != nil {
 		logf("workset: layer A2: list projects: %v", err)
@@ -203,33 +130,17 @@ func (a *FileAdapter) loadOtherProjectDigests(activeID string, logf func(string,
 		if m.ID == activeID || m.ID == memops.DefaultProjectID {
 			continue
 		}
-		digest, ok := loadProjectDigest(a.paths, m.ID, logf)
-		if !ok {
+		digest, found, err := a.LoadProjectDigest(ctx, m.ID)
+		if err != nil {
+			logf("workset: layer A2: %v", err)
+			continue
+		}
+		if !found {
 			continue
 		}
 		out = append(out, workset.ProjectDigestEntry{Meta: m, Digest: digest})
 	}
 	return out
-}
-
-// loadProjectDigest reads <Home>/projects/<id>/digest.json. A missing
-// digest is a warning, not an error — the project simply contributes
-// no A2 line. ok=false signals "skip this project."
-func loadProjectDigest(paths store.MemproPaths, id string, logf func(string, ...any)) (memops.ProjectDigest, bool) {
-	digestPath := filepath.Join(paths.ProjectsDir, id, "digest.json")
-	data, err := os.ReadFile(digestPath)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			logf("workset: layer A2: read %s: %v", digestPath, err)
-		}
-		return memops.ProjectDigest{}, false
-	}
-	var d memops.ProjectDigest
-	if err := json.Unmarshal(data, &d); err != nil {
-		logf("workset: layer A2: parse %s: %v", digestPath, err)
-		return memops.ProjectDigest{}, false
-	}
-	return d, true
 }
 
 // ---------- Layer B fetch ----------
@@ -259,7 +170,7 @@ func (a *FileAdapter) loadActiveThreadData(ctx context.Context, ids []string, bu
 			logf("workset: layer B: %s: load frontmatter: %v", id, err)
 			continue
 		}
-		entries, err := store.ReadTrackedIndex(a.paths, id)
+		entries, err := a.LoadTrackedFiles(ctx, id)
 		if err != nil {
 			logf("workset: layer B: %s: tracked files: %v", id, err)
 			entries = nil
@@ -299,7 +210,7 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 	remaining := share - len(workset.RenderThreadHeader(id, fm)) - len(workset.ThreadSeparator)
 	var excerpts []workset.Excerpt
 	var rendered []memops.FileExpansion
-	err := store.ExcerptsNewestFirst(a.paths, id, func(e memops.ThreadExcerpt) bool {
+	err := a.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
 		planned := plan[dedup.ExcerptPosition{ThreadID: id, Turn: e.TurnNumber}]
 		textLen := workset.ExcerptTextLen(e.Text)
 		need := textLen
@@ -331,7 +242,7 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 			if extra > remaining {
 				continue
 			}
-			content, err := a.readExpansion(p)
+			content, err := a.readExpansion(ctx, p)
 			if err != nil {
 				_ = a.Log(ctx, memops.LogCategoryDedup, "error", memops.SanitizeDetail(err.Error()))
 				continue
@@ -356,13 +267,13 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 
 // readExpansion loads a planned expansion's bytes and checks they are the
 // size the index recorded, which the walk charged.
-func (a *FileAdapter) readExpansion(p dedup.Expansion) (string, error) {
+func (a *FileAdapter) readExpansion(ctx context.Context, p dedup.Expansion) (string, error) {
 	var data []byte
 	var err error
 	if p.Kind == dedup.ExpansionDiff {
-		data, err = store.ReadTrackedDiff(a.paths, p.ThreadID, p.From, p.To)
+		data, err = a.LoadTrackedDiff(ctx, p.ThreadID, p.From, p.To)
 	} else {
-		data, err = store.ReadTrackedBlob(a.paths, p.ThreadID, p.ID)
+		data, err = a.LoadTrackedContent(ctx, p.ThreadID, p.ID)
 	}
 	if err != nil {
 		return "", fmt.Errorf("expansion %s %s: %w", p.Kind, p.Path, err)
