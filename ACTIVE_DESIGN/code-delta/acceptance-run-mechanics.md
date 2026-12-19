@@ -17,6 +17,13 @@
 - `stage-integration-test` passes `STORE_BACKEND` to `tools/test/stage-integration-test.sh`, which
   writes it as the staged `config.toml`'s backend setting when non-empty and omits the setting
   when empty; the script spells no backend name.
+- The staged session embeds on its own provider (`MEMPRO_LIVE_EMBEDDING_PROVIDER`, default `imp`,
+  with its URL and key) while chat stays on `MEMPRO_LIVE_PROVIDER`, so query embeds do not queue
+  behind chat generation on one host. The staging script uncomments that provider's block in its
+  copy of the user's opencode config, declares each model under its own provider in the overlay,
+  routes only chat through the capture relay and points the embedding provider at its own URL, and
+  preflights each model against its own
+  provider.
 
 **TEST:**
 - Changed — `TestDiffBaselineKeys` gains three cases:

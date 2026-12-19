@@ -12,8 +12,11 @@
      1.1 command run with `STORE_BACKEND=sqlite` added.
   2. Before step 1.2, confirm that
      `.devpro-temp/recall-test/user-home/.config/mempro/config.toml` holds the `[store]` setting
-     and that `.devpro-temp/recall-test/mempro-home/` holds `mempro.db` and neither `.git` nor
-     `spine.jsonl`. Otherwise stop: a setup failure.
+     and an `[embedding] model` of `<embedding provider>/<embedding model>` (P16). After step
+     1.6's `session-wait-ready --run 1` passes, confirm that
+     `.devpro-temp/recall-test/mempro-home/` holds `mempro.db` and neither `.git` nor
+     `spine.jsonl`, and that the session log's `recall.embed-ready` line reads
+     `model=<embedding provider>/<embedding model>`. Otherwise stop: a setup failure.
   3. `just session-grade-recall recall-test`.
 - **Stop:** a failing grade criterion stops the plan. Report it to the user with the report's
   failing lines.
