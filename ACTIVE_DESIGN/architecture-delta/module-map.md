@@ -35,3 +35,27 @@
 | `internal/{metrics,clock,index,verify,version,log,testsupport}/` | supporting subsystems: metrics emission, the single clock, symbol and project-digest derivation from records (pure), record-level structural checks (pure), version identity, logging, live-endpoint test helpers |
 ```
 
+**As it stands:**
+
+```
+The application layer depends only on this; it imports no internal package. |
+```
+
+**Becomes:**
+
+```
+The application layer depends only on this; it imports only `internal/version`. |
+```
+
+**As it stands:**
+
+```
+| `internal/dedup/` | content identifiers, write-time diffs, excerpt identifier lines and the composition plan; pure; depends only on go-git `plumbing` |
+```
+
+**Becomes:**
+
+```
+| `internal/dedup/` | content identifiers, write-time diffs, excerpt identifier lines, the composition plan, the tracked-file update rule and tracked-file retention (`Retain`); pure; depends only on go-git `plumbing` and `memops` (the tracked-file types) |
+```
+

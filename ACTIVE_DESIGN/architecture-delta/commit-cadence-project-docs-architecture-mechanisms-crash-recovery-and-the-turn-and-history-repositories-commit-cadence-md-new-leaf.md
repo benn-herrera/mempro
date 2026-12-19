@@ -21,6 +21,11 @@ and §8.3's validation. Two git repositories track the one store working tree at
 - **Checkpoint:** a commit of the whole store working tree, hand-edits included, to the turn
   repository, at a clean service-run stop and after a project is created. A hand-edit is committed
   at the next checkpoint or day rollover, not with the next turn.
+- **Log-only changes:** the event log under `logs/` is tracked, and a `store.*` line is written
+  after the commit point it records, so a line records only what happened. A change confined to
+  `logs/` does not make the store working tree dirty: a checkpoint, or any commit that a dirty tree
+  gates, sees a clean tree and stays a no-op. The log bytes ride in the next real commit or the day
+  commit. A torn turn's reset re-appends them (recovery case 4), so they survive a rollback.
 - **Tracked-file content** is held in the store working tree and the turn repository only; the
   history repository never holds it.
 - **Packing:** both repositories are packed automatically as they grow (see "Mechanism names").

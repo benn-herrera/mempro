@@ -9,6 +9,11 @@
     `FileChange` everywhere; `dedup` imports them); a tracked content blob and a tracked diff by
     id; one project's digest; the directive sections for a project (`memops.DirectiveSection`,
     moved from `workset`).
+  - `ThreadExcerpt.Text` is the excerpt's bytes as written. The git backend stops appending a
+    newline on write (`store.AppendThreadTurn`) and stops trimming on read (`readExcerptText`), so
+    an existing file reads back with the bytes it holds. The trailing-newline trim moves to the
+    consumers that render, embed or hash excerpt text, through one `memops` helper, so composed
+    requests, recall and vectors stay as they were.
   - Remove `ComposeWorkingSet`.
   - `ArchiveEntry` keeps `ThrID`, `ArchivedAt`, `RecoveredAt`, `Project`, `SpineSummary` and
     `Anchors`. `CommitHash`, `ParentCommitHash`, `TreeHash` and `OriginalPath` move to the git
@@ -81,7 +86,9 @@
   3. `memopstest` and the contract suite land before `sqliteadapter`.
 
 **TEST:**
-- New — the port contract suite, `memopstest.Run(t, open)`, run by each adapter's test package.
+- New — the port contract suite, `memopstest.Run(t, memopstest.Backend{Name, CorruptArchive})`,
+  run by each adapter's test package. The suite opens the store by the backend's name;
+  `CorruptArchive` is that backend's test-support hook.
   It checks the "Port-and-adapter" statement that the port carries each guarantee whatever the
   backend.
   - Tier: unit, at an interface.
@@ -122,6 +129,9 @@
   the pure `dedup` rule with the same expectations; the storage cases stay.
 - Changed — the tests listed under "Tests outside the adapters" keep their assertions and change
   their setup to the port.
+- Changed — the git storage tests that expect a trimmed excerpt read (`internal/store` thread and
+  folio tests) expect the bytes as written. Tests of composed output, recall and vectors keep their
+  expectations, because the consumers trim through the helper.
 - Obsolete — `TestFileAdapter_ImplementsMemoryOps` is deleted; the contract suite's compile-time
   use subsumes it.
 

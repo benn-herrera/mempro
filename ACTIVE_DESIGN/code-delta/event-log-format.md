@@ -4,6 +4,12 @@
 - Both adapters emit the `store.*` lines at the port operations the row names, through
   `internal/eventlog`, with `backend=` last; its value comes from `internal/memops/backend`'s
   names.
+- Each `store.*` line is written after the commit point it records. Its name comes from the
+  adapter's constructor argument, which `internal/memops/backend` supplies:
+  `fileadapter.New(dir, name)`.
+- Under the git backend, the clean-tree test that gates `Checkpoint` and every other commit made
+  only for a dirty tree ignores changes confined to `logs/` (ARCHITECTURE "Commit cadence",
+  "Log-only changes").
 - The git backend keeps its `recovery.*` and `barrier.*` lines.
 - The SQLite backend emits `recovery.journal-recovered` and `recovery.unrepairable` where SPEC
   §4.5.8 requires them, and the `archive.*`, `dedup.*`, `project.created` and `workset.warning`
@@ -14,4 +20,9 @@
   name, and there is one `turn-committed` per committed turn. Oracle: the event-log row. Fails on a
   missing or misnamed line.
 - The cross-backend equality test also fails on a backend-specific event name.
+- Kept as invariants: `TestCheckpoint_CleanTreeIsBenignNoOp`
+  (`internal/memops/fileadapter/fileadapter_checkpoint_test.go`) and
+  `TestCheckpoint_SessionCloseBackstopIsNoOp` (`internal/turn/checkpoint_test.go`) keep their
+  expectations. A `store.*` line that left the tree dirty would make the checkpoint commit and
+  fail them.
 
