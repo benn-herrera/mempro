@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"mempro/internal/store"
+	"mempro/internal/atomicfile"
 )
 
 // Install writes Source as plugins/mempro/index.ts under opencode's global
@@ -22,7 +22,7 @@ func Install() (string, error) {
 		return "", fmt.Errorf("install opencode plugin: %w", err)
 	}
 	path := filepath.Join(pluginDir, "index.ts")
-	if err := store.WriteFileAtomic(path, []byte(Source)); err != nil {
+	if err := atomicfile.Write(path, []byte(Source)); err != nil {
 		return "", fmt.Errorf("install opencode plugin: %w", err)
 	}
 	return path, nil

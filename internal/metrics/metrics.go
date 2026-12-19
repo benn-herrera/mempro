@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"mempro/internal/atomicfile"
 	"mempro/internal/clock"
-	"mempro/internal/store"
 )
 
 // Run is one measurement session: a set of named counters, histograms
@@ -137,7 +137,7 @@ func (r *Run) WriteJSON(path string) error {
 		return fmt.Errorf("metrics: marshal: %w", err)
 	}
 
-	if err := store.WriteFileAtomic(path, body); err != nil {
+	if err := atomicfile.Write(path, body); err != nil {
 		return fmt.Errorf("metrics: %w", err)
 	}
 	return nil
