@@ -17,6 +17,7 @@ import (
 	"mempro/internal/eventlog"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
+	"mempro/internal/recovery"
 	"mempro/internal/store"
 )
 
@@ -107,20 +108,29 @@ func (a *FileAdapter) Checkpoint(ctx context.Context, reason string) error {
 	if err := a.checkNoInFlightScope(); err != nil {
 		return fmt.Errorf("fileadapter: checkpoint: %w", err)
 	}
-	if err := autogit.Add(ctx, a.paths, autogit.Daily, "."); err != nil {
-		return fmt.Errorf("fileadapter: checkpoint: stage: %w", err)
+	wt, err := autogit.Worktree(ctx, a.paths, autogit.Daily)
+	if err != nil {
+		return fmt.Errorf("fileadapter: checkpoint: worktree state: %w", err)
 	}
-	if err := autogit.Commit(ctx, a.paths, autogit.Daily, fmt.Sprintf("checkpoint: %s", reason), 0, 0); err != nil {
-		if errors.Is(err, git.ErrEmptyCommit) {
-			a.resetTurnScope() // the full Add(".") staged everything anyway
-			return nil         // clean tree — nothing to checkpoint
+	// Changes confined to logs/ leave the tree clean: they ride in the next
+	// real commit, so the store.* lines written after a commit point never
+	// make a checkpoint commit by themselves.
+	if recovery.CanonicalDirty(wt.DirtyPaths) || recovery.CanonicalDirty(wt.Untracked) {
+		if err := autogit.Add(ctx, a.paths, autogit.Daily, "."); err != nil {
+			return fmt.Errorf("fileadapter: checkpoint: stage: %w", err)
 		}
-		return fmt.Errorf("fileadapter: checkpoint: commit: %w", err)
+		if err := autogit.Commit(ctx, a.paths, autogit.Daily, fmt.Sprintf("checkpoint: %s", reason), 0, 0); err != nil &&
+			!errors.Is(err, git.ErrEmptyCommit) {
+			return fmt.Errorf("fileadapter: checkpoint: commit: %w", err)
+		}
+		// The full-tree sweep absorbed every pending scoped-write entry —
+		// this is the backstop/day-barrier full Add(".") the scoped per-turn
+		// CommitTurn deliberately does not pay (R3-addendum item 3).
+		a.resetTurnScope()
 	}
-	// The full-tree sweep absorbed every pending scoped-write entry —
-	// this is the backstop/day-barrier full Add(".") the scoped per-turn
-	// CommitTurn deliberately does not pay (R3-addendum item 3).
-	a.resetTurnScope()
+	if err := a.logStore(memops.StoreCheckpoint, "reason="+reason); err != nil {
+		return fmt.Errorf("fileadapter: checkpoint: log: %w", err)
+	}
 	return nil
 }
 
@@ -180,6 +190,9 @@ func (a *FileAdapter) Consolidate(ctx context.Context, reason string) error {
 	}
 	if err := eventlog.Log(a.paths.LogsDir, memops.LogCategoryConsolidate, consolidateAction,
 		fmt.Sprintf("reason=%s gc=%s", reason, gcStatus)); err != nil {
+		return fmt.Errorf("fileadapter: consolidate: log: %w", err)
+	}
+	if err := a.logStore(memops.StoreConsolidated, "reason="+reason); err != nil {
 		return fmt.Errorf("fileadapter: consolidate: log: %w", err)
 	}
 	return nil

@@ -254,16 +254,16 @@ func threadExcerptRefs(paths MemproPaths, threadID string, need int) ([]excerptR
 	return readableExcerpts(loose, folio), nil
 }
 
-// readExcerptText returns an excerpt's text with trailing newlines trimmed.
+// readExcerptText returns an excerpt's text as written.
 func readExcerptText(turnsDir string, r excerptRef) (string, error) {
 	if r.content != nil {
-		return strings.TrimRight(*r.content, "\n"), nil
+		return *r.content, nil
 	}
 	data, err := os.ReadFile(filepath.Join(turnsDir, r.Name))
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(string(data), "\n"), nil
+	return string(data), nil
 }
 
 // FolioSkipReason says why settle left an excerpt where it was.

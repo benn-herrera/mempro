@@ -149,7 +149,7 @@ func GrepThreads(ctx context.Context, src excerptSource, threadIDs []string, pat
 			continue
 		}
 		for _, ex := range excerpts {
-			out = appendMatches(out, id, ex.TurnNumber, ex.Text, re)
+			out = appendMatches(out, id, ex.TurnNumber, ex.TrimmedText(), re)
 		}
 	}
 	return out, nil

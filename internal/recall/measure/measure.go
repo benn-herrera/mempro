@@ -881,7 +881,8 @@ func chunkReusePartition(excerpts []memops.ThreadExcerpt, reuse map[string][]flo
 	chunks = make([]scoring.ChunkVector, len(excerpts))
 	chunkHashes = make([]string, len(excerpts))
 	for i, ex := range excerpts {
-		h := contentHash(ex.Text)
+		text := ex.TrimmedText()
+		h := contentHash(text)
 		chunkHashes[i] = h
 		chunks[i].TurnNumber = ex.TurnNumber
 		if v, ok := reuse[h]; ok {
@@ -890,7 +891,7 @@ func chunkReusePartition(excerpts []memops.ThreadExcerpt, reuse map[string][]flo
 		}
 		// EMBED: new text (or a chunk the prior state is missing) — never serve
 		// a stale/missing vector.
-		toEmbedTexts = append(toEmbedTexts, truncateForEmbed(ex.Text))
+		toEmbedTexts = append(toEmbedTexts, truncateForEmbed(text))
 		toEmbedSlot = append(toEmbedSlot, i)
 	}
 	return

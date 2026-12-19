@@ -468,7 +468,7 @@ func TestExcerptsNewestFirstStopsEarly(t *testing.T) {
 	var got []int
 	err := ExcerptsNewestFirst(paths, "thr_1", func(e memops.ThreadExcerpt) bool {
 		got = append(got, e.TurnNumber)
-		if e.Text != strings.TrimRight(turnExcerpt(e.TurnNumber), "\n") {
+		if e.Text != turnExcerpt(e.TurnNumber) {
 			t.Errorf("turn %d text = %q", e.TurnNumber, e.Text)
 		}
 		return len(got) < 2

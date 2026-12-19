@@ -760,7 +760,7 @@ func assertExcerptsReadBack(t *testing.T, paths store.MemproPaths, id string, wa
 			t.Errorf("unexpected excerpt %d", e.TurnNumber)
 			continue
 		}
-		if e.Text != strings.TrimRight(content, "\n") {
+		if e.Text != content {
 			t.Errorf("excerpt %d text = %q, want %q", e.TurnNumber, e.Text, content)
 		}
 	}

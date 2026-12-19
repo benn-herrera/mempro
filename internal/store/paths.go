@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 )
 
@@ -49,7 +50,7 @@ func makePaths(home string) MemproPaths {
 		Symbols:       filepath.Join(home, "symbols.jsonl"),
 		ThreadsDir:    filepath.Join(home, threadsDirName),
 		ProjectsDir:   filepath.Join(home, projectsDirName),
-		DirectivesDir: filepath.Join(home, "directives"),
+		DirectivesDir: directive.Dir(home),
 		LogsDir:       eventlog.Dir(home),
 		LogsArchive:   filepath.Join(eventlog.Dir(home), "archive"),
 		ArchiveDir:    filepath.Join(home, "archive"),

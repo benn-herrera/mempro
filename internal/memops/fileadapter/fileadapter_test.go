@@ -87,13 +87,6 @@ func validFrontmatter(rec memops.SpineRecord) memops.ThreadMeta {
 	}
 }
 
-// TestFileAdapter_ImplementsMemoryOps documents the compile-time
-// assertion via the var declaration in fileadapter.go. Having a named
-// test ensures the assertion shows up in coverage and is grep-findable.
-func TestFileAdapter_ImplementsMemoryOps(t *testing.T) {
-	var _ memops.MemoryOps = (*FileAdapter)(nil)
-}
-
 func TestCreateThread_WritesSpineAndFile(t *testing.T) {
 	a := newAdapter(t)
 	ctx := context.Background()

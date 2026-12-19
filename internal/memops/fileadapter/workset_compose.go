@@ -212,7 +212,8 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 	var rendered []memops.FileExpansion
 	err := a.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
 		planned := plan[dedup.ExcerptPosition{ThreadID: id, Turn: e.TurnNumber}]
-		textLen := workset.ExcerptTextLen(e.Text)
+		text := e.TrimmedText()
+		textLen := workset.ExcerptTextLen(text)
 		need := textLen
 		for _, p := range planned {
 			need += workset.ExpansionLen(sizeNote(p))
@@ -222,7 +223,7 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 		}
 		remaining -= textLen
 
-		ex := workset.Excerpt{Turn: e.TurnNumber, Text: e.Text}
+		ex := workset.Excerpt{Turn: e.TurnNumber, Text: text}
 		var admitted []dedup.Expansion
 		for _, p := range planned {
 			note := sizeNote(p)

@@ -173,8 +173,9 @@ func ReadThreadBody(paths MemproPaths, threadID string, byteBudget int) (string,
 	var selected []string
 	total := 0
 	err := ExcerptsNewestFirst(paths, threadID, func(e memops.ThreadExcerpt) bool {
-		selected = append(selected, e.Text)
-		total += len(e.Text)
+		text := e.TrimmedText()
+		selected = append(selected, text)
+		total += len(text)
 		return byteBudget <= 0 || total < byteBudget
 	})
 	if err != nil {
@@ -509,12 +510,8 @@ func AppendThreadTurn(paths MemproPaths, threadID string, turnNumber int, excerp
 		return fmt.Errorf("append thread turn %s: mkdir %s: %w", threadID, turnsDir, err)
 	}
 
-	body := excerpt
-	if !strings.HasSuffix(body, "\n") {
-		body += "\n"
-	}
 	path := filepath.Join(turnsDir, turnFileName(turnNumber))
-	if err := WriteFileAtomic(path, []byte(body)); err != nil {
+	if err := WriteFileAtomic(path, []byte(excerpt)); err != nil {
 		return fmt.Errorf("append thread turn %s: %w", threadID, err)
 	}
 	return nil

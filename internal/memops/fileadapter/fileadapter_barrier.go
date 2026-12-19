@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,6 +153,10 @@ func (a *FileAdapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierRes
 		return res, err
 	}
 	res.DaysSealed = append(res.DaysSealed, target)
+	if err := a.logStore(memops.StoreDaySealed,
+		"day="+strconv.Itoa(target), "archived="+strconv.Itoa(len(res.ArchivedThreads))); err != nil {
+		return res, fmt.Errorf("fileadapter: day barrier: log: %w", err)
+	}
 	return res, nil
 }
 

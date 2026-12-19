@@ -13,13 +13,21 @@ import (
 	"mempro/internal/memops"
 )
 
+// DirName is the directives directory's name under the store directory.
+const DirName = "directives"
+
+// Dir returns the directives directory under the store directory home.
+func Dir(home string) string {
+	return filepath.Join(home, DirName)
+}
+
 // DefaultsFile and UserFile name the store-wide directive files in the
-// directives directory; projectFile is each project's own, in a
+// directives directory; ProjectFile is each project's own, in a
 // subdirectory named by project ID.
 const (
 	DefaultsFile = "defaults.md"
 	UserFile     = "user.md"
-	projectFile  = "project.md"
+	ProjectFile  = "project.md"
 )
 
 // Sections returns project's Layer E directive bodies from dir, in render
@@ -34,7 +42,7 @@ func Sections(dir string, project memops.ProjectMeta) ([]memops.DirectiveSection
 	}{
 		{"defaults", filepath.Join(dir, DefaultsFile)},
 		{"user", filepath.Join(dir, UserFile)},
-		{"project: " + project.Name, filepath.Join(dir, project.ID, projectFile)},
+		{"project: " + project.Name, filepath.Join(dir, project.ID, ProjectFile)},
 	}
 	var out []memops.DirectiveSection
 	var errs []error

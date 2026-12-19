@@ -1,0 +1,545 @@
+package memopstest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"mempro/internal/clock"
+	"mempro/internal/dedup"
+	"mempro/internal/directive"
+	"mempro/internal/eventlog"
+	"mempro/internal/memops"
+)
+
+// Backend is what Run needs to know of the backend under test.
+type Backend struct {
+	// Name is the backend's name in internal/memops/backend.
+	Name string
+	// CorruptArchive alters the stored bytes of threadID's archived
+	// content in the store directory dir, so restoring it must fail its
+	// integrity check. It comes from the backend's own test support.
+	CorruptArchive func(dir, threadID string) error
+}
+
+// Run is the port's contract suite: each case checks a guarantee the port
+// carries whatever the backend, on a fresh store of b with the clock
+// pinned. Its oracle is the values the case writes, never the adapter's
+// output.
+func Run(t *testing.T, b Backend) {
+	t.Run("ThreadReadsBackAsWritten", func(t *testing.T) { threadReadsBackAsWritten(t, b) })
+	t.Run("ExcerptOrder", func(t *testing.T) { excerptOrder(t, b) })
+	t.Run("ThreadIDsAcrossProjects", func(t *testing.T) { threadIDsAcrossProjects(t, b) })
+	t.Run("TrackedContentAndDiffs", func(t *testing.T) { trackedContentAndDiffs(t, b) })
+	t.Run("DirectivesReadBack", func(t *testing.T) { directivesReadBack(t, b) })
+	t.Run("ArchiveAndRestore", func(t *testing.T) { archiveAndRestore(t, b) })
+	t.Run("TornTurn", func(t *testing.T) { tornTurn(t, b) })
+	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
+	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
+	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
+}
+
+// pinnedAt is the instant every case starts at; nextMorning is the
+// morning after it. projects are the project ids threads are written to.
+var (
+	pinnedAt    = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	nextMorning = time.Date(2026, 5, 2, 9, 0, 0, 0, time.UTC)
+	projects    = []string{"prj_1", "prj_2"}
+)
+
+// pinClock pins the timeline clock at pinnedAt for the test and returns
+// the instant it reads, which the test may move.
+func pinClock(t *testing.T) *time.Time {
+	now := pinnedAt
+	t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
+	return &now
+}
+
+// threadReadsBackAsWritten: a thread created and engaged reads back with
+// metadata equal and each excerpt's text byte-identical, edge bytes
+// included. Fails on an adapter that trims or normalizes text.
+func threadReadsBackAsWritten(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	excerpts := []struct{ edge, text string }{
+		{"trailing newline", "ends in a newline\n"},
+		{"CRLF", "line one\r\nline two"},
+		{"blank-line separator", "paragraph one\n\nparagraph two"},
+		{"non-ASCII", "naïve façade, 日本語, ✓"},
+	}
+	var texts []string
+	for _, e := range excerpts {
+		texts = append(texts, e.text)
+	}
+	w := SeedThread(t, ops, projects[0], texts...)
+	id := w.Spine.ID
+
+	meta, err := ops.LoadThreadMeta(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadMeta: %v", err)
+	}
+	if !reflect.DeepEqual(meta, w.Meta) {
+		t.Errorf("metadata read back\n got %+v\nwant %+v", meta, w.Meta)
+	}
+	rec, found, err := ops.FindThread(ctx, id)
+	if err != nil || !found {
+		t.Fatalf("FindThread %s: found=%v err=%v", id, found, err)
+	}
+	if !reflect.DeepEqual(rec, w.Spine) {
+		t.Errorf("registry record read back\n got %+v\nwant %+v", rec, w.Spine)
+	}
+	got, err := ops.LoadThreadExcerpts(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadExcerpts: %v", err)
+	}
+	if len(got) != len(excerpts) {
+		t.Fatalf("LoadThreadExcerpts returned %d excerpts, want %d", len(got), len(excerpts))
+	}
+	for i, e := range excerpts {
+		if got[i].TurnNumber != i+1 || got[i].Text != e.text {
+			t.Errorf("excerpt with %s: got turn %d %q, want turn %d %q", e.edge, got[i].TurnNumber, got[i].Text, i+1, e.text)
+		}
+	}
+}
+
+// excerptOrder: excerpts come back newest first under the early-stop
+// read, which stops when told to, and oldest first under
+// LoadThreadExcerpts. Fails on unordered storage reads.
+func excerptOrder(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	written := []string{"excerpt one", "excerpt two", "excerpt three", "excerpt four", "excerpt five"}
+	id := SeedThread(t, ops, projects[0], written...).Spine.ID
+
+	oldest, err := ops.LoadThreadExcerpts(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadExcerpts: %v", err)
+	}
+	if got := excerptTexts(oldest); !slices.Equal(got, written) {
+		t.Errorf("LoadThreadExcerpts order: got %q, want %q", got, written)
+	}
+
+	newestFirst := slices.Clone(written)
+	slices.Reverse(newestFirst)
+	var all []memops.ThreadExcerpt
+	if err := ops.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
+		all = append(all, e)
+		return true
+	}); err != nil {
+		t.Fatalf("WalkThreadExcerptsNewestFirst: %v", err)
+	}
+	if got := excerptTexts(all); !slices.Equal(got, newestFirst) {
+		t.Errorf("newest-first walk: got %q, want %q", got, newestFirst)
+	}
+
+	var stopped []memops.ThreadExcerpt
+	if err := ops.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
+		stopped = append(stopped, e)
+		return len(stopped) < 2
+	}); err != nil {
+		t.Fatalf("WalkThreadExcerptsNewestFirst with early stop: %v", err)
+	}
+	if got := excerptTexts(stopped); !slices.Equal(got, newestFirst[:2]) {
+		t.Errorf("early-stop walk: got %q, want %q", got, newestFirst[:2])
+	}
+}
+
+func excerptTexts(es []memops.ThreadExcerpt) []string {
+	var out []string
+	for _, e := range es {
+		out = append(out, e.Text)
+	}
+	return out
+}
+
+// threadIDsAcrossProjects: ListThreads is sorted by id across projects,
+// and NextThreadID never repeats an id from another project. Fails on
+// map-ordered lists or per-project ids.
+func threadIDsAcrossProjects(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, _ := Open(t, b.Name)
+	var created []string
+	for i := range 11 {
+		id := SeedThread(t, ops, projects[i%len(projects)], "excerpt").Spine.ID
+		if slices.Contains(created, id) {
+			t.Fatalf("NextThreadID repeated %s across projects (allocated so far %v)", id, created)
+		}
+		created = append(created, id)
+	}
+	recs, err := ops.ListThreads(context.Background(), memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	var listed []string
+	for _, r := range recs {
+		listed = append(listed, r.ID)
+	}
+	if want := slices.Sorted(slices.Values(created)); !slices.Equal(listed, want) {
+		t.Errorf("ListThreads order: got %v, want %v", listed, want)
+	}
+}
+
+// trackedContentAndDiffs: tracked content and diffs read back
+// byte-identical to what RecordFileEvents stored, the content id and diff
+// computed by the shared dedup rules from the bytes written.
+func trackedContentAndDiffs(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	id := SeedThread(t, ops, projects[0], "files excerpt").Spine.ID
+
+	var lines []string
+	for i := range 40 {
+		lines = append(lines, "line "+strings.Repeat("·", i%5)+" naïve\r\n")
+	}
+	before := strings.Join(lines, "")
+	lines[20] = "line changed ✓\r\n"
+	after := strings.Join(lines, "") + "no trailing newline"
+	wantDiff, kept := dedup.Diff(before, after)
+	if !kept {
+		t.Fatalf("test contents leave no kept diff; choose a smaller change")
+	}
+	const path = "src/edge.txt"
+	events := []memops.FileEvent{
+		{Kind: memops.FileEventWrite, Path: path, Content: before},
+		{Kind: memops.FileEventWrite, Path: path, Content: after},
+	}
+	at := clock.Timeline().Format(time.RFC3339)
+	if err := ops.RecordFileEvents(ctx, id, 1, at, events); err != nil {
+		t.Fatalf("RecordFileEvents: %v", err)
+	}
+
+	entries, err := ops.LoadTrackedFiles(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadTrackedFiles: %v", err)
+	}
+	beforeID, afterID := dedup.ContentID([]byte(before)), dedup.ContentID([]byte(after))
+	if len(entries) != 1 || entries[0].Path != path || entries[0].ID != afterID {
+		t.Fatalf("tracked files: got %+v, want one entry for %s at %s", entries, path, afterID)
+	}
+	for _, c := range []struct{ id, want string }{{beforeID, before}, {afterID, after}} {
+		got, err := ops.LoadTrackedContent(ctx, id, c.id)
+		if err != nil {
+			t.Fatalf("LoadTrackedContent %s: %v", c.id, err)
+		}
+		if string(got) != c.want {
+			t.Errorf("tracked content %s: got %q, want %q", c.id, got, c.want)
+		}
+	}
+	gotDiff, err := ops.LoadTrackedDiff(ctx, id, beforeID, afterID)
+	if err != nil {
+		t.Fatalf("LoadTrackedDiff: %v", err)
+	}
+	if string(gotDiff) != wantDiff {
+		t.Errorf("tracked diff: got %q, want %q", gotDiff, wantDiff)
+	}
+}
+
+// directivesReadBack: directive files read back byte-identical, in render
+// order, through the directive read.
+func directivesReadBack(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, dir := Open(t, b.Name)
+	ctx := context.Background()
+	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject: %v", err)
+	}
+	files := []struct{ path, body string }{
+		{filepath.Join(directive.Dir(dir), directive.DefaultsFile), "defaults directive\r\nsecond line\n"},
+		{filepath.Join(directive.Dir(dir), directive.UserFile), "user directive: naïve ✓\n\nafter a blank line"},
+		{filepath.Join(directive.Dir(dir), res.Project.ID, directive.ProjectFile), "project directive\n"},
+	}
+	var want []string
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(f.path, []byte(f.body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", f.path, err)
+		}
+		want = append(want, f.body)
+	}
+	sections, err := ops.LoadDirectives(ctx, res.Project)
+	if err != nil {
+		t.Fatalf("LoadDirectives: %v", err)
+	}
+	var got []string
+	for _, s := range sections {
+		got = append(got, s.Body)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("directive bodies: got %q, want %q", got, want)
+	}
+}
+
+// archiveAndRestore: an archived thread is listed, restores in state wip
+// with byte-identical excerpts and its entry stamped RecoveredAt; once the
+// backend's test support corrupts a thread's archived bytes, its restore
+// fails with ErrArchiveIntegrity and the registry does not change. Fails
+// on an adapter that restores without the hash check.
+func archiveAndRestore(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, dir := Open(t, b.Name)
+	ctx := context.Background()
+	written := []string{"archived one", "archived two: naïve ✓"}
+	id := SeedThread(t, ops, projects[0], written...).Spine.ID
+	if _, err := ops.ArchiveThreads(ctx, []string{id}); err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	if _, found := archiveEntry(t, ops, id); !found {
+		t.Fatalf("%s not listed after ArchiveThreads", id)
+	}
+	rec, err := ops.RecoverThread(ctx, id)
+	if err != nil {
+		t.Fatalf("RecoverThread: %v", err)
+	}
+	if rec.State != memops.ThreadWIP {
+		t.Errorf("restored state %q, want %q", rec.State, memops.ThreadWIP)
+	}
+	excerpts, err := ops.LoadThreadExcerpts(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadExcerpts after restore: %v", err)
+	}
+	if got := excerptTexts(excerpts); !slices.Equal(got, written) {
+		t.Errorf("restored excerpts: got %q, want %q", got, written)
+	}
+	entry, _ := archiveEntry(t, ops, id)
+	if at, err := time.Parse(time.RFC3339, entry.RecoveredAt); err != nil || !at.Equal(pinnedAt) {
+		t.Errorf("entry RecoveredAt %q, want %s", entry.RecoveredAt, pinnedAt.Format(time.RFC3339))
+	}
+
+	corrupt := SeedThread(t, ops, projects[0], "to be corrupted").Spine.ID
+	if _, err := ops.ArchiveThreads(ctx, []string{corrupt}); err != nil {
+		t.Fatalf("ArchiveThreads %s: %v", corrupt, err)
+	}
+	if err := b.CorruptArchive(dir, corrupt); err != nil {
+		t.Fatalf("CorruptArchive: %v", err)
+	}
+	registry, err := ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	if _, err := ops.RecoverThread(ctx, corrupt); !errors.Is(err, memops.ErrArchiveIntegrity) {
+		t.Fatalf("RecoverThread of corrupted archive: got %v, want ErrArchiveIntegrity", err)
+	}
+	after, err := ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	if !reflect.DeepEqual(after, registry) {
+		t.Errorf("registry changed by a failed restore\n got %+v\nwant %+v", after, registry)
+	}
+}
+
+// archiveEntry returns id's entry in ListArchivedThreads.
+func archiveEntry(t *testing.T, ops memops.MemoryOps, id string) (memops.ArchiveEntry, bool) {
+	t.Helper()
+	entries, err := ops.ListArchivedThreads(context.Background())
+	if err != nil {
+		t.Fatalf("ListArchivedThreads: %v", err)
+	}
+	for _, e := range entries {
+		if e.ThrID == id {
+			return e, true
+		}
+	}
+	return memops.ArchiveEntry{}, false
+}
+
+// turnWrite journals a prompt and response for turnID and creates a thread
+// in it, leaving the turn uncommitted. It returns the journaled bytes and
+// the thread's id.
+func turnWrite(t *testing.T, ops memops.MemoryOps, turnID string) (prompt, response []byte, id string) {
+	t.Helper()
+	ctx := context.Background()
+	prompt = []byte("prompt: naïve\r\nsecond line\n")
+	response = []byte("response\n\nafter a blank line ✓")
+	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, prompt); err != nil {
+		t.Fatalf("JournalTurn prompt: %v", err)
+	}
+	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentResponse, response); err != nil {
+		t.Fatalf("JournalTurn response: %v", err)
+	}
+	id, err := ops.NextThreadID(ctx)
+	if err != nil {
+		t.Fatalf("NextThreadID: %v", err)
+	}
+	if err := ops.CreateThread(ctx, threadWrite(id, projects[0], 1, "written in "+turnID)); err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	return prompt, response, id
+}
+
+// tornTurn: a turn whose writes are never committed is absent after a
+// reopen and Reconcile, which names the turn and preserves its journaled
+// bytes. Fails on turn writes that commit on their own.
+func tornTurn(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	ops := openReady(t, b.Name, dir)
+	const turnID = "torn-turn"
+	prompt, response, id := turnWrite(t, ops, turnID)
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	rep, err := reopened.Reconcile(ctx)
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if _, found, err := reopened.FindThread(ctx, id); err != nil || found {
+		t.Errorf("torn turn's thread %s: found=%v err=%v, want absent", id, found, err)
+	}
+	if rep.PreservedTurn != turnID {
+		t.Errorf("report names turn %q, want %q", rep.PreservedTurn, turnID)
+	}
+	artifact, err := os.ReadFile(rep.PreservedContentPath)
+	if err != nil {
+		t.Fatalf("read preserved content %q: %v", rep.PreservedContentPath, err)
+	}
+	for _, journaled := range [][]byte{prompt, response} {
+		if !bytes.Contains(artifact, journaled) {
+			t.Errorf("preserved content lacks journaled bytes %q:\n%s", journaled, artifact)
+		}
+	}
+}
+
+// committedTurn: the same turn, committed, keeps its write and reconciles
+// clean. Fails on a journal truncate before the commit.
+func committedTurn(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	ops := openReady(t, b.Name, dir)
+	const turnID = "committed-turn"
+	_, _, id := turnWrite(t, ops, turnID)
+	if err := ops.CommitTurn(ctx, turnID, "contract"); err != nil {
+		t.Fatalf("CommitTurn: %v", err)
+	}
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	rep, err := reopened.Reconcile(ctx)
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if _, found, err := reopened.FindThread(ctx, id); err != nil || !found {
+		t.Errorf("committed turn's thread %s: found=%v err=%v, want present", id, found, err)
+	}
+	if !rep.Quiet() || rep.PreservedTurn != "" {
+		t.Errorf("Reconcile after a committed turn reported a repair: %+v", rep)
+	}
+}
+
+// daySeal: two polls after midnight seal the completed day once. Fails on
+// a seal that is not idempotent.
+func daySeal(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	SeedThread(t, ops, projects[0], "the day's work")
+	*now = nextMorning
+	first, err := ops.MaybeDayBarrier(ctx)
+	if err != nil {
+		t.Fatalf("first poll: %v", err)
+	}
+	if len(first.DaysSealed) != 1 {
+		t.Errorf("first poll after midnight sealed %v, want one day", first.DaysSealed)
+	}
+	second, err := ops.MaybeDayBarrier(ctx)
+	if err != nil {
+		t.Fatalf("second poll: %v", err)
+	}
+	if len(second.DaysSealed) != 0 {
+		t.Errorf("second poll sealed %v again, want none", second.DaysSealed)
+	}
+}
+
+// storeLines: across a scripted sequence every store.* line carries the
+// backend's name last, and each commit point logs once: one
+// turn-committed per committed turn. Fails on a missing or misnamed line.
+func storeLines(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ctx := context.Background()
+	ops, dir := Open(t, b.Name) // one Reconcile
+	SeedThread(t, ops, projects[0], "turn one", "turn two")
+	const released = "released-turn"
+	if err := ops.JournalTurn(ctx, released, memops.TurnContentPrompt, []byte("prompt")); err != nil {
+		t.Fatalf("JournalTurn: %v", err)
+	}
+	if err := ops.ReleaseTurn(ctx, released); err != nil {
+		t.Fatalf("ReleaseTurn: %v", err)
+	}
+	if err := ops.Checkpoint(ctx, "contract"); err != nil {
+		t.Fatalf("Checkpoint: %v", err)
+	}
+	if err := ops.Consolidate(ctx, "contract"); err != nil {
+		t.Fatalf("Consolidate: %v", err)
+	}
+	*now = nextMorning
+	if _, err := ops.MaybeDayBarrier(ctx); err != nil {
+		t.Fatalf("MaybeDayBarrier: %v", err)
+	}
+
+	want := map[string]int{
+		memops.StoreReconciled:    1,
+		memops.StoreTurnCommitted: 2,
+		memops.StoreTurnReleased:  1,
+		memops.StoreCheckpoint:    1,
+		memops.StoreConsolidated:  1,
+		memops.StoreDaySealed:     1,
+	}
+	got := map[string]int{}
+	prefix := memops.LogCategoryStore + "."
+	lastField := memops.StoreLogDetails(b.Name)
+	for _, line := range eventLines(t, dir) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.HasPrefix(fields[1], prefix) {
+			continue
+		}
+		got[strings.TrimPrefix(fields[1], prefix)]++
+		if fields[len(fields)-1] != lastField {
+			t.Errorf("store line does not end in %q: %s", lastField, line)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("store.* line counts: got %v, want %v", got, want)
+	}
+}
+
+// eventLines returns every line of the event log under the store
+// directory dir.
+func eventLines(t *testing.T, dir string) []string {
+	t.Helper()
+	logs := eventlog.Dir(dir)
+	entries, err := os.ReadDir(logs)
+	if err != nil {
+		t.Fatalf("read event log directory: %v", err)
+	}
+	var lines []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(logs, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		lines = append(lines, strings.Split(strings.TrimRight(string(data), "\n"), "\n")...)
+	}
+	return lines
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/go-git/go-git/v5"
 
@@ -122,7 +123,7 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 		return rep, fmt.Errorf("fileadapter: reconcile: %w", err)
 	}
 	if rep.Pending == nil {
-		return rep, nil
+		return rep, a.logReconciled(rep, "-")
 	}
 	comp, err := a.completePending(ctx, rep.Pending)
 	if err != nil {
@@ -152,7 +153,32 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 	if err != nil {
 		return rep2, fmt.Errorf("fileadapter: reconcile: %w", err)
 	}
-	return rep2, nil
+	completed := "archival"
+	if rep.Pending.Kind == memops.PendingBarrier {
+		completed = "day-seal"
+	}
+	return rep2, a.logReconciled(rep2, completed)
+}
+
+// logReconciled writes the store.reconciled line for a Reconcile that
+// returned rep, completed naming the interrupted operation it finished
+// ("-" for none). A turn whose scope was open and never committed is the
+// rolled-back turn.
+func (a *FileAdapter) logReconciled(rep memops.RecoveryReport, completed string) error {
+	outcome := "repaired"
+	if rep.Quiet() {
+		outcome = "clean"
+	}
+	rolledBack := "-"
+	if rep.ClearedOp == string(store.OpTurn) && rep.ClearedTurn != "" &&
+		!slices.Contains(rep.CellsHit, recovery.Cell5TurnCommitted) {
+		rolledBack = rep.ClearedTurn
+	}
+	if err := a.logStore(memops.StoreReconciled,
+		"outcome="+outcome, "rolled-back="+rolledBack, "completed="+completed); err != nil {
+		return fmt.Errorf("fileadapter: reconcile: log: %w", err)
+	}
+	return nil
 }
 
 // JournalTurn durably appends one record of in-flight turn content
@@ -238,6 +264,11 @@ func (a *FileAdapter) CommitTurn(ctx context.Context, turnID, reason string) err
 	// the single-writer turn path, but Log is reachable from cleanup
 	// goroutines) stay pending for the next commit.
 	a.dropFromTurnScope(staged)
+	// Logged before the truncate, so a failed write leaves the scope open
+	// as every other CommitTurn failure does.
+	if err := a.logStore(memops.StoreTurnCommitted, "turn="+turnID); err != nil {
+		return fmt.Errorf("fileadapter: CommitTurn %s: log: %w", turnID, err)
+	}
 	if err := store.TruncateJournal(a.paths); err != nil {
 		return fmt.Errorf("fileadapter: CommitTurn %s: truncate journal: %w", turnID, err)
 	}
@@ -315,6 +346,9 @@ func (a *FileAdapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	}
 	if recovery.CanonicalDirty(wt.DirtyPaths) {
 		return a.CommitTurn(ctx, turnID, "aborted")
+	}
+	if err := a.logStore(memops.StoreTurnReleased, "turn="+turnID); err != nil {
+		return fmt.Errorf("fileadapter: ReleaseTurn %s: log: %w", turnID, err)
 	}
 	if err := store.TruncateJournal(a.paths); err != nil {
 		return fmt.Errorf("fileadapter: ReleaseTurn %s: truncate journal: %w", turnID, err)

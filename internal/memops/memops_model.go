@@ -1,6 +1,9 @@
 package memops
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // This file holds the domain data-model types that the MemoryOps port
 // owns outright: the spine/thread/project records, the symbol and
@@ -203,7 +206,13 @@ type Thread struct {
 // MemoryOps.LoadThreadExcerpts in turn-number order.
 type ThreadExcerpt struct {
 	TurnNumber int
-	Text       string // the excerpt body; trailing newline trimmed
+	Text       string // the excerpt body as written
+}
+
+// TrimmedText is e.Text without its trailing newlines: the form in which
+// excerpt text is rendered, embedded and hashed.
+func (e ThreadExcerpt) TrimmedText() string {
+	return strings.TrimRight(e.Text, "\n")
 }
 
 // ---------- Project records ----------

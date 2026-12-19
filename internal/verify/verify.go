@@ -561,13 +561,13 @@ func readEntryMaxChars(directivesDir string) (int, *memops.VerifyFinding) {
 			// Treat missing defaults.md as a warning so the user knows
 			// something is off without failing the check.
 			return defaultEntryMaxChars, &memops.VerifyFinding{
-				Path: filepath.Join("directives", directive.DefaultsFile),
+				Path: filepath.Join(directive.DirName, directive.DefaultsFile),
 				Message: fmt.Sprintf("not found; falling back to default spine.entry-max-chars=%d",
 					defaultEntryMaxChars),
 			}
 		}
 		return defaultEntryMaxChars, &memops.VerifyFinding{
-			Path:    filepath.Join("directives", directive.DefaultsFile),
+			Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
 			Message: fmt.Sprintf("open: %v; falling back to default spine.entry-max-chars=%d", err, defaultEntryMaxChars),
 		}
 	}
@@ -589,7 +589,7 @@ func readEntryMaxChars(directivesDir string) (int, *memops.VerifyFinding) {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
 			return defaultEntryMaxChars, &memops.VerifyFinding{
-				Path:    filepath.Join("directives", directive.DefaultsFile),
+				Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
 				Field:   "spine.entry-max-chars",
 				Message: fmt.Sprintf("malformed value %q; falling back to default %d", raw, defaultEntryMaxChars),
 			}
@@ -598,13 +598,13 @@ func readEntryMaxChars(directivesDir string) (int, *memops.VerifyFinding) {
 	}
 	if err := scanner.Err(); err != nil {
 		return defaultEntryMaxChars, &memops.VerifyFinding{
-			Path:    filepath.Join("directives", directive.DefaultsFile),
+			Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
 			Message: fmt.Sprintf("scan: %v; falling back to default spine.entry-max-chars=%d", err, defaultEntryMaxChars),
 		}
 	}
 	// Key not found at all — warn and fall back.
 	return defaultEntryMaxChars, &memops.VerifyFinding{
-		Path:    filepath.Join("directives", directive.DefaultsFile),
+		Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
 		Field:   "spine.entry-max-chars",
 		Message: fmt.Sprintf("key not present; falling back to default %d", defaultEntryMaxChars),
 	}

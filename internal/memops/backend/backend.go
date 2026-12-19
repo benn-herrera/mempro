@@ -69,7 +69,7 @@ func Open(dir, setting string) (memops.MemoryOps, error) {
 	if found != "" && found != want {
 		return nil, fmt.Errorf("store %s holds a %s store; [%s] %s selects %s", dir, found, Table, Key, want)
 	}
-	return fileadapter.New(dir), nil
+	return fileadapter.New(dir, Git), nil
 }
 
 // detect returns the backend whose marker dir holds, or "" for none.

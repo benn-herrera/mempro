@@ -48,6 +48,9 @@ import (
 type FileAdapter struct {
 	paths store.MemproPaths
 
+	// backend is the backend name the store.* event lines carry.
+	backend string
+
 	// Logger is a supplementary sink for non-fatal warnings (workset
 	// layer-render failures, log-compaction misses, etc.). nil-safe.
 	//
@@ -160,9 +163,17 @@ const (
 )
 
 // New constructs an adapter over the store directory dir, laid out as
-// store.PathsForHome lays it out.
-func New(dir string) *FileAdapter {
-	return NewFileAdapter(store.PathsForHome(dir))
+// store.PathsForHome lays it out. backend is the name its store.* event
+// lines carry.
+func New(dir, backend string) *FileAdapter {
+	a := NewFileAdapter(store.PathsForHome(dir))
+	a.backend = backend
+	return a
+}
+
+// logStore writes one store.* event line.
+func (a *FileAdapter) logStore(action string, fields ...string) error {
+	return eventlog.Log(a.paths.LogsDir, memops.LogCategoryStore, action, memops.StoreLogDetails(a.backend, fields...))
 }
 
 // Compile-time assertion that FileAdapter satisfies the port.
@@ -321,10 +332,10 @@ func (a *FileAdapter) FindThread(ctx context.Context, threadID string) (memops.S
 }
 
 // ListThreads returns spine records matching the filter, sorted by ID.
-// ReadSpine returns records in file order; spine.jsonl is appended in
-// thread-creation order which is monotonic in n for thr_<n>, so the
-// filtered result is already ID-ascending. We do not re-sort because
-// resorting would mask drift on a corrupted spine — let verify catch it.
+// ReadSpine returns records in file order, and every spine.jsonl write
+// sorts by ID as a string (thr_10 before thr_2), so the filtered result
+// is already ID-ascending. We do not re-sort because resorting would mask
+// drift on a corrupted spine — let verify catch it.
 func (a *FileAdapter) ListThreads(ctx context.Context, filter memops.ThreadFilter) ([]memops.SpineRecord, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

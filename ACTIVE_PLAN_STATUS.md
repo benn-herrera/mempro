@@ -11,7 +11,7 @@
 | P5 | landed | expert | shipped | a2c5e280621d36a7c |  |
 | P6 | landed | expert | shipped | a3da4e9e76d37378d |  |
 | P7 | landed | expert | shipped | a10cf4a30b0f7d38b |  |
-| P8 | dispatchable | expert | shipped |  |  |
+| P8 | landed | expert | shipped | ad440ac8bf48b13e0 |  |
 | P9 | dispatchable | expert | shipped |  |  |
 | P10 | dispatchable | expert | shipped |  |  |
 | P11 | dispatchable | expert | shipped |  |  |
