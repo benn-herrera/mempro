@@ -30,23 +30,18 @@ Ornith-1.5-122B (window 262144). The plugin was installed by `mempro init` into
   turn never closed and memory recorded nothing for it. **Confirmed, with two defects** (groups 1
   and 2 below).
 
-## Decisions for the owner
+## Owner decisions
 
-Each of these needs an outcome that nothing written settles. Burndown items that depend on one wait
-for it.
-
-1. **The host's compaction trigger below what a composed request needs** (A2, D3, D9). A user
-   `compaction.buffer` can put opencode's trigger below the smallest request composition can build.
-   The options are: report the setting at connect, compose at a smaller ceiling, or refuse the turn.
-   Refusing fails open, so opencode's own request reaches the model, which SPEC §1 counts as a
-   failure. SPEC §8.1 now says mempro "needs no opencode setting", and the demo falsifies that.
-   SPEC must state the outcome.
-2. **Topic tag missing its closing frame `*`** (G2, A4, D7). Ornith ends the new-topic tag at the
-   anchor list's `]` (`*topic: *new-topic* [a, b]`). SPEC §5.1.2 rejects that, so on this model no
-   thread is ever created and all work defaults into one thread. The parser and the template both
-   match SPEC. The question is whether §5.1.2 accepts a missing closing frame `*`, as it already
-   accepts a missing inner one ("Unclosed inner literal"), or whether the template's form changes.
-   The behavior predates this plan.
+1. **mempro owns context.** No host compaction may change what the model sees or lose a turn,
+   whatever opencode's compaction settings or estimate. This applies to opencode's automatic
+   compaction, to compaction under a user `compaction.buffer`, and to the plugin's own checkpoint.
+   The composed request is built from memory and the turn's own messages, not from opencode's
+   compacted transcript. It settles groups 1 and 2: the fix makes host compaction irrelevant to
+   composition. It does not tune the ceiling against opencode's trigger. SPEC must state the
+   outcome; §8.1's "needs no opencode setting" stays true under it.
+2. **The topic tag stays as SPEC §5.1.2 states it.** A tag missing its closing frame `*` is
+   rejected. A model that does not follow the format is the model's problem, not mempro's. No
+   parser, template or SPEC change follows, and group 3 carries no item.
 
 ## Findings by root cause
 
@@ -78,11 +73,12 @@ definitions, and a compaction cannot shrink a request composed from memory, so t
 re-fires every step (T3, A2). ARCHITECTURE's token-ceiling leaf and Integration shape ("automatic
 compaction does not come due") state the trigger as the default reserve only (D1). The leaf presents
 the `compose` refusal, which fails open, as the designed answer (D9). README invites a compaction
-setting that stalls the demo (R2). Introduced by this change. The outcome waits on decision 1.
+setting that stalls the demo (R2). Introduced by this change. Settled by owner decision 1: host
+compaction stops mattering to composition, so the ceiling is not tuned against opencode's trigger.
 
-### 3. Topic-tag rejection — see decision 2 (G2, A4, D7)
-The evidence file's "markdown emphasis" description was wrong and has been corrected. No ROADMAP
-ticket records the problem (D7).
+### 3. Topic-tag rejection — no item, per owner decision 2 (G2, A4, D7)
+The rejection is correct per SPEC §5.1.2. The evidence file's "markdown emphasis" description was
+wrong and has been corrected.
 
 ### 4. Test seams that pass on wrong implementations — medium (G3, A11, T7, T6)
 - `applyHeld` reads a nil order as "apply all in seq order" (`service.go:553-563`). So a misdecoded
