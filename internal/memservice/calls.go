@@ -311,15 +311,30 @@ type sessionBody struct {
 }
 
 // sessionStatusCall answers how many of the session's turns closed since
-// its last session-mark.
+// its last session-mark, and the user message id of its earliest turn not
+// yet closed: its open turn's, else its earliest registered prompt's, a
+// refused one included; empty where it has neither.
 func (s *Service) sessionStatusCall(_ context.Context, _ callHead, raw json.RawMessage) (any, error) {
 	var in sessionBody
 	if err := decodeCall("session-status", raw, &in); err != nil {
 		return nil, err
 	}
+	sess := s.sessionFor(in.Session, "")
+	unclosed := ""
+	if o := s.openTurnOf(sess.id); o != nil {
+		unclosed = o.userMsgID
+	} else {
+		var earliest *registeredPrompt
+		for id, p := range sess.prompts {
+			if earliest == nil || p.order < earliest.order {
+				unclosed, earliest = id, p
+			}
+		}
+	}
 	return struct {
-		TurnsSinceMark int `json:"turnsSinceMark"`
-	}{s.sessionFor(in.Session, "").sinceCkpt}, nil
+		TurnsSinceMark int    `json:"turnsSinceMark"`
+		TurnMessageID  string `json:"turnMessageID"`
+	}{sess.sinceCkpt, unclosed}, nil
 }
 
 func (s *Service) sessionMarkCall(_ context.Context, _ callHead, raw json.RawMessage) (any, error) {

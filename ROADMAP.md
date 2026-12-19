@@ -264,7 +264,8 @@ The sim's p50/p95/p99 gauges
 `sim/telemetry.go`) copy turn-duration percentiles instead of timing recall queries. (SPEC §9.4.)
 
 ### B3. opencode database cleanup.
-Checkpoint compactions must not grow opencode's database without
+Compactions the plugin answers (checkpoint, automatic, overflow and `/compact`, each storing the
+session's unclosed turn's messages as its window) must not grow opencode's database without
 bound and cleanup must never break a kept session's scrollback, fork or revert; use
 `modernc.org/sqlite` for any Go SQLite need. (SPEC §1.7; ARCHITECTURE "opencode database cleanup";
 `OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §3.4 for the measured growth.)

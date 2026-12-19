@@ -8,7 +8,10 @@ history, so that nothing is stale and nothing is counted twice (SPEC §1.3).
 
 Not built (ROADMAP A6): everything below. Until it is, opencode's system parts reach the model
 unchanged ahead of the working set, and its other injections reach the model only inside the
-turn's own messages (see "Integration shape").
+turn's own messages (see "Integration shape"). Built: a compaction's replay carries the turn's own
+messages and no summary (see "Integration shape", Compaction), and the plugin drops provider
+compaction parts from the turn's messages, which only a session compacted by its provider before
+the plugin answered its compactions carries.
 
 - **Instructions slot.** The plugin sends the full per-source texts from the instructions system
   part's `metadata.experimental.instructions`, a list of `{key, text}`, with each `compose` call;
@@ -22,8 +25,7 @@ turn's own messages (see "Integration shape").
   opencode's session API, because the hook input drops metadata on synthetic messages
   (context-injections report §2).
 - **Drop on re-injection.** Content already accounted for is dropped: by (source key, content hash)
-  for instructions, by stored message `id` for message rows. The plugin drops
-  checkpoint-compaction messages (context-injections report §5).
+  for instructions, by stored message `id` for message rows.
 - **Expectations slot.** The todo list, plan/agent mode, an open question or permission request,
   reminders still in force, the subagent session ID needed to continue a child, and background-job
   results, which the plugin sends with each `compose` call, render as current state, not history.

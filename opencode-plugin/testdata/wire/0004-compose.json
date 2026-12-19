@@ -3,7 +3,7 @@
   "seq": 4,
   "session": "ses_d797e913cffev6Omnk2HqFGhkq",
   "directory": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project",
-  "limit": { "context": 170000, "output": 32000 },
+  "limit": { "context": 200000, "output": 32000 },
   "transcript": [
     { "id": "msg_286816ec8001DziKp7PfTvuK6w", "role": "user", "text": "", "toolCalls": [] },
     { "id": "msg_286816ed9001w53b6NBtxTo9Um", "role": "assistant", "text": "\n\n", "toolCalls": ["call_1b28b03f"] },

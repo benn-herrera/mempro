@@ -18,6 +18,7 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
+	"mempro/internal/prompt"
 	"mempro/internal/store"
 )
 
@@ -584,6 +585,53 @@ func TestSessionStatusCountsSinceMark(t *testing.T) {
 	h.turn(3, "third question about the cache")
 	if got := status(); got != 1 {
 		t.Errorf("after one more turn: turnsSinceMark = %d; want 1", got)
+	}
+}
+
+// TestSessionStatusNamesUnclosedTurn fails when session-status names the
+// newest prompt in place of the earliest, names a turn already closed, or
+// answers empty while a registered prompt has opened no turn.
+func TestSessionStatusNamesUnclosedTurn(t *testing.T) {
+	h := newHarness(t)
+	status := func() string {
+		t.Helper()
+		var ans struct {
+			TurnMessageID *string `json:"turnMessageID"`
+		}
+		if err := json.Unmarshal(h.post("session-status", map[string]any{"session": "ses_1"}), &ans); err != nil {
+			t.Fatal(err)
+		}
+		if ans.TurnMessageID == nil {
+			t.Fatal("answer has no turnMessageID")
+		}
+		return *ans.TurnMessageID
+	}
+	topic := "*topic: " + prompt.NewTopicLiteral + " [cache, retry]*\n"
+	if got := status(); got != "" {
+		t.Errorf("before any prompt: turnMessageID = %q; want empty", got)
+	}
+	h.prompt("u1", "first question about the cache")
+	if got := status(); got != "u1" {
+		t.Errorf("u1 registered: turnMessageID = %q; want u1", got)
+	}
+	h.compose(user("u1"))
+	if got := status(); got != "u1" {
+		t.Errorf("u1's turn open: turnMessageID = %q; want u1", got)
+	}
+	h.prompt("u2", "second question about the cache")
+	if got := status(); got != "u1" {
+		t.Errorf("u2 registered while u1's turn is open: turnMessageID = %q; want u1", got)
+	}
+	h.text("a1", topic+"first answer")
+	h.ended("completed")
+	if got := status(); got != "u2" {
+		t.Errorf("u1's turn closed: turnMessageID = %q; want u2", got)
+	}
+	h.compose(user("u1"), assistant("a1", topic+"first answer"), user("u2"))
+	h.text("a2", topic+"second answer")
+	h.ended("completed")
+	if got := status(); got != "" {
+		t.Errorf("u2's turn closed: turnMessageID = %q; want empty", got)
 	}
 }
 

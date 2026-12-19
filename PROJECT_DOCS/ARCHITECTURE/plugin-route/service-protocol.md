@@ -16,7 +16,7 @@ opencode hook input, event or message, and the service decodes nothing beyond th
 | `compose` | `session`, `directory`, `limit` (`context`, the most a request may hold, and `output`, the model's output limit; each absent where the host reports none), `transcript` | `composed: false`; or `composed: true` with `workingSet`, `history`, `from`, `bounded` and `maxTokens` |
 | `tool` | `session`, `callID`, `source` (`fs.read`, `fs.write` or `tool.result`), `path` for a file source, `text` | empty |
 | `event` | `kind` and its fields, below | empty |
-| `session-status` | `session` | `turnsSinceMark`: the session's turns closed since its last `session-mark` |
+| `session-status` | `session` | `turnsSinceMark`: the session's turns closed since its last `session-mark`; `turnMessageID`: the user message id of the session's earliest turn not yet closed, its open turn's where it has one, else its earliest registered prompt's that opened no turn, a refused one included; empty where it has neither |
 | `session-mark` | `session` | empty |
 
 - **`connect`.** The service logs `session.plugin-connected` with the version, and answers with the

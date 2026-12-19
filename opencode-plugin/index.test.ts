@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Effect, Exit, Logger, Scope, Stream } from "effect"
+import { Cause, Effect, Exit, Logger, Scope, Stream } from "effect"
 import plugin, {
   assembleRequest,
   CHECKPOINT_SUMMARY,
@@ -146,8 +146,8 @@ describe("request assembly", () => {
     const user = input.messages[0]
     input.messages = [
       { role: "system", content: [{ type: "text", text: "an injected system message" }] },
-      { ...user, content: [{ type: "compaction", auto: false }, ...user.content] },
-      { role: "user", content: [{ type: "compaction", auto: true }] },
+      { ...user, content: [{ type: "compaction", provider: "openai", text: "an earlier summary" }, ...user.content] },
+      { role: "user", content: [{ type: "compaction", provider: "openai", text: null }] },
       ...input.messages.slice(1),
     ]
     const request = assembleRequest(input, composed())
@@ -208,12 +208,12 @@ describe("compose answer checks", () => {
 })
 
 describe("compose limit", () => {
-  test("an input window below the context window sets the limit; 15% of it is kept free", () => {
-    expect(composeLimit({ context: 400_000, input: 300_000, output: 64_000 })).toEqual({ context: 255_000, output: 64_000 })
+  test("an input window below the context window is the limit", () => {
+    expect(composeLimit({ context: 400_000, input: 300_000, output: 64_000 })).toEqual({ context: 300_000, output: 64_000 })
   })
 
-  test("a small window keeps 16000 free", () => {
-    expect(composeLimit({ context: 64_000, output: 8_000 })).toEqual({ context: 48_000, output: 8_000 })
+  test("a window of 16000 or less is sent whole", () => {
+    expect(composeLimit({ context: 16_000, output: 4_000 })).toEqual({ context: 16_000, output: 4_000 })
   })
 
   test("a model opencode does not list sends no limits", () => {
@@ -366,8 +366,8 @@ async function until(done: () => boolean, what: string) {
 }
 
 // Loads the plugin against an opencode stand-in that records the hooks it registers, the compactions it
-// enqueues and what it logs.
-async function loadPlugin(address: string) {
+// enqueues and what it logs. `stored` stands in for the session's stored messages.
+async function loadPlugin(address: string, stored: () => Effect.Effect<readonly unknown[], Error> = () => Effect.succeed([])) {
   process.env.MEMPRO_SERVICE_ADDR = address
   const hooks = new Map<string, (input: unknown) => Effect.Effect<void>>()
   const compacted: string[] = []
@@ -383,6 +383,7 @@ async function loadPlugin(address: string) {
     session: {
       hook: register,
       compact: ({ sessionID }: { sessionID: string }) => Effect.sync(() => void compacted.push(sessionID)),
+      context: stored,
     },
     event: { subscribe: () => Stream.never },
   }
@@ -390,12 +391,17 @@ async function loadPlugin(address: string) {
   const scope = await Effect.runPromise(Scope.make())
   await Effect.runPromise(plugin.effect(ctx).pipe(Scope.provide(scope), Effect.provide(Logger.layer([recorder]))))
   const connects = () => logs.filter((message) => message === "mempro: connected").length
+  const exit = (name: string, input: unknown) => {
+    const hook = hooks.get(name)
+    if (hook === undefined) throw new Error(`no ${name} hook registered`)
+    return Effect.runPromiseExit(hook(input))
+  }
   return {
     run: async (name: string, input: unknown) => {
-      const hook = hooks.get(name)
-      if (hook === undefined) throw new Error(`no ${name} hook registered`)
-      await Effect.runPromise(hook(input))
+      const result = await exit(name, input)
+      if (Exit.isFailure(result)) throw Cause.squash(result.cause)
     },
+    exit,
     compacted,
     connected: (times = 1) => until(() => connects() >= times, "connect"),
     close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
@@ -438,7 +444,7 @@ describe("plugin hooks", () => {
   test("experimental.idle enqueues session.compact at 8 turns since the last mark, not at 7", async () => {
     const turns = [7, 8]
     const service = fakeService((call) =>
-      Response.json(call === "session-status" ? { turnsSinceMark: turns.shift() } : {}),
+      Response.json(call === "session-status" ? { turnsSinceMark: turns.shift(), turnMessageID: "" } : {}),
     )
     const host = await loadPlugin(service.address)
     try {
@@ -453,14 +459,11 @@ describe("plugin hooks", () => {
     }
   })
 
-  test("compaction and title are answered without a service call", async () => {
+  test("title is answered without a service call", async () => {
     const service = fakeService(() => Response.json({}))
     const host = await loadPlugin(service.address)
     try {
       await host.connected()
-      const compaction: { result?: { summary: string } } = {}
-      await host.run("compaction", compaction)
-      expect(compaction.result).toEqual({ summary: CHECKPOINT_SUMMARY })
       const title: { messages: unknown[]; result?: string } = {
         messages: [
           { role: "assistant", content: [{ type: "text", text: "not this" }] },
@@ -492,5 +495,93 @@ describe("plugin hooks", () => {
       await host.close()
       service.stop()
     }
+  })
+
+  interface CompactionInput {
+    readonly messages: readonly { readonly id?: string; readonly role: string }[]
+    result?: { summary: string; native?: { messages?: unknown } }
+  }
+
+  const compactionInput = (): CompactionInput => captured("0006-session.context.json")
+
+  // The input's messages as opencode stores them, each settled response with `time.completed` set.
+  const storedOf = (input: CompactionInput) =>
+    input.messages.flatMap((m) =>
+      m.id === undefined ? [] : [{ id: m.id, type: m.role, time: { created: 1, ...(m.role === "assistant" ? { completed: 2 } : {}) } }],
+    )
+
+  // Runs the compaction hook on `input` against a service answering `session-status` with `status`.
+  async function compact(
+    input: CompactionInput,
+    status: (body: unknown) => Response | Promise<Response>,
+    stored: () => Effect.Effect<readonly unknown[], Error> = () => Effect.succeed(storedOf(input)),
+  ) {
+    const service = fakeService((call, body) => (call === "session-status" ? status(body) : Response.json({})))
+    const host = await loadPlugin(service.address, stored)
+    try {
+      await host.connected()
+      return await host.exit("compaction", input)
+    } finally {
+      await host.close()
+      service.stop()
+    }
+  }
+
+  const unclosedAt = (turnMessageID: string) => () => Response.json({ turnsSinceMark: 0, turnMessageID })
+
+  test("the window starts at the unclosed turn", async () => {
+    const input = compactionInput()
+    const turnMessageID = input.messages[1]?.id ?? ""
+    const from = input.messages.findIndex((m) => m.id === turnMessageID)
+    const exit = await compact(input, unclosedAt(turnMessageID))
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(input.result?.summary).toBe(CHECKPOINT_SUMMARY)
+    const window = input.result?.native?.messages
+    if (!Array.isArray(window)) throw new Error("no window in the compaction's result")
+    const expected = input.messages.slice(from)
+    expect(window).toHaveLength(expected.length)
+    expected.forEach((message, i) => expect(window[i]).toBe(message))
+  })
+
+  test("no unclosed turn, an empty window", async () => {
+    const input = compactionInput()
+    await compact(input, unclosedAt(""))
+    expect(input.result?.summary).toBe(CHECKPOINT_SUMMARY)
+    expect(input.result?.native?.messages).toEqual([])
+  })
+
+  test(
+    "a failed status call keeps everything",
+    async () => {
+      const failures: [string, () => Response | Promise<Response>][] = [
+        ["an id no input message has", unclosedAt("msg_not_in_the_input")],
+        ["a refusal", () => new Response("refused", { status: 422 })],
+        ["no answer", () => new Promise<Response>(() => {})],
+      ]
+      for (const [what, status] of failures) {
+        const input = compactionInput()
+        await compact(input, status)
+        expect({ what, summary: input.result?.summary }).toEqual({ what, summary: CHECKPOINT_SUMMARY })
+        const window = input.result?.native?.messages
+        if (!Array.isArray(window)) throw new Error(`no window in the compaction's result on ${what}`)
+        expect(window).toHaveLength(input.messages.length)
+        input.messages.forEach((message, i) => expect(window[i]).toBe(message))
+      }
+    },
+    // The no-answer case waits out the plugin's 10 s call timeout.
+    20_000,
+  )
+
+  test("a background summary is refused", async () => {
+    const input = compactionInput()
+    const later = { id: "msg_later", type: "assistant", time: { created: 3, completed: 4 } }
+    const exit = await compact(input, unclosedAt(""), () => Effect.succeed([...storedOf(input), later]))
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
+    expect(input.result).toBeUndefined()
+
+    const foreground = compactionInput()
+    const unsettled = { id: "msg_later", type: "assistant", time: { created: 3 } }
+    await compact(foreground, unclosedAt(""), () => Effect.succeed([...storedOf(foreground), unsettled]))
+    expect(foreground.result?.native?.messages).toEqual([])
   })
 })

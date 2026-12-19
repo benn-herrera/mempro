@@ -32,15 +32,10 @@ const MODEL_WAIT_STEP_MS = 1_000
 // stopped waiting for the result by then.
 const EMBED_TIMEOUT_MS = 120_000
 
-// opencode's automatic compaction comes due once a request leaves less than this share of the model's
-// input window free, or this many tokens where that is more.
-const COMPACTION_RESERVE_SHARE = 0.15
-const COMPACTION_RESERVE_MIN = 16_000
-
 // A session's checkpoint compaction is due once this many of its turns have closed since its last one.
 export const CHECKPOINT_CADENCE = 8
-// The summary every compaction stores, so none makes a model request; the plugin drops its compaction
-// part on replay.
+// The summary every compaction stores, so none makes a model request. opencode replays the compaction's
+// window in its place, so the model never sees it.
 export const CHECKPOINT_SUMMARY = "mempro checkpoint compaction"
 
 // Registered by opencode's cross-session tool plugin; removed so no request offers them.
@@ -192,10 +187,18 @@ function parseHostRequest(body: unknown): HostRequest | undefined {
   return { id: body.id, input, purpose }
 }
 
-function parseTurnsSinceMark(body: unknown): number | undefined {
+// `turnMessageID` is the user message id of the session's earliest turn not yet closed; empty where it has none.
+interface SessionStatus {
+  readonly turnsSinceMark: number
+  readonly turnMessageID: string
+}
+
+function parseSessionStatus(body: unknown): SessionStatus | undefined {
   if (!isRecord(body)) return undefined
-  const n = body.turnsSinceMark
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : undefined
+  const { turnsSinceMark, turnMessageID } = body
+  if (typeof turnsSinceMark !== "number" || !Number.isInteger(turnsSinceMark) || turnsSinceMark < 0) return undefined
+  if (typeof turnMessageID !== "string") return undefined
+  return { turnsSinceMark, turnMessageID }
 }
 
 // opencode's errors for a reference that names no embedding model it can serve.
@@ -233,16 +236,14 @@ export function transcriptOf(messages: readonly SessionRequestMessage[]): Transc
   })
 }
 
-// `context` is the most a request may hold before opencode's automatic compaction comes due: the input
-// window, the smaller of `input` and `context` where both are set, less opencode's compaction reserve.
+// `context` is the model's input window: the smaller of `input` and `context` where both are set.
 // A limit opencode reports as 0 is unknown and is left out.
 export function composeLimit(limits: ModelLimits | undefined): ComposeLimit {
   if (limits === undefined) return {}
   const { input = 0, context, output } = limits
   const window = input > 0 && context > 0 ? Math.min(input, context) : Math.max(input, context)
-  const reserve = Math.max(Math.floor(window * COMPACTION_RESERVE_SHARE), COMPACTION_RESERVE_MIN)
   return {
-    ...(window > 0 ? { context: window - reserve } : {}),
+    ...(window > 0 ? { context: window } : {}),
     ...(output > 0 ? { output } : {}),
   }
 }
@@ -671,9 +672,9 @@ const plugin: Plugin.Plugin = {
       )
 
       yield* ctx.session.hook("experimental.idle", (input) =>
-        call("session-status", { seq: seq++, session: input.sessionID }, parseTurnsSinceMark).pipe(
-          Effect.flatMap((turns) =>
-            turns !== undefined && turns >= CHECKPOINT_CADENCE
+        call("session-status", { seq: seq++, session: input.sessionID }, parseSessionStatus).pipe(
+          Effect.flatMap((status) =>
+            status !== undefined && status.turnsSinceMark >= CHECKPOINT_CADENCE
               ? ctx.session.compact({ sessionID: input.sessionID }).pipe(
                   Effect.asVoid,
                   Effect.catchCause((cause) => failedOpen("session-status", `compact: ${Cause.pretty(cause)}`)),
@@ -684,9 +685,34 @@ const plugin: Plugin.Plugin = {
         ),
       )
 
+      // Every compaction keeps the session's unclosed turn: its window, which opencode replays as those
+      // messages under their own ids, holds the input's messages from the turn's user message on. Where the
+      // turn is not known, the window is the whole input, which costs read size and never the turn.
       yield* ctx.session.hook("compaction", (input) =>
-        Effect.sync(() => {
-          input.result = { summary: CHECKPOINT_SUMMARY }
+        Effect.gen(function* () {
+          const ids = input.messages.map(messageID)
+          // A background summary's input stops before the session's latest settled response, and a window
+          // answered for it would replace whatever arrives before it is applied. Dying refuses it; opencode
+          // then compacts in the foreground, asking this hook again.
+          const lastID = ids.findLast((id) => id !== "")
+          const stored = yield* ctx.session.context({ sessionID: input.sessionID }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("mempro: stored messages unavailable", { error: Cause.pretty(cause) }).pipe(
+                Effect.as([]),
+              ),
+            ),
+          )
+          const at = stored.findIndex((message) => message.id === lastID)
+          const settledAfter = stored
+            .slice(at + 1)
+            .some((message) => message.type === "assistant" && message.time.completed !== undefined)
+          if (at >= 0 && settledAfter) {
+            return yield* Effect.die(new Error(`mempro: background summary refused for session ${input.sessionID}`))
+          }
+          const status = yield* call("session-status", { seq: seq++, session: input.sessionID }, parseSessionStatus)
+          const turnAt = status === undefined ? -1 : status.turnMessageID === "" ? ids.length : ids.indexOf(status.turnMessageID)
+          const window = input.messages.slice(Math.max(turnAt, 0))
+          input.result = { summary: CHECKPOINT_SUMMARY, native: { messages: window } }
         }),
       )
 

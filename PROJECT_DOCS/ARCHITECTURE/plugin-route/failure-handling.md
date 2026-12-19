@@ -1,9 +1,12 @@
 ### Failure handling
 
 Hooks have no timeout and run sequentially (integration-options report §2.2), so every plugin RPC
-carries its own timeout. A Promise-API hook's rejection becomes an Effect defect (a rejected Promise-API hook surfaces as an unhandled failure in opencode's Effect runtime, integration-options report §2.2), so the plugin
-catches every failure itself. The plugin fails open, the interim policy until U7 is
-decided. Each hook RPC times out after 10 seconds. On timeout, error or a refusal from the service it leaves the hook input as opencode built
+carries its own timeout. opencode's session hooks have no failure channel: a failure in one is a
+defect that fails the work the hook runs for, so the plugin catches every failure itself. It
+raises one on purpose: the `session.compaction` hook fails for a background summary, so that
+opencode discards it (see "Integration shape", Compaction). The plugin fails open, the interim
+policy until U7 is decided, except at the `session.compaction` hook, which answers with a window
+of its whole input where its `session-status` call fails, rather than leave opencode to summarize. Each hook RPC times out after 10 seconds. On timeout, error or a refusal from the service it leaves the hook input as opencode built
 it, counts the fail-open and logs it to opencode's log. The service refuses input that fails its
 boundary checks and logs the refusal.
 
