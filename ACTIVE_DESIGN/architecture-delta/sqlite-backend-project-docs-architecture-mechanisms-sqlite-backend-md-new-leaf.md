@@ -45,7 +45,9 @@ backends (see "Module map"), with `recovery/` and `.recall-cache/`. There is no 
 - A value superseded within a day before its seal is not kept, as under the git backend.
 - The tracked-file index and content never enter history (SPEC §3.9.1), so their removals leave no
   tombstone.
-- The schema the `sqlite3` shell's `.schema` prints is the inspection surface (SPEC §2.1).
+- The schema the `sqlite3` shell's `.schema` prints is the inspection surface (SPEC §2.1). The
+  schema is one SQL file under the adapter's `internal/`, embedded in the binary. Test tooling
+  that builds a SQLite store fixture executes the same file.
 
 **Turn transaction.**
 1. `JournalTurn` appends to the turn journal (`internal/opstate`, fsync), the same file the git

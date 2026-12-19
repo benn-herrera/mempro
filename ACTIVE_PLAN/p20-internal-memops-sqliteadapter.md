@@ -18,6 +18,10 @@
   - its `go.mod` requires 5 direct and 6 indirect modules.
 - **Scope:**
   - New `internal/memops/sqliteadapter`, with its schema and migrations under its `internal/`.
+    The full schema a fresh store gets is one file,
+    `internal/memops/sqliteadapter/internal/schema/schema.sql`, embedded with `//go:embed`.
+    P26a's Python test executes this same file to build its fixture, so it is plain SQL that
+    stdlib `sqlite3` can run.
   - New `sqliteadaptertest`, holding the corruption hook.
   - `ProposeRecall` calls `scoring.ProposeFromIndex`.
   - Shared logic is called, never copied: `memops`, `index`, `verify`, `dedup`, `opstate` and the

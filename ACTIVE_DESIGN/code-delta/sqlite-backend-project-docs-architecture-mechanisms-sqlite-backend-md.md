@@ -4,7 +4,10 @@
 - Add `modernc.org/sqlite` with `just add-dependency`, its vetting record in the commit message
   (CONVENTIONS "Dependencies").
 - `internal/memops/sqliteadapter` implements every `MemoryOps` method as the leaf states:
-  - its schema and migrations sit under its `internal/`;
+  - its schema and migrations sit under its `internal/`. The full schema a fresh store gets is
+    one SQL file, `internal/memops/sqliteadapter/internal/schema/schema.sql`, which the adapter
+    embeds with `//go:embed`. The recall-session grader's test executes the same file to build
+    its fixture (see the §2.1 entry);
   - insert-only triggers guard the history tables;
   - the turn transaction opens at the first write after the journal is armed;
   - reads run through the open transaction from any goroutine;

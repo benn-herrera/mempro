@@ -513,6 +513,26 @@ policy".)
 
 Concrete, mostly single-package items; independent of the sequence above unless noted.
 
+### The recall cache does not record its embedding model.
+Each `.recall-cache/` sidecar's staleness key covers its content, not the model that embedded it
+(`internal/recall/measure/veccache.go`; ARCHITECTURE "Store directory layout"). After the
+configured embedding model changes, sidecars from the old model load as fresh: vectors of another
+dimension fail, and vectors of the same dimension score silently wrong against the new model's
+queries. The key gains the embedding model's id and the vector dimension, so a sidecar from another
+model is stale and rebuilt on load. Wanted before the embedding model changes.
+
+### Embedding model: Qwen3-VL-Embedding-8B.
+A multimodal embedding model, served on the inference host and confirmed there to embed text and
+images. Its vector space is incompatible with the current model's, so the switch is one-way: every
+existing vector is re-embedded. Taken up after "The recall cache does not record its embedding
+model." lands and after the SQLite plan's live recall session, which runs on the current model so
+that only the backend differs from the git run. The switch re-runs the live recall session
+(`tools/test/recall-session.md`) on the new model to recalibrate recall's acceptance thresholds,
+and measures query-embedding latency against chat generation on the shared host, where query
+embeds already time out. Text recall only: matching on images needs image parts captured from
+opencode and an embed route that carries them, a separate design. (SPEC §3.4; ARCHITECTURE "Recall
+paths (four, ordered by cost)".)
+
 ### Tracked-file content in the history repository.
 The day commit puts each thread's
 tracked-file store (`files.jsonl`, `files/`) in the history repository, and archival's capture
