@@ -3,15 +3,15 @@
 **As it stands:**
 
 ```
-letting the model call tools by writing code) work unchanged. The
+letting the model call tools by writing code) work unchanged. Everything that depends on opencode
+is on the host side, and the memory service is host-neutral ([§1.9](1.9-the-host-boundary.md)). The
 components and their wiring: ARCHITECTURE "Plugin route".
 ```
 
 **Becomes:**
 
 ```
-letting the model call tools by writing code) work unchanged. Everything that depends on opencode
-is on the host side, and the memory service is host-neutral ([§1.9](1.9-the-host-boundary.md)). The
+letting the model call tools by writing code) work unchanged. The
 components and their wiring: ARCHITECTURE "Plugin route".
 ```
 

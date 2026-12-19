@@ -6,8 +6,8 @@ Everything that depends on opencode is on the host side, in the plugin. That cov
 opencode's hooks and events into the service's calls, building opencode's request from the
 service's answers, and answering opencode's title and compaction hooks. `mempro init` installs the
 plugin by copying it to where opencode loads plugins, and mempro writes nothing into opencode's
-configuration. Composed requests stay below the size at which opencode compacts automatically,
-and the plugin answers any compaction opencode starts without a model request. The plugin stays a
+configuration. No compaction opencode runs, under any of its settings, makes a model request,
+changes what a composed request carries or loses a turn. The plugin stays a
 stateless adapter, and
 the service stays the single writer of memory. The plugin reports opencode's version each time it
 connects, and the service only logs it. No supported release is pinned, so following opencode's
@@ -36,6 +36,8 @@ Contents:
   - [Tense](architecture-delta/tense.md)
   - [Pinned release](architecture-delta/pinned-release.md)
   - [Service protocol (new leaf `PROJECT_DOCS/ARCHITECTURE/plugin-route/service-protocol.md`)](architecture-delta/service-protocol-new-leaf-project-docs-architecture-plugin-route-service-protocol-md.md)
+  - [Service protocol](architecture-delta/service-protocol.md)
+  - [Failure handling](architecture-delta/failure-handling.md)
   - [Integration shape](architecture-delta/integration-shape.md)
   - [Event observation](architecture-delta/event-observation.md)
   - [Ordering and correlation](architecture-delta/ordering-and-correlation.md)
@@ -54,3 +56,6 @@ Contents:
 - [Code delta](code-delta/index.md)
   - [Failure handling](code-delta/failure-handling.md)
   - [Invariant for the production phase split](code-delta/invariant-for-the-production-phase-split.md)
+  - [Integration shape](code-delta/integration-shape.md)
+  - [Service protocol](code-delta/service-protocol.md)
+  - [Token ceiling and model context window](code-delta/token-ceiling-and-model-context-window.md)

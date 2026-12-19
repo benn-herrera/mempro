@@ -3,15 +3,16 @@
 **As it stands:**
 
 ```
-The memory service strips the tag from the user-visible output before display. **Open:** U3 — under
-opencode this has no mechanism; opencode's transcript keeps the tag unless the plugin strips it.
+The tag never appears in what opencode stores and shows; removing it is the plugin's
+([§1.9](../../1-operating-model/1.9-the-host-boundary.md)). **Open:** U3 — whether opencode offers
+the plugin a way to remove it ([§5.1](index.md)).
 ```
 
 **Becomes:**
 
 ```
 The tag never appears in what opencode stores and shows; removing it is the plugin's
-([§1.9](../../1-operating-model/1.9-the-host-boundary.md)). **Open:** U3 — whether opencode offers
-the plugin a way to remove it ([§5.1](index.md)).
+([§1.9](../../1-operating-model/1.9-the-host-boundary.md)). **Open:** U3 — whether the tag stays in
+the response, which needs the plugin to remove it from what opencode stores ([§5.1](index.md)).
 ```
 

@@ -20,6 +20,23 @@ history, so that nothing is stale and nothing is counted twice (SPEC §1.3).
 **As it stands:**
 
 ```
+unchanged ahead of the working set, and its other injections reach the model only inside the
+turn's own messages (see "Integration shape").
+```
+
+**Becomes:**
+
+```
+unchanged ahead of the working set, and its other injections reach the model only inside the
+turn's own messages (see "Integration shape"). Built: a compaction's replay carries the turn's own
+messages and no summary (see "Integration shape", Compaction), and the plugin drops provider
+compaction parts from the turn's messages, which only a session compacted by its provider before
+the plugin answered its compactions carries.
+```
+
+**As it stands:**
+
+```
 - **Instructions slot.** Rebuilt each request from the full per-source texts in the instructions
   system part's `metadata.experimental.instructions`, a list of `{key, text}`. A source's content
   hash decides whether the slot changes. opencode's instruction-update diff messages are not used,
@@ -60,15 +77,16 @@ history, so that nothing is stale and nothing is counted twice (SPEC §1.3).
 **As it stands:**
 
 ```
-  for instructions, by stored message `id` for message rows. Checkpoint-compaction messages are
-  dropped (context-injections report §5).
+  for instructions, by stored message `id` for message rows. The plugin drops
+  checkpoint-compaction messages (context-injections report §5).
+- **Expectations slot.**
 ```
 
 **Becomes:**
 
 ```
-  for instructions, by stored message `id` for message rows. The plugin drops
-  checkpoint-compaction messages (context-injections report §5).
+  for instructions, by stored message `id` for message rows.
+- **Expectations slot.**
 ```
 
 **As it stands:**

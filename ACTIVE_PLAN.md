@@ -545,6 +545,388 @@ Each fact below was re-run at plan time. Each package re-runs the ones it acts o
 
 ## Post-plan burndown
 
+Drafted from `ACTIVE_PLAN_REVIEW.md`. One item per root-cause group that needs work: P10 covers
+groups 1 and 2, which share one root cause (composition read what opencode's compaction left of
+the transcript); P11 group 4; P12 group 5; P13 group 6; P14 group 8; P15 group 7. Group 3 carries
+no item.
+
+- **Run order.** P10 → P11 → P12 → P13 → P14 → P15, each started after the one before it lands.
+  P10, P11, P12 and P14 share the Go build and `opencode-plugin/index.test.ts`; P13 quotes text
+  that P10 and P12 write; P15's precondition is a demo of the build P14 leaves.
+- "Every package" above applies to each item.
+
 ### P9 Post-plan burndown: draft the items
 
-Drafted from `ACTIVE_PLAN_REVIEW.md` once the post-plan review lands.
+The items P10–P15 below, and the active design's entries that P10 implements. Then one
+`devpro:prompt-engineer` usability review over the items and those entries together, the
+architect's revision, and each item's row set by its state.
+
+### P10 Compaction leaves the turn in place; the ceiling is the model's window
+
+- **Lifetime:** shipped. **Rating:** expert.
+- **Design.** Apply each pair below to its target verbatim. The other pairs in the same entry files
+  are already landed and stay as they are.
+  - [§1.1 Sessions and service runs](ACTIVE_DESIGN/spec-delta/1-1-sessions-and-service-runs.md):
+    its one pair.
+  - [Integration shape](ACTIVE_DESIGN/architecture-delta/integration-shape.md): the pair whose
+    passage opens "- **Compaction: requests composed below opencode's trigger".
+  - [Token ceiling and model context window](ACTIVE_DESIGN/architecture-delta/token-ceiling-and-model-context-window.md):
+    its one pair.
+  - [Service protocol](ACTIVE_DESIGN/architecture-delta/service-protocol.md): its one pair (not
+    the new-leaf entry beside it, which is landed).
+  - [Failure handling](ACTIVE_DESIGN/architecture-delta/failure-handling.md): its one pair.
+  - [Injection handling](ACTIVE_DESIGN/architecture-delta/injection-handling.md): the pair whose
+    passage holds "The plugin drops checkpoint-compaction messages", and the pair whose passage
+    ends "only inside the turn's own messages (see "Integration shape").".
+  - Code delta: [Integration shape](ACTIVE_DESIGN/code-delta/integration-shape.md),
+    [Service protocol](ACTIVE_DESIGN/code-delta/service-protocol.md),
+    [Token ceiling and model context window](ACTIVE_DESIGN/code-delta/token-ceiling-and-model-context-window.md).
+    Each entry's **TEST:** part is the test entry this package implements, the existing tests it
+    changes included.
+- **Scope:**
+  - `opencode-plugin/index.ts`: the `session.compaction` hook, `parseTurnsSinceMark` (becomes the
+    `session-status` answer parser), `composeLimit`, `COMPACTION_RESERVE_SHARE`,
+    `COMPACTION_RESERVE_MIN`, and the `CHECKPOINT_SUMMARY` comment.
+  - `opencode-plugin/index.test.ts`.
+  - `opencode-plugin/testdata/wire/0002-compose.json`, `0004-compose.json`, `0006-compose.json`:
+    `limit.context` 170000 becomes 200000.
+  - `internal/memservice/calls.go` `sessionStatusCall`; `internal/memservice/service.go` only where
+    the answer needs a helper over `session.prompts` or `Service.open`.
+  - `internal/memservice/service_test.go`: `TestSessionStatusNamesUnclosedTurn`.
+  - The six `PROJECT_DOCS/` leaves the pairs above target.
+  - `ROADMAP.md` B3, its first sentence: "Checkpoint compactions must not grow opencode's database
+    without bound" becomes "Compactions the plugin answers (checkpoint, automatic, overflow and
+    `/compact`, each storing the session's unclosed turn's messages as its window) must not grow
+    opencode's database without bound". The rest of B3 stays.
+- **Reference search.** `git grep -n 'parseTurnsSinceMark\|COMPACTION_RESERVE\|composeLimit\|CHECKPOINT_SUMMARY' -- opencode-plugin`
+  → `index.ts` and `index.test.ts` only. `git grep -n 'turnsSinceMark' -- '*.go' '*.ts'` →
+  `internal/memservice/calls.go:321`, `internal/memservice/service_test.go:568-586`,
+  `opencode-plugin/index.ts:197`, `opencode-plugin/index.test.ts:441`.
+- **opencode facts the mechanism rests on.** Read from the `../opencode` clone, which
+  `git -C ../opencode describe --tags` reports at `v2.6.4`. Re-read each before acting on it.
+  - A compaction hook's `result` may carry a replacement window:
+    `packages/plugin/src/effect/session.ts:48`, "`native.messages`, when set, must be a provider
+    replacement window; it replays instead of `summary`."
+  - A window a hook supplies is stamped with the session's model: `packages/core/src/session/compaction.ts:417`,
+    "A window replays only on the model it is stamped with. One a hook supplied for a summary was
+    not written by the compaction agent's model, so it belongs to the session's model."
+  - The window replays as its messages: `packages/core/src/session/runner/to-llm-message.ts:411`,
+    `if (message.native?.messages !== undefined)`, returning the decoded window. Request messages
+    carry their stored ids (`to-llm-message.ts:330` and `:384`, `Message.make({ id: message.id, … })`).
+  - The compaction hook sees the conversation in hook shape: `packages/core/src/session/model-request.ts:495-503`.
+  - A background summary covers the messages before the latest measured response:
+    `compaction.ts:533`, `messages: context.messages.slice(0, anchorIndex)`.
+  - A held summary whose fiber failed is unused, and compaction runs as if none were held:
+    `compaction.ts:590`, `if (Exit.isFailure(exit)) return undefined`, read by `:409-414`.
+  - opencode does not fall back to a model-written summary when the hook refuses a background
+    summary: every compaction path takes a hook's `result` before any model call. Both the summary
+    path (`compaction.ts:694`) and the native path (`:764`) go through `deliver`, whose
+    `compaction.ts:797` is `if (prepared.event.result) return yield* fromHook(...)`. So the
+    foreground compaction that comes due asks the hook again first.
+  - Each refusal logs `background compaction failed` (`compaction.ts:540`). After
+    `PRECOMPUTE_MAX_FAILURES` (2, `:203`) failures for the same response, no new background
+    summary starts (`:508`).
+  - Session hooks have no failure channel: `packages/core/src/plugin/hooks.ts:24` and `:29`,
+    `readonly session: NoFailures<SessionHooks>`.
+  - `ctx.session.context` returns the stored messages from the latest compaction on, as the hook
+    input does (`packages/core/src/session/store.ts:235`, `SessionHistory.load(db, sessionID,
+    "latest")`), so it does not give back a turn's messages that a compaction folded away. Apart
+    from `ctx.session.context` (`packages/plugin/src/effect/session.ts:258`), the plugin's context
+    offers no message list (`packages/plugin/src/effect/plugin.ts:28-67`). The window is what keeps
+    the turn's messages.
+- **Not checked by a runner target:** opencode replaying the window as the turn's own messages
+  under their ids in a live session. P15's precondition demo checks it.
+- **Not carried:** G1's logging changes (`logUncaptured` naming a pending registered prompt; a log
+  line for the prompts retired by the prompt sweep in `service.go` `begin`). They are not needed
+  once compaction leaves the turn in place: the registered prompt stays in the `compose`
+  transcript, and P15's demo detects a lost turn by its count of
+  `context.modified source=user.prompt` lines.
+- **Done-line:** `just build`, `just plugin-test`, `just test`, `just test-race`,
+  `just docs-check-links`, `just roadmap-check` and `just devpro-check-roadmap` pass, and
+  `just devpro-check-design-deltas-applied` reports
+  `pairs: 63, landed: 60, pending: 3, drifted: 0, conflicting: 0, problems: 0`. The three pending
+  pairs are P13's (§5.1.1, opencode database cleanup, §1 Operating model).
+
+### P11 Test seams that pass on wrong implementations
+
+- **Lifetime:** shipped. **Rating:** expert.
+- **Scope:**
+  - `internal/memservice/service.go`: `applyHeld` no longer reads a nil order as "apply every held
+    result". The `compose` path (`service.go:373`, `applyHeld(ctx, toolCallIDs(own))`) applies only
+    the results its order names, none for an empty order; the close path (`service.go:611`,
+    `applyHeld(ctx, nil)`) applies every held result in plugin `seq` order through its own
+    explicit call. `git grep -n 'applyHeld' -- '*.go'` → `service.go:373`, `:553-556`
+    (definition), `:611`.
+  - `internal/memservice/service_test.go`: `TestPluginWireFixtures`, `TestToolResultsApplyInToolCallOrder`.
+  - `opencode-plugin/testdata/opencode-v2.6.4/`, new, from the precondition's capture, in place of
+    `opencode-plugin/testdata/opencode-v2.6.3/`, which is deleted.
+    `git grep -l 'opencode-v2.6.3' -- ':!ACTIVE_PLAN*' ':!ROADMAP.md'` → `opencode-plugin/index.test.ts`
+    only.
+  - `opencode-plugin/testdata/wire/`: every fixture rewritten to the translation of the new
+    captures, each matched byte for byte by the "captured opencode inputs translate to their wire
+    fixtures" test; and `compose-answer.fields.json`, new (below).
+  - `opencode-plugin/index.test.ts`: `CAPTURE_DIRECTORY`, `CAPTURE_VERSION` (`"2.6.4"`) and
+    `CAPTURE_LIMITS` (the capture model's limits, from the capture's `limits.json`) set from the
+    capture, every `opencode-v2.6.3` path moved to `opencode-v2.6.4`, and P10's compaction hook
+    tests given the captured `session.compaction` input in place of `0006-session.context.json`.
+- **Precondition, a live step (the session), before the dispatch:** recapture the opencode inputs
+  on v2.6.4, one of them a compaction hook input. No runner target or recorded procedure does
+  this; the steps are:
+  1. A capture plugin, transient (scratch directory only, never committed), written by a
+     `devpro:typescript-coder` dispatch under this package's target. It registers the
+     `session.prompt`, `session.context`, `tool.execute.after` and `session.compaction` hooks,
+     writes each hook input unchanged as JSON to `$DEMO/capture/`, numbered in arrival order
+     (`NNNN-<hook>.json`, the names `opencode-plugin/testdata/opencode-v2.6.3/` uses), writes the
+     session model's limits from `ctx.model.list` once as `limits.json`, and changes no input.
+  2. In a shell with every variable README "Containing the demo" sets (`DEMO`, `HOME`,
+     `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`,
+     `OPENCODE_CONFIG_DIR`, `MEMPRO_HOME`, `MEMPRO_SERVICE_ADDR`): run `opencode service stop`;
+     move `$OPENCODE_CONFIG_DIR/plugins/mempro/` out of `plugins/`, so the inputs are opencode's
+     own; install the capture plugin as `$OPENCODE_CONFIG_DIR/plugins/capture/index.ts`.
+  3. Start opencode on release v2.6.4 (the release, or a build of it with only the embed route
+     added) in an empty project directory under `$DEMO`. Send one prompt whose turn reads a file
+     and runs one other tool in a later step, then `/compact`, then one more prompt.
+  4. Copy the captured files into `opencode-plugin/testdata/opencode-v2.6.4/`. Then remove the
+     capture plugin, put `plugins/mempro/` back, and run `bin/mempro init` and
+     `opencode service stop`.
+
+  The capture is done when it holds a `session.prompt`, at least two `session.context`, two
+  `tool.execute.after`, one `session.compaction` input and `limits.json`.
+- **Tests**, each in the design's test-entry form:
+  - **Changed, `TestToolResultsApplyInToolCallOrder`:** add a case where a `compose` whose
+    transcript names no tool call leaves every held result held, applied at the turn's close in
+    `seq` order. Shows Hook-driven turn phases, `IngestToolResult`: "held and applied in call
+    order". Tier: integration, through `Handler()`, real service and harness store. Oracle: the
+    tool-call ids the test posts. Fails on: the nil-order sentinel, under which an empty order
+    applies everything mid-turn.
+  - **Changed, `TestPluginWireFixtures`:** after each `compose` fixture, every held result whose id
+    that fixture's `toolCalls` names is applied, and no result stays held for it. Shows the same
+    `IngestToolResult` statement across the plugin–service seam. Tier: integration, posting the
+    wire fixtures in capture order to `Handler()` with a real service. Oracle: the fixtures' own
+    `toolCalls` lists. Fails on: a service that decodes `toolCalls` as empty, which today passes
+    because both results apply at close in the same order.
+  - **New, the compose answer's fields cross the seam:** `compose-answer.fields.json` names each
+    field of a `composed: true` answer and its JSON kind (`composed` boolean, `workingSet` string,
+    `history` array, `from` number, `bounded` object, `maxTokens` number), the contract Service
+    protocol's `compose` row states; it is the contract, so it is written by hand. Shows Service
+    protocol, the `compose` answer. In `TestPluginWireFixtures` (integration, real service): the
+    answer to the last `compose` fixture has exactly those fields, of those kinds; values are not
+    compared. In `index.test.ts` (unit, the plugin's answer check): an answer built with every
+    listed field decodes with `parseComposeAnswer`, and one missing any listed field fails open.
+    Oracle: the field list. Fails on: a field of Go's `composeAnswer` (`calls.go`) renamed or
+    nulled, or a plugin that reads a field under another name, which today no test sees.
+  - **New, the `context` hook end to end:** shows Integration shape, Composition: the plugin
+    "sets `system`, `messages`, `tools` and `options.maxTokens` from the answer", with `limit` from
+    the named model's limits (Token ceiling and model context window). Tier: unit, the plugin's
+    interface to opencode's `context` hook. Setup: `loadPlugin`, with `model.list` faked at the
+    host's interface to list one model whose `id` and `providerID` match the input's `model` ref,
+    with stated limits, and the service faked at HTTP to answer `compose` with an answer built from
+    the field list. Oracle: the faked model's limits and that answer. Fails on: a hook that leaves
+    any of the four unassigned, or a model lookup matching on the wrong field (for example
+    `m.id === model.providerID`).
+  - **New, events through the subscription:** shows Event observation: each forwarded event is
+    posted to its call with the plugin's `seq`. Tier: unit, the plugin's interface to opencode's
+    event stream. Setup: `loadPlugin`, `event.subscribe` faked at the host's interface to return a
+    finite stream of one event of each forwarded type, the service faked at HTTP. Oracle: the
+    shapes `../opencode/packages/schema/src/session-event.ts` declares and the `eventCall`
+    translation table. Fails on: a body sent without `seq`, or to the wrong call.
+- **Done-line:** `just build`, `just plugin-test`, `just test`, `just test-race` pass.
+
+### P12 Host-neutral service wording; the boundary's statements
+
+- **Lifetime:** shipped. **Rating:** mechanical.
+- **Scope**, every edit enumerated. Line numbers are at plan time; P10 and P11 move them. Locate
+  each edit by its quoted text.
+  - `internal/memservice/service.go:2`: "handlers the opencode plugin calls" becomes "handlers the
+    host's plugin calls".
+  - `service.go:86`: "of one opencode session." becomes "of one host session."
+  - `service.go:93`: the field `sinceCkpt` becomes `sinceMark`, its comment "turns closed since the
+    last session-mark". Its other uses: `service.go:620`, `calls.go:322`, `calls.go:330`
+    (`git grep -n 'sinceCkpt'` → those four lines).
+  - `service.go:108`: "session.text.ended texts in event order" becomes "response-text event
+    texts in event order".
+  - `internal/memservice/calls.go:22`: "from opencode's model" becomes "from the host's model".
+  - `internal/memservice/hostchannel.go:27`: "inside a hook call" becomes "inside a plugin call".
+  - `hostchannel.go:56`: "runs through opencode." becomes "runs through the host."
+  - `hostchannel.go:268`: "embedding through opencode (%s)" becomes "embedding through the host
+    (%s)".
+  - `hostchannel.go:307`: "opencode serves no embedding model %s" becomes "the host serves no
+    embedding model %s".
+  - `hostchannel.go:309`: "opencode has no embed route" becomes "the host has no embed route".
+    No test pins these three strings: `git grep -n 'serves no embedding\|has no embed route\|embedding through opencode'`
+    → `hostchannel.go:268, 307, 309`, and `hostchannel_test.go:359`, a faked plugin message that
+    stays as it is.
+  - `internal/memops/memops_types.go:453`: "Dir is opencode's project directory" becomes "Dir is
+    the host's project directory".
+  - SPEC `PROJECT_DOCS/SPEC/1-operating-model/1.9-the-host-boundary.md`, the list under "What
+    crosses the boundary": after the bullet "turn boundaries ([§3.0.4](…))", add the bullet
+    "- a session's count of turns closed since the host last marked it".
+  - ARCHITECTURE `plugin-route/tense.md`, the Plugin bullet: "It keeps only transport counters,
+    none of them memory: the sequence number it stamps on each forwarded event, because RPCs can
+    reach the service out of order (see "Ordering and correlation"), and a fail-open count," becomes
+    "It keeps only transport state, none of it memory: the `load` it draws once per plugin load and
+    the `seq` it takes for each call (see "Service protocol"), because RPCs can reach the service
+    out of order (see "Ordering and correlation"); whether a `connect` of this load is answered;
+    and a fail-open count,". The rest of the sentence stays.
+  - ARCHITECTURE `plugin-route/start-order-and-resume.md`, Restart persistence: "and the turn
+    counter, which drives checkpoint-compaction cadence and turn-based decay, reset on every
+    relaunch" becomes "and the turn counter, which drives turn-based decay, and each session's
+    count of turns closed since its last `session-mark`, which paces checkpoint compactions, reset
+    on every relaunch".
+- **Check:** after the edit, `git grep -n -i 'opencode' -- internal/memservice ':!*_test.go'`
+  returns nothing.
+- **Tests:** none. No test pins the changed comments or strings; the done-line run confirms.
+- **Done-line:** `just build`, `just test`, `just docs-check-links` pass.
+
+### P13 ARCHITECTURE, CONVENTIONS, SPEC and ROADMAP accuracy
+
+- **Lifetime:** persistent. **Rating:** mechanical.
+- **Scope**, every edit enumerated:
+  - ARCHITECTURE `plugin-route/tense.md`, the Plugin bullet: after "this plugin and the Go package
+    that installs it (SPEC §1.9).", add "The host side follows opencode v2.6.4: the plugin is
+    written and tested against it, and `../opencode` is on its tag."
+  - CONVENTIONS `house-rules-for-agents/opencode-clone-referent-only.md`: "It stays on the tag of
+    the opencode release the host side follows, and moves only" becomes "It stays on the tag of the
+    release the host side follows (ARCHITECTURE "Tense"), and moves only".
+  - `ROADMAP.md`:
+    - Delete the ticket `### U18 \`mempro init\` and an opencode config with comments`, heading and
+      body. `mempro init` no longer reads or writes opencode's configuration (SPEC §8.1).
+    - A8: "Then: a recovery turn on a context call with no preceding prompt; reconcile against
+      opencode's stored messages at service start;" becomes "Then: a recovery turn on a `compose`
+      call with no preceding prompt; reconcile at the plugin's first `connect` of a service run,
+      against the stored turns the plugin reports in it (SPEC §1.6, §1.9; ARCHITECTURE "Service
+      protocol" defines no field for them yet);".
+    - The far-horizon heading `### Configuration migration on system upgrade, covering
+      opencode-held settings that \`mempro init\` writes as well as \`~/.config/mempro/\`.` becomes
+      `### Configuration migration on system upgrade, covering \`~/.config/mempro/\` and the installed plugin.`
+    - B21: "the service lock that every hook call takes" becomes "the service lock that every
+      plugin call takes".
+    - B23: "A8's recovery turn on a context call with no preceding prompt" becomes "A8's recovery
+      turn on a `compose` call with no preceding prompt".
+    - U1's recall ticket: "symbolic-only mode (released opencode v2.6.3)" becomes "symbolic-only
+      mode (released opencode v2.6.4, which offers no embed route)". Fact:
+      `../opencode/packages/client/src/effect/api/api.ts:1652-1662`, `ExperimentalGenerateApi`, has
+      no `embed`.
+    - U14: "opencode v2.6.3's execution events carry only `sessionID`" becomes "opencode v2.6.4's
+      execution events carry only `sessionID`". Fact: `../opencode/packages/schema/src/session-event.ts:29-31`
+      (`Base` is `sessionID` alone) and `:244-262`.
+    - B16: "(released v2.6.3 offers `generate.text`,
+      `../opencode/packages/client/src/effect/api/api.ts`)" becomes "(the plugin context of the
+      release the host side follows offers `experimental.generate.text`,
+      `../opencode/packages/plugin/src/effect/plugin.ts`; its top-level `generate` is
+      deprecated)". Fact: `grep -n 'deprecated' ../opencode/packages/plugin/src/effect/plugin.ts`
+      → "/** @deprecated Use `experimental.generate.text`. */".
+  - Apply each pair to its target verbatim:
+    [§5.1.1 Format](ACTIVE_DESIGN/spec-delta/5-1-1-format.md),
+    [opencode database cleanup](ACTIVE_DESIGN/architecture-delta/opencode-database-cleanup.md),
+    and the first pair of [§1 Operating model](ACTIVE_DESIGN/spec-delta/1-operating-model.md),
+    which deletes the sentence the SPEC entry point's Must-see line and §1.9 already state.
+  - SPEC `1-operating-model/1.9-the-host-boundary.md`: the two bullets "The opencode version
+    reaches the memory service as an opaque value that it only logs: …" and "The event log records
+    the opencode version as the plugin reports it, each time a plugin connects to the memory
+    service." become one bullet: "The opencode version reaches the memory service as an opaque
+    value, which it logs each time a plugin connects and otherwise neither stores, compares nor
+    tests; no behavior of the memory service depends on it."
+- **Tests:** none.
+- **Done-line:** `just docs-check-links`, `just roadmap-check`, `just devpro-check-roadmap` pass,
+  and `just devpro-check-design-deltas-applied` reports
+  `pairs: 63, landed: 63, pending: 0, drifted: 0, conflicting: 0, problems: 0`.
+
+### P14 Small code defects; a dead-code target
+
+- **Lifetime:** shipped. **Rating:** expert.
+- **Scope:**
+  - `internal/memservice/calls.go` `modelLimit.Output` becomes `*int`: absent means not reported,
+    and a present value at or below 0 is refused as a present `context` is. Its comment says so.
+    `git grep -n 'limit.Output' -- internal` → `service.go:427-428`, which reads it.
+  - `opencode-plugin/index.ts`:
+    - `turnMessage`: a bounded tool result keeps its original result `type` where that is
+      `error`, carrying the bounded text as its value; other types become `text` as today.
+      `ToolResultValue` types: `../opencode/packages/ai/src/schema/tools.ts:7-24`.
+    - `parseComposeAnswer`: a `history` entry whose `role` is not `user` or `assistant` fails the
+      answer open; `assembleRequest`'s history messages are typed `"user" | "assistant"`.
+    - `ForwardedEvent`: `session.step.ended`'s `tokens` is required, as
+      `../opencode/packages/schema/src/session-event.ts:371-385` declares it.
+    - The event subscription: when the stream ends with a failure, the plugin logs it and
+      subscribes again after a wait that starts at 1 s and doubles to 30 s, for the life of the
+      plugin load.
+  - `opencode-plugin/index.test.ts`, `internal/memservice/service_test.go`.
+  - `justfile`: a `deadcode` recipe, `go tool staticcheck -checks U1000 {{GOPKGS}}`, and an
+    `add-tool mod` recipe beside `add-dependency` that runs `go get -tool {{mod}}` then
+    `go mod tidy`. Pin the tool with `just add-tool honnef.co/go/tools/cmd/staticcheck@v0.8.2`.
+    The CONVENTIONS vetting record goes in the commit message, written before the recipe runs. At
+    plan time pkg.go.dev showed v0.8.2 published 2026-10-12, MIT, no deprecation notice, imported
+    by 12 (a command, so the count measures library use only), and the module's `go.mod` 8 direct
+    requires; pkg.go.dev also showed "This package is not in the latest version of its module",
+    so the executor pins the newest `honnef.co/go/tools` version whose module contains
+    `cmd/staticcheck`, records the five vetting fields for that version in the commit message, and
+    reports the version pinned; if it is not v0.8.2, the report says why. `GOPKGS` is
+    `./cmd/... ./internal/... ./opencode-plugin` (`justfile:16`).
+  - `PROJECT_DOCS/CONVENTIONS/house-rules-for-agents/dependencies.md`: "pins the module with
+    `just add-dependency`" becomes "pins the module with `just add-dependency`, or a tool with
+    `just add-tool`".
+  - `go.mod`, `go.sum`: the tool pin.
+  - Each finding `just deadcode` reports is deleted where no test or build tag uses it. The report
+    lists each deletion as file:symbol, and a finding outside `cmd/`, `internal/` and
+    `opencode-plugin/` is reported, not deleted.
+- **Tests**, each designed in the design's test-entry form:
+  - **Changed, `TestCeilingFromModelLimits`:** a row with `output` reported as 0 expects the
+    refusal the "zero window reported" row expects. Shows Service protocol: each `limit` field is
+    "absent where the host reports none". Tier: integration, through `Handler()`. Oracle: the
+    protocol's absent-or-reported rule. Fails on: a present 0 read as not reported.
+  - **New, "a bounded error result stays an error":** request assembly with a captured input
+    whose tool result is given `type: "error"` and an answer bounding it. Expect `type: "error"`
+    with the bounded text. Tier: unit, the plugin's assembly. Oracle: opencode's `ToolResultValue`
+    union. Fails on: a failed tool's result rewritten as `text`, losing its error marker.
+  - **New, under "compose answer checks":** a `history` entry with role `system` fails the answer
+    open. Fails on: a mid-conversation system message passed to opencode.
+  - **New, "a failed event stream is subscribed again":** `event.subscribe` faked to fail its
+    first stream and deliver one event on the second. Expect the event forwarded after the first
+    wait. Fails on: a subscription that ends for the rest of the plugin load.
+  - The typing changes have none; no type check exists, and `just plugin-test` confirms nothing
+    broke.
+- **Done-line:** `just build`, `just plugin-test`, `just test`, `just test-race`, `just deadcode`
+  pass (`just deadcode` is new; report its measured time).
+
+### P15 README
+
+- **Lifetime:** shipped. **Rating:** expert.
+- **Executed by** `devpro:tech-writer`, which owns `README.md`.
+- **Precondition, a live step (the session), after P14 lands:** a demo run, recorded in the
+  scratch directory; the P15 dispatch brief carries the record. Every command runs in a shell with
+  every variable README "Containing the demo" sets (`DEMO`, `HOME`, `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `OPENCODE_CONFIG_DIR`, `MEMPRO_HOME`,
+  `MEMPRO_SERVICE_ADDR`), with opencode v2.6.4 or a build of it with only the embed route added.
+  - Setup: `just build`, `bin/mempro init`, `opencode service stop`; set `compaction.buffer:
+    240000` in `$OPENCODE_CONFIG_DIR/opencode.json`; start `bin/mempro serve`, then opencode.
+  - Run: at least three turns, at least one of which runs tools across several steps. P10 is shown
+    doing its job when:
+    1. the count of `context.modified source=user.prompt` lines in `$MEMPRO_HOME/logs/` equals
+       the number of prompts typed;
+    2. every turn closes, including one with a compaction during it: each
+       `context.modified source=user.prompt` line is followed by its turn's
+       `model.inference-telemetry` line;
+    3. every compaction row in opencode's database under `$XDG_DATA_HOME/opencode/`
+       (`session_message`, `type='compaction'`) carries the summary `mempro checkpoint compaction`,
+       so none made a model request;
+    4. opencode's log (`$XDG_DATA_HOME/opencode/log/`) shows whether any
+       `background compaction failed` line appeared, and the compaction after one meets 3.
+
+    A failure of any of these is a finding against P10: P15 stays `drafted`, and the session drafts
+    a package under this section for it before README work starts.
+  - An upgrade from an earlier install: start from an opencode config holding the `plugins` entry
+    for `$HOME/.config/mempro/opencode-plugin` and `compaction.auto: false`, run `bin/mempro init`
+    and `opencode service stop`, start opencode, and record what it does (R1's symptom).
+  - Where opencode writes its log, in the contained case and, by its documented default, the
+    uncontained one (R3).
+- **Scope:** `README.md`, for R1–R14 in `ACTIVE_PLAN_REVIEW.md` group 7, each to the fix condition
+  the README seat review states (the dispatch brief carries it), with these changes:
+  - R2: opencode's compaction settings stay the user's, and compaction changes nothing a composed
+    request carries (SPEC §1.1). State that checkpoint compactions with the placeholder summary are
+    expected, and that under a large `compaction.buffer` a compaction at every step is expected and
+    harmless; it grows opencode's database (ROADMAP B3).
+  - R9: list `plugin-test`, `deadcode` and the document-check recipes.
+  - The line that names the opencode release the host side follows cites ARCHITECTURE "Tense"
+    rather than stating its own record.
+  - R1, R3, R5 and R6 state only what the demo evidence or the code shows.
+- **Done-line:** `just docs-check-links` passes.

@@ -85,19 +85,6 @@
 **As it stands:**
 
 ```
-- **Compaction: `compaction.auto: false` plus plugin-answered checkpoint compactions.** With auto
-  compaction off only manual compaction runs, overflow included. opencode reads stored message rows
-  from the latest compaction onward on every step (integration-options report §2.4), so the service
-  schedules checkpoint compactions at a turn cadence to keep that read bounded: a session's
-  checkpoint compaction is due once 8 of its turns have closed since its last one. The plugin enqueues one with `session.compact` and the
-  `session.compaction` hook answers with `result`. The checkpoint compaction's summary is a fixed
-  placeholder that the `context` hook discards on replay. A checkpoint compaction is a read bound,
-  not a memory mechanism. `experimental.idle` (an opencode plugin hook, integration-options report §2.3) only decides whether a checkpoint compaction is due:
-```
-
-**Becomes:**
-
-```
 - **Compaction: requests composed below opencode's trigger, plus plugin-answered compactions.**
   mempro sets no opencode setting, so opencode's automatic compaction stays as the user has it.
   The composed request's token ceiling leaves opencode's compaction reserve free (see "Token
@@ -114,6 +101,50 @@
   compaction lands, so a user `/compact` restarts the count too. A background summary opencode is
   holding but has not applied does not. The checkpoint compaction's summary is a fixed placeholder
   whose compaction part the plugin drops on replay. A checkpoint compaction is a read bound,
+  not a memory mechanism. `experimental.idle` (an opencode plugin hook, integration-options report §2.3) only decides whether a checkpoint compaction is due:
+```
+
+**Becomes:**
+
+```
+- **Compaction: plugin-answered compactions that leave the turn's messages in place.** mempro
+  sets no opencode setting, so opencode's automatic compaction stays as the user has it, and the
+  composed request is not fitted below opencode's trigger (see "Token ceiling and model context
+  window"). Composition reads memory and the turn's own messages, so a compaction must leave the
+  turn's messages in the transcript, each under its own id. The plugin's `session.compaction` hook
+  answers every compaction opencode runs (automatic, overflow, checkpoint, or a user's
+  `/compact`) with `result`: a fixed placeholder summary, and `native.messages`, a replacement
+  window holding the hook input's messages from the session's unclosed turn on, as opencode built
+  them. opencode stores a window a hook supplies as a native compaction of the session's model and
+  replays it, in place of the messages before the compaction, as those messages themselves, ids
+  included; the summary is not replayed. So no compaction makes a model request, the registered
+  prompt and the turn's own messages are still in the next `compose` call's transcript, and the
+  turn opens or continues as it would have without the compaction.
+  - The window starts at the input message whose id is the `turnMessageID` that `session-status`
+    answers (see "Service protocol"). It is empty where the session has no unclosed turn. It is
+    the whole input where that id is not in the input or the call fails, which costs read size and
+    never the turn.
+  - A background summary is computed ahead of time over the messages before the session's latest
+    response and applied later, so a window answered for one would replace the messages that
+    arrived in between. The plugin recognizes one by `session.context`, the session's stored
+    messages, holding a completed assistant message after the input's last message, and fails the
+    hook for it (see "Failure handling"), so opencode discards it. The compaction that comes due
+    runs the hook again in the foreground, which the plugin answers with the window, so no model
+    request is made. opencode logs `background compaction failed` for each refusal.
+  - While a request stays at or above opencode's trigger, a compaction comes due at every step.
+    Each changes nothing the request carries and stores one more compaction (ROADMAP B3). An
+    overflow compaction leaves the request as it was, so the provider refuses it again, as it
+    refuses any request past the model's context limit (see "Token ceiling and model context
+    window"): the compaction is not what fails the turn.
+
+  opencode reads stored message rows
+  from the latest compaction onward on every step (integration-options report §2.4), so the plugin
+  schedules checkpoint compactions at a turn cadence to keep that read bounded: a session's
+  checkpoint compaction is due once 8 of its turns have closed since its last one, a count the
+  plugin reads from the service (`session-status`). The plugin enqueues one with `session.compact`.
+  It sends `session-mark` on each `session.compaction.ended` event, which opencode publishes when a
+  compaction lands, so a user `/compact` restarts the count too. A background summary opencode is
+  holding but has not applied does not. A checkpoint compaction is a read bound,
   not a memory mechanism. `experimental.idle` (an opencode plugin hook, integration-options report §2.3) only decides whether a checkpoint compaction is due:
 ```
 

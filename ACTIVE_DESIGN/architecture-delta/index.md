@@ -7,6 +7,8 @@ Contents:
 - [Tense](tense.md)
 - [Pinned release](pinned-release.md)
 - [Service protocol (new leaf `PROJECT_DOCS/ARCHITECTURE/plugin-route/service-protocol.md`)](service-protocol-new-leaf-project-docs-architecture-plugin-route-service-protocol-md.md)
+- [Service protocol](service-protocol.md)
+- [Failure handling](failure-handling.md)
 - [Integration shape](integration-shape.md)
 - [Event observation](event-observation.md)
 - [Ordering and correlation](ordering-and-correlation.md)
