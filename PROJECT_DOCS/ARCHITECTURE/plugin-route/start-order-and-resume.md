@@ -23,7 +23,7 @@
   "Store directory layout"). Crash recovery quarantines untracked files there, which would include
   opencode's database (see "One inspection location").
 - **Restart persistence.** Only the working set reloads (`working-set.json`). The transcript tail
-  and the turn counter, which drives checkpoint-compaction cadence and turn-based decay, reset on every relaunch
+  and the turn counter, which drives turn-based decay, and each session's count of turns closed since its last `session-mark`, which paces checkpoint compactions, reset on every relaunch
   (resume probe §5.3, item 6). **Open:** U9 — whether the transcript tail and the turn counter are persisted, rebuilt from
   opencode's store, or left to the threads.
 - **Resume cases not exercised** (resume probe §6) are listed in ROADMAP B9.

@@ -24,7 +24,7 @@ const (
 	// plugin still counts as attached: it renews at once.
 	detachGrace = 5 * time.Second
 	// queryTimeout stays well inside the plugin's 10-second per-RPC
-	// timeout, since a query embedding runs inside a hook call.
+	// timeout, since a query embedding runs inside a plugin call.
 	queryTimeout    = 2 * time.Second
 	documentTimeout = 120 * time.Second
 )
@@ -53,7 +53,7 @@ type pollBody struct {
 	Embed    string `json:"embed"`
 }
 
-// hostRequest is one request the plugin runs through opencode.
+// hostRequest is one request the plugin runs through the host.
 type hostRequest struct {
 	ID    string       `json:"id"`
 	Kind  string       `json:"kind"`
@@ -265,7 +265,7 @@ func (c *hostChannel) result(w http.ResponseWriter, r *http.Request) {
 // embedding through the plugin is unavailable, nil while it is.
 func (c *hostChannel) available(ctx context.Context) error {
 	if reason := c.observe(ctx); reason != "" {
-		return fmt.Errorf("embedding through opencode (%s): %w", reason, model.ErrEmbedderUnavailable)
+		return fmt.Errorf("embedding through the host (%s): %w", reason, model.ErrEmbedderUnavailable)
 	}
 	return nil
 }
@@ -304,9 +304,9 @@ func (c *hostChannel) embed(ctx context.Context, input []string, purpose string,
 	}
 	switch {
 	case res.Error != nil && res.Error.Kind == embedUnknownModel:
-		return nil, fmt.Errorf("embed request %s: opencode serves no embedding model %s: %w", req.ID, c.embedding.Model, model.ErrEmbedderUnavailable)
+		return nil, fmt.Errorf("embed request %s: the host serves no embedding model %s: %w", req.ID, c.embedding.Model, model.ErrEmbedderUnavailable)
 	case res.Error != nil && res.Error.Kind == embedNoRoute:
-		return nil, fmt.Errorf("embed request %s: opencode has no embed route: %w", req.ID, model.ErrEmbedderUnavailable)
+		return nil, fmt.Errorf("embed request %s: the host has no embed route: %w", req.ID, model.ErrEmbedderUnavailable)
 	case res.Error != nil:
 		return nil, fmt.Errorf("embed request %s: %s", req.ID, memops.SanitizeDetail(res.Error.Message))
 	case len(res.Embeddings) != len(input):

@@ -450,7 +450,7 @@ type Drift struct {
 
 // BootstrapHints feeds ResolveActiveProject.
 type BootstrapHints struct {
-	// Dir is opencode's project directory, absolute. Empty means no
+	// Dir is the host's project directory, absolute. Empty means no
 	// directory was given and resolution yields prj_default.
 	Dir string
 }

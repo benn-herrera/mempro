@@ -1,5 +1,5 @@
 // Package memservice is the memory service: the loopback HTTP + JSON
-// handlers the opencode plugin calls, which drive the internal/turn phases
+// handlers the host's plugin calls, which drive the internal/turn phases
 // for one session's turns at a time.
 package memservice
 
@@ -83,14 +83,14 @@ const (
 	upkeepMaxRetry   = 10 * time.Minute
 )
 
-// session is what the service keeps of one opencode session.
+// session is what the service keeps of one host session.
 type session struct {
 	id        string
 	directory string
 	prompts   map[string]*registeredPrompt // by user message id
 	opened    map[string]bool              // user message ids that opened a turn
 	closed    map[string]bool              // assistant message ids of closed turns
-	sinceCkpt int                          // turns closed since the last compaction or session-mark
+	sinceMark int                          // turns closed since the last session-mark
 }
 
 type registeredPrompt struct {
@@ -105,7 +105,7 @@ type openTurn struct {
 	userMsgID  string
 	held       []heldTool
 	bounded    map[string]string // call id → the output the request carries
-	texts      []string          // session.text.ended texts in event order
+	texts      []string          // response-text event texts in event order
 	assistants map[string]bool
 	handed     map[string]bool // assistant ids whose text a composition gave the turn
 	usage      model.Usage     // the usage of the turn's step with the most prompt tokens
@@ -610,7 +610,7 @@ func (s *Service) closeTurn(ctx context.Context, response string) error {
 	}
 	s.open = nil
 	o.markClosed()
-	o.session.sinceCkpt++
+	o.session.sinceMark++
 	if _, _, err := turn.CloseTurn(ctx, o.t); err != nil {
 		return fmt.Errorf("close turn: %w", err)
 	}

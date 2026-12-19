@@ -19,7 +19,7 @@ type callHead struct {
 	Seq  int64  `json:"seq"`
 }
 
-// modelLimit is the requesting model's limits from opencode's model
+// modelLimit is the requesting model's limits from the host's model
 // domain. An absent context is not reported; a reported one is checked
 // against the output reserve, however small. An output of zero is not
 // reported.
@@ -334,7 +334,7 @@ func (s *Service) sessionStatusCall(_ context.Context, _ callHead, raw json.RawM
 	return struct {
 		TurnsSinceMark int    `json:"turnsSinceMark"`
 		TurnMessageID  string `json:"turnMessageID"`
-	}{sess.sinceCkpt, unclosed}, nil
+	}{sess.sinceMark, unclosed}, nil
 }
 
 func (s *Service) sessionMarkCall(_ context.Context, _ callHead, raw json.RawMessage) (any, error) {
@@ -342,7 +342,7 @@ func (s *Service) sessionMarkCall(_ context.Context, _ callHead, raw json.RawMes
 	if err := decodeCall("session-mark", raw, &in); err != nil {
 		return nil, err
 	}
-	s.sessionFor(in.Session, "").sinceCkpt = 0
+	s.sessionFor(in.Session, "").sinceMark = 0
 	return struct{}{}, nil
 }
 
