@@ -22,22 +22,23 @@ project was never kept.
 The aim is a durable assistant with one continuous career.
 
 ## Developer
-<https://keyoxide.org/wkd/benn@bennherrera.dev>
+Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev>
 
 ## Requirements and Supported Platforms
 
 - Go 1.27.3+ (`go.mod`) and [`just`](https://github.com/casey/just).
 - macOS or Linux.
-- opencode, which the host side follows at **v2.6.4**. The service accepts any version: it logs the
-  one the plugin reports (`session.plugin-connected host_version=...`) and does not compare it.
-  Released v2.6.4 runs the whole demo with symbolic-only recall. Embedding recall needs opencode's
+- opencode, at the release the host side follows: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Tense"
+  names it. The service accepts any version: it logs the one the plugin reports
+  (`session.plugin-connected host_version=...`) and does not compare it.
+  That release runs the whole demo with symbolic-only recall. Embedding recall needs opencode's
   `experimental.generate.embed` plugin route, which no release offers yet (opencode issue #62794).
-  It runs only on a local v2.6.4 build that adds the route (the maintainer's build: branch
+  It runs only on a local build of that release that adds the route (the maintainer's build: branch
   `embed-v2.6.4`, commit `31655ce2d3`).
 - For embedding recall: an OpenAI-compatible embeddings endpoint, configured in opencode as a
   provider whose model has `type: "embedding"`.
-- Development only: Python 3, standard library only. `just recall-madlibs` runs it, and every
-  test and sim recipe depends on that recipe. Running mempro does not need Python.
+- Development only: Python 3, standard library only. `just recall-madlibs` runs it, and most test
+  and sim recipes depend on that recipe. Running mempro does not need Python.
 
 ## Quick Start Guide
 
@@ -46,7 +47,10 @@ from memory, and the service writes the memory.
 
 Steps 2 to 4 write the plugin into opencode's global configuration directory, `~/.config/mempro/`
 and `~/.mempro/`. To keep the demo out of your own configuration, set the variables below in every
-shell before running them.
+shell before running steps 2 to 4. Run step 1 (`just build`) before setting them: with `HOME` and
+`XDG_CACHE_HOME` redirected, Go looks for its module and build caches under the contained `HOME`
+(its defaults derive from `HOME`; the `justfile` does not override them), so the build starts from
+a cold cache and downloads every module again, which fails offline.
 
 ### Containing the demo
 
@@ -92,11 +96,21 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
    `plugins/mempro/index.ts` under opencode's global config directory (`$OPENCODE_CONFIG_DIR`,
    else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). opencode loads it from there;
    `init` writes nothing into opencode's configuration, so opencode's own settings, compaction
-   included, stay yours. Re-running is safe. Run `init` before `serve`: `serve` opens the store
-   `init` creates.
+   included, stay yours; compaction changes nothing a composed request carries
+   ([`SPEC.md`](SPEC.md) §1.1). Re-running is safe. Run `init` before `serve`: `serve` opens the
+   store `init` creates.
 
    opencode's background server outlives its TUI. After `init`, or after any provider-config
-   change, run `opencode service stop` so the next opencode start reads the new settings.
+   change, run `opencode service stop` so the next opencode start reads the new settings. Other
+   cases that call for it: [Troubleshooting](#troubleshooting).
+
+   **Upgrading from an earlier install.** An earlier `init` wrote a `plugins` entry for
+   `~/.config/mempro/opencode-plugin` and `compaction.auto: false` into opencode's global
+   `opencode.json`. The current `init` leaves both in place. Remove the `plugins` entry and delete
+   the `~/.config/mempro/opencode-plugin/` directory, then run `opencode service stop`. Left in
+   place, the old entry shows in opencode as `1 plugin failed` (`/plugins` lists
+   `x mempro failed, local`) while the new plugin still works. `compaction.auto: false` is your
+   setting: nothing in mempro depends on it, so keep or remove it as you like.
 
 3. Configure the chat model, and for embedding recall the embedding model. Put the provider in
    opencode's config (a project `opencode.json` works). A model on a local endpoint needs its
@@ -131,7 +145,9 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
    }
    ```
 
-   For embedding recall, name the embedding model in `~/.config/mempro/config.toml`:
+   The rest of this step is optional: it configures embedding recall, which runs only on the
+   local build with the embed route (see Requirements). Skip it for symbolic-only recall. Name the
+   embedding model in `~/.config/mempro/config.toml`:
 
    ```toml
    [embedding]
@@ -172,46 +188,66 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
    non-loopback address is refused.
 
 5. Open opencode in a project directory outside the mempro checkout: opencode also loads the
-   plugins under the checkout's own `.opencode`. Use released v2.6.4 for symbolic-only recall or the
-   local build with the embed route for embedding recall. The plugin loads from opencode's global
-   config directory.
+   plugins under the checkout's own `.opencode`. Use the released opencode for symbolic-only recall
+   or the local build with the embed route for embedding recall. The plugin loads from opencode's
+   global config directory.
+
+   Before the first prompt, check that the plugin loaded and reached the service: the memory event
+   log, `$MEMPRO_HOME/logs/YYYY-MM-DD.log`, holds a `session.plugin-connected` line. If it is
+   absent, see [Troubleshooting](#troubleshooting).
 
 ### What to expect
 
-- The memory event log, `$MEMPRO_HOME/logs/YYYY-MM-DD.log`, gains one
-  `context.modified source=user.prompt` line per prompt you send ([`SPEC.md`](SPEC.md) §2.8).
+- The memory event log gains one `context.modified source=user.prompt` line per prompt you send
+  ([`SPEC.md`](SPEC.md) §2.8).
 - Recall runs at every composition and promises nothing per prompt. When it brings a thread back,
   the log holds `recall.accept thr=<id> ...` on that turn. A run with no `recall.accept` line is
-  not a setup fault: the maintainer's demo run logged none.
+  not a setup fault; recall may simply not have found a match.
+- Every eighth closed turn the plugin makes a checkpoint compaction in opencode, stored with the
+  placeholder summary `mempro checkpoint compaction`. These are expected.
 - To test memory, use a fresh, empty project directory outside the mempro checkout, and ask for
   what only earlier turns hold: an answer that is on disk proves nothing about memory.
 - With embedding recall working, the log holds no `recall.embed-error` line, and opencode's log
   holds the plugin's `mempro: embedding` line with `status: "ready"` (`no-route` means the opencode
   build lacks the embed route; `unknown-model` means opencode does not list the model as an embedding
-  model) and its `mempro: setup` line.
+  model) and its `mempro: setup` line. opencode's log is in `$XDG_DATA_HOME/opencode/log/`, by
+  default `~/.local/share/opencode/log/` (`opencode.log`); `opencode debug paths` prints the
+  location.
 - Each recorded turn is a commit in the day's turn repository:
   `git --git-dir="$MEMPRO_HOME/.git-daily" log --oneline`
   ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout").
 
 ### What the demo does not do
 
-Each limit names its [`ROADMAP.md`](ROADMAP.md) ticket.
+Each limit is tracked in [`ROADMAP.md`](ROADMAP.md).
 
-- One session at a time, and no cross-session tools (B5).
-- No subagents (B6).
+- One session at a time, and no cross-session tools.
+- No subagents.
 - No thread closes, and no model-written summaries or judgments: text generation through the host
-  is not built, so thread summaries are placeholders (B16).
-- opencode's `/goal` requests are not composed (B18).
-- Injections between turns are not carried (A6).
-- Embedding recall does not run on released opencode (A12a).
-- A failed or aborted turn loses its prompt (U14).
-- A service restart loses the current thread (U9).
-- The topic tag shows in opencode's output (U3).
+  is not built, so thread summaries are placeholders.
+- opencode's `/goal` requests are not composed.
+- Injections between turns are not carried.
+- Embedding recall does not run on released opencode.
+- A failed or aborted turn loses its prompt.
+- A service restart loses the current thread.
+- The topic tag shows in opencode's output.
 - A dormant thread returning through recall has not been seen firing; the symbolic score is the
-  suspected cause (U13), and the one return seen came from the model recognizing a display line
-  (U16).
-- Released v2.6.4 with symbolic-only recall is expected to run the demo; that run has not been
+  suspected cause, and the one return seen came from the model recognizing a display line.
+- Released opencode with symbolic-only recall is expected to run the demo; that run has not been
   observed.
+
+## Troubleshooting
+
+`opencode service stop` is the remedy for several symptoms below: opencode's background server
+outlives its TUI and keeps what it read or was granted when it started. Run it after any
+provider-config edit and after re-running `mempro init`.
+
+| Symptom | Cause | Remedy |
+|---|---|---|
+| No `session.plugin-connected` line in `$MEMPRO_HOME/logs/` after opencode starts | A background server started before `init` or the config change is still running; or `serve` was not started first; or `MEMPRO_SERVICE_ADDR` differs between `serve` and opencode's environment | `opencode service stop`; start `bin/mempro serve`, then opencode, with the same `MEMPRO_SERVICE_ADDR` |
+| `1 plugin failed` in opencode's footer | An earlier install's `plugins` entry is still in opencode's `opencode.json` | See "Upgrading from an earlier install" in Quick Start step 2 |
+| A compaction at every step; opencode's database grows quickly | A large `compaction.buffer` (a run with 240000 on a 262144-token window did) makes opencode compact at every step. Each compaction carries the placeholder summary and changes nothing a composed request carries ([`SPEC.md`](SPEC.md) §1.1), so this is harmless to memory | Expected under a large buffer; to stop it, lower `compaction.buffer` toward its default. The database growth is tracked in [`ROADMAP.md`](ROADMAP.md) "opencode database cleanup" |
+| macOS: a model endpoint on your local network is unreachable from opencode, though it works from your terminal | macOS Local Network permission belongs to the app the process was launched under; opencode's background server (and a long-running `opencode serve --service`) keeps the permissions it started with | Grant Local Network access to the terminal app, `opencode service stop`, start opencode again from that terminal |
 
 ## Other Commands
 
@@ -231,11 +267,15 @@ log shows `withheldRemaining: "none"` once all of them are. Contract and open it
 |---|---|---|
 | `$MEMPRO_HOME` (default `~/.mempro/`) | the memory store; no settings file | `mempro init` creates it; the service writes it |
 | `plugins/mempro/index.ts` under opencode's global config directory | the plugin | `mempro init` |
-| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` | you; `init` does not write it yet (ROADMAP A12) |
+| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` | you; `init` does not write it yet |
 | opencode config (global or a project's `opencode.json`) | providers, models, `limit` and `capabilities` | you |
 
 Contract: [`SPEC.md`](SPEC.md) §8.1, §8.2.2 and §2.1; [`ARCHITECTURE.md`](ARCHITECTURE.md) "One
-inspection location". The current code does not match it yet (ROADMAP A12, A12a).
+inspection location". The current code does not match it yet; [`ROADMAP.md`](ROADMAP.md) tracks the gap.
+
+## For Contributors
+
+The demo path ends above. Build Targets and its subsections serve people changing mempro.
 
 ## Build Targets
 
@@ -246,6 +286,13 @@ just test                 # checkpoint gate: fmt-check + go vet (all packages) +
 just test-changed         # diagnostic: only the packages the working tree could affect
 just test-nocache         # `test` with the test cache defeated
 just test-race            # diagnostic: -race over the packages with concurrent code
+just plugin-test          # the plugin's bun tests over opencode-plugin/
+just deadcode             # report unused code (staticcheck U1000)
+just docs-check-links     # every relative link in PROJECT_DOCS/ and README.md resolves
+just roadmap-check        # ROADMAP.md's ticket layout
+just devpro-check-plan    # the active plan's status form
+just devpro-check-design  # the active design's final form
+just devpro-check-roadmap # ROADMAP.md's ticket layout, as the devpro board reads it
 just fmt                  # gofmt -w over cmd/ and internal/
 just fmt-check            # fail on gofmt drift
 just cover                # coverage report across all packages
@@ -268,7 +315,7 @@ just agents               # install the agent set
 just clean                # remove bin/mempro
 ```
 
-`just` alone lists every recipe with its description.
+The table is not exhaustive: `just` alone lists every recipe with its description.
 
 **Gates** ([`CONVENTIONS.md`](CONVENTIONS.md) "Two gates"):
 
@@ -347,8 +394,8 @@ Contract: [`SPEC.md`](SPEC.md) §4.5.8, and §1.6 for turns opencode itself inte
 
 ## Status
 
-The plugin route runs as the demo described above; the work remaining on it is
-[`ROADMAP.md`](ROADMAP.md) Part A. The memory
+The plugin route runs as the demo described above; the work remaining on it is in
+[`ROADMAP.md`](ROADMAP.md). The memory
 runtime beneath it (storage, turn chain, recall, closing, archival, crash recovery) is exercised
 in-process by the acceptance simulation ([`SPEC.md`](SPEC.md) §9.1). Open decisions are
 listed in `ROADMAP.md` "Pending decisions"; known defects are `ROADMAP.md` items.
@@ -361,7 +408,7 @@ lines" and [`CONVENTIONS.md`](CONVENTIONS.md) "Versioning and acceptance".
 [`ARCHITECTURE.md`](ARCHITECTURE.md) "Applying the thesis", "The model drafts, deterministic code
 writes" and "Storage non-negotiables".
 
-## Third Party Acknowledgements
+## Third Party Acknowledgments
 
 | Package | Author / Org | License | Use |
 |---|---|---|---|
