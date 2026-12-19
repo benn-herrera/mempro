@@ -53,12 +53,10 @@ SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once 
 the tagged clauses get a follow-up pass. Each entry states when it must be decided.
 
 ### U3 Model-supplied anchors
-Under **U12**, sessions will set thread boundaries, so
-the topic tag's thread list will have no job. Open: whether the model still contributes per-turn
-anchors (`source = model`), in band at response start (which needs the stream
-abort-and-re-issue and transcript stripping) or through a tool, or not at all; and whether a
-recall tool the model calls replaces the §5.5 fetch trigger. Tagged at SPEC §3.0.1, §3.1,
-§5.1, §5.5, §9.1. **Decide in A10.**
+Under **A13**, the model sets thread boundaries through memory tools and the topic tag
+goes. Open: whether the model still contributes per-turn anchors (`source = model`) through a
+tool, or not at all; and whether a recall tool the model calls replaces the §5.5 fetch trigger.
+Tagged at SPEC §3.0.1, §3.1, §5.1, §5.5, §9.1. **Decide in A13.**
 
 ### U7 Plugin failure policy
 Fail open (leave the hook input unmodified; opencode's own
@@ -80,12 +78,6 @@ active-set order) to the model. Sets a SPEC continuity outcome (SPEC §1.6,
 persistence is this question. The same counter drives turn-based decay and the unknown-thread-id
 owner fallback through the stored `last_engaged_turn` (`internal/turn/closure.go`
 `decayEligible`). **Decide before A8.**
-
-### U10 Model family
-ARCHITECTURE "Model-family as platform" targets one family (Gemma);
-opencode lets the user pick any model. (a) Keep one tuned family for the memory prompts and warn
-on others. (b) Support whatever opencode runs and measure tag and summarizer quality per family,
-which grows the eval surface (U3's recall-tool option shrinks it). Gates no item below.
 
 ### U11 CONVENTIONS rule
 Not adopted.** External state (an agent's data home, telemetry) never
@@ -161,7 +153,7 @@ per-step `model.request-usage` line gives each request's tokens against the ceil
 
 ## Part A: blocks a first usable build of the plugin route
 
-Runner-target done-lines are written when each item is planned. A8, A9, A10 and A12 wait on the
+Runner-target done-lines are written when each item is planned. A8, A9, A12 and A13 wait on the
 decisions named in them.
 
 ### A4. Decide whether acceptance needs an opencode-in-loop rung.
@@ -182,13 +174,14 @@ accounted for dropped on re-injection; the evicted-content thunk. Unblocks A7's 
 
 ### A7. Per-slot budgets, including the tool-definition slot.
 For every slot (instructions,
-opencode expectations, tool definitions, existing layers) fix budget, internal priority, overflow
-form and underusage; underusage flows from fixed slots to dynamic ones. Tool definitions count
+opencode expectations, tool definitions, existing layers) fix budget bounds (A14's minimum and
+maximum), internal priority, overflow form and underusage; a slot's unused share goes to the
+working space at the end of the request (B15). Tool definitions count
 against the token ceiling but are pass-through today, with no budget or overflow form
 (`OPENCODE_RESEARCH/OPENCODE_CONTEXT_INJECTIONS.md` §5); candidate overflow forms are omitting rarely used tools
 or listing them by name with definitions on demand (MCP tools carry a `<server>_` prefix).
 Without this slot the whole-request ceiling cannot be enforced. Absorbs static-prompt-scaffolding
-byte accounting (orientation preamble, topic-tag directive and headers ride on top of the byte
+byte accounting (orientation preamble, memory skill text and headers ride on top of the byte
 proxy unaccounted; a fixed deduction would zero the tiny ceilings the acceptance tests use).
 Settles whether `conventions_paths` (SPEC §2.5.1) overlaps the instructions slot, and the
 stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot policies".)
@@ -211,15 +204,6 @@ crash rollbacks and never a retracted turn (**U8**). (`OPENCODE_RESEARCH/OPENCOD
 Spike what opencode does when the `context` hook throws or the
 service refuses, then decide **U7** and adjust the plugin's fail-open interim. (ARCHITECTURE "Plugin
 route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
-
-### A10. Session-as-thread routing per U12, settling U3.
-Turns route
-to the session's thread; the topic tag's thread list, unknown-thread-id resolution, the
-missing-tag fallback and the tag-triggered §5.5 fetch go; the session ID is stored on the thread; the sim
-generator's unit becomes the session, and the tag-fidelity measures go. Re-check the missing `derived_from` lineage under opencode
-(`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §11) now that recall fetches automatically. The
-parser and tag-fidelity residuals of the old topic-tag item apply only if U3 keeps an in-band
-tag. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1, §5.5, §9.1.)
 
 ### A11. Commit-cost growth: fixed; opencode-in-loop re-measure remains.
 Single-load staging
@@ -249,6 +233,48 @@ Embedding recall runs only on a local opencode build that adds the `experimental
 plugin route; no opencode release offers it. Once a release ships an embed route (opencode issue
 #62794), move embedding recall onto it and move the host side onto it (SPEC §1.9). (ARCHITECTURE
 "Model access and inference telemetry".)
+
+### A13. Thread switching through memory tools, not a topic tag.
+The model is instructed to emit a machine-readable topic tag in every response, and the tag decides
+thread creation and switching (SPEC §3.2, §5.1; §3.3's missing-tag fallback): an instruction shaped
+like mempro's mechanism, which taxes every turn with a meta-judgment. A missing or malformed tag
+parses as new-topic, so each such turn opens a new thread.
+Replace the tag per THESIS "Working with the model": a minimal memory skill, written into the
+stable part of the composed request as text (not opencode's on-demand skill mechanism), states what
+memory offers, and the model calls a tool when it sets work aside
+to start something new or returns to earlier work; a turn with no such call continues in the
+current thread. A session has no current thread until its first turn closes: that turn joins the
+thread the model returned to, or else opens a new one, which becomes the session's current thread.
+mempro's deterministic code keeps thread ids and lifecycle, and records on the thread every
+session ID that works on it. The tools are registered through the plugin as host tools, so opencode turns each
+provider's tool-call format into one call: neither the plugin nor the memory service carries a
+model dependency, and no in-text markup is parsed. The separate judgment prompts — closing
+summary, fallback clustering, recognition context and the system-injected mid-turn fetch (SPEC
+§5.2–§5.5) — are retired in favour of the same skill; how each judgment is served instead is the
+design's to settle. With no per-family prompts left, ARCHITECTURE "Model-family as platform" is
+removed and U10 closes; its "Token ceiling and model context window" leaf, which consumes the limits
+opencode reports, moves to a parent the design names. The topic tag's thread list, unknown-thread-id
+resolution, the missing-tag fallback, the tag-triggered §5.5 fetch and the tag-fidelity measures go;
+the sim generator drives sessions and tool calls instead of tags. Text that still describes tag
+behavior is revised with it: U9's unknown-thread-id owner fallback, U15's step whose tag binds,
+U16's fetch by the tag naming a thread, U17's thread marked finished by the tag. Threads created
+through opencode carry no `derived_from` lineage (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md`
+§11); re-check it once tags are gone. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1–§5.5, §9.1.)
+
+### A14. Slot budgets scale with the model's window between per-slot bounds.
+B15 sets the request's bands and the working space at its end; this sets how each band is sized.
+Each band's budget has a minimum and a maximum, and is interpolated between them by the model's
+context size, so a larger window does not grow a band without bound and the rest goes to the
+working space. The token ceiling composition enforces is the smaller of
+`memops.DefaultTokenCeiling` (200000) and the model's reported context limit less the output
+reserve; mempro sets no overall ceiling of its own, so that constant, `context.token-budget` and
+`layer.budget.percentages` go, and SPEC §9.1's out-of-context-space criterion is measured against
+the limits opencode reports. A window too small for the bands' minimums plus the output reserve
+fails open, as today. Whether the output reserve keeps its own cap
+(`memops.DefaultResponseReserveTokens`) is the design's to settle. This sets the budget form A7's
+per-slot policies fill in. (SPEC §2.6.1, §3.1, §3.1 "Slot policies", §9.1; ARCHITECTURE "Token
+ceiling and model context window"; ROADMAP B15, "Directive-file plumbing for the §2.6.1
+parameters.")
 
 ## Part B: after the first usable build
 
@@ -516,8 +542,9 @@ thread registry integrity check (SPEC §2.2).
 ### Tag-less conversational turns are not kept.
 `internal/turn/engage.go` returns before
 writing any excerpt for a turn with no topic tag and no file edits, so its prompt and response
-are unfindable, against SPEC §3.4's completeness invariant. Session-as-thread routing (A10)
-gives every turn its session's thread as owner.
+are unfindable, against SPEC §3.4's completeness invariant. A13's routing gives
+every turn an owner: the session's current thread, or for a session's first turn the thread it
+returned to or a new one.
 
 ### Wire the mid-day re-baseline arming trigger.
 The default-off knob that nukes and recreates
@@ -527,7 +554,7 @@ staleness needs finer handling. (SPEC §3.11, §4.5.8 "Intra-day derived stalene
 
 ### Directive-file plumbing for the §2.6.1 parameters.
 No §2.6.1 parameter is read from directive files; every
-key (`context.token-budget`, `history.cap-per-thread`,
+key (`history.cap-per-thread`,
 `anchor.projection-max`, `spine.entry-max-chars`, and so on) is a compiled-in constant. The
 reader is built with its first consumer. (SPEC §2.6.1, §3.10.3, §3.1.)
 
