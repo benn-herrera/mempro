@@ -1,0 +1,41 @@
+# Plan: switchable SQLite memory-store backend
+
+Written from the accepted design [ACTIVE_DESIGN/entry-point.md](../ACTIVE_DESIGN/entry-point.md).
+Plan base: commit `e1d3b0c`.
+
+Contents:
+
+- [Kickoff decisions](kickoff-decisions.md)
+- [Every package](every-package.md)
+- [Facts](facts.md)
+- [P1 Harness project-creation comparison; the before measurement](p1-harness-project-creation-comparison-the-before-measurement.md)
+- [P2 `internal/atomicfile`; metrics and plugin install write through it](p2-internal-atomicfile-metrics-and-plugin-install-write-through-it.md)
+- [P3 `eventlog` takes the logs directory](p3-eventlog-takes-the-logs-directory.md)
+- [P4 `ThreadTurnWindow` moves to `memops`](p4-threadturnwindow-moves-to-memops.md)
+- [P5 `internal/memops/backend`: setting names, home resolution, opening the git backend](p5-internal-memops-backend-setting-names-home-resolution-opening-the-git-backend.md)
+- [P6 `cmd/` opens through `backend.Open`; one settings reader](p6-cmd-opens-through-backend-open-one-settings-reader.md)
+- [P7 Port additions: `Close` and the reads composition needs](p7-port-additions-close-and-the-reads-composition-needs.md)
+- [P8 `memopstest`: fixtures and the port contract suite; git `store.*` lines](p8-memopstest-fixtures-and-the-port-contract-suite-git-store-lines.md)
+- [P9 `internal/compose` takes over composition; `ComposeWorkingSet` leaves the port](p9-internal-compose-takes-over-composition-composeworkingset-leaves-the-port.md)
+- [P10 Pure rules: the tracked-file update and the file-event check](p10-pure-rules-the-tracked-file-update-and-the-file-event-check.md)
+- [P11 `index` and `verify` over records; `Verify` checks every archive entry](p11-index-and-verify-over-records-verify-checks-every-archive-entry.md)
+- [P12 `internal/opstate`: the journal, recovered-journal artifacts and working-set record](p12-internal-opstate-the-journal-recovered-journal-artifacts-and-working-set-record.md)
+- [P13 Harness setup through the port (stopping gate)](p13-harness-setup-through-the-port-stopping-gate.md)
+- [P14 Harness reads, verify and index through the port](p14-harness-reads-verify-and-index-through-the-port.md)
+- [P15 Harness restart and footprint through the port; `h.Paths` leaves](p15-harness-restart-and-footprint-through-the-port-h-paths-leaves.md)
+- [P16 Backend selection for the sim and the staged session; backend-specific metric keys](p16-backend-selection-for-the-sim-and-the-staged-session-backend-specific-metric-keys.md)
+- [P17 Tests outside the adapters set up through the port](p17-tests-outside-the-adapters-set-up-through-the-port.md)
+- [P18 Port trims: git-only fields leave the port](p18-port-trims-git-only-fields-leave-the-port.md)
+- [P19 Package moves under `fileadapter/internal/`](p19-package-moves-under-fileadapter-internal.md)
+- [P20 `internal/memops/sqliteadapter`](p20-internal-memops-sqliteadapter.md)
+- [P21 `backend` opens SQLite; the SQLite binary runs; the parity run](p21-backend-opens-sqlite-the-sqlite-binary-runs-the-parity-run.md)
+- [P22 SQLite crash points and the crash matrix under each backend](p22-sqlite-crash-points-and-the-crash-matrix-under-each-backend.md)
+- [P23 Cross-backend equality](p23-cross-backend-equality.md)
+- [P24 Apply the SPEC and ARCHITECTURE deltas; ROADMAP slug item](p24-apply-the-spec-and-architecture-deltas-roadmap-slug-item.md)
+- [P25 README dependency table](p25-readme-dependency-table.md)
+- [P26 Version 0.2.11](p26-version-0-2-11.md)
+- [P26a The recall-session grader reads either backend's store](p26a-the-recall-session-grader-reads-either-backend-s-store.md)
+- [P27 Live recall session on the SQLite backend (acceptance gate)](p27-live-recall-session-on-the-sqlite-backend-acceptance-gate.md)
+- [P28 Post-plan review](p28-post-plan-review.md)
+- [Post-plan burndown](post-plan-burndown/index.md)
+  - [P29 Post-plan burndown: draft the items](post-plan-burndown/p29-post-plan-burndown-draft-the-items.md)

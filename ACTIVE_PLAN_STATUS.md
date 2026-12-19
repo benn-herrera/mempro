@@ -1,0 +1,36 @@
+# Status — ACTIVE_PLAN
+
+## Status
+
+| Package | State | Rating | Lifetime | Dispatch | Notes |
+|---|---|---|---|---|---|
+| P1 | dispatchable | mechanical | shipped |  |  |
+| P2 | dispatchable | mechanical | shipped |  |  |
+| P3 | dispatchable | mechanical | shipped |  |  |
+| P4 | dispatchable | mechanical | shipped |  |  |
+| P5 | dispatchable | expert | shipped |  |  |
+| P6 | dispatchable | expert | shipped |  |  |
+| P7 | dispatchable | expert | shipped |  |  |
+| P8 | dispatchable | expert | shipped |  |  |
+| P9 | dispatchable | expert | shipped |  |  |
+| P10 | dispatchable | expert | shipped |  |  |
+| P11 | dispatchable | expert | shipped |  |  |
+| P12 | dispatchable | expert | shipped |  |  |
+| P13 | dispatchable | expert | shipped |  |  |
+| P14 | dispatchable | expert | shipped |  |  |
+| P15 | dispatchable | expert | shipped |  |  |
+| P16 | dispatchable | expert | shipped |  |  |
+| P17 | dispatchable | expert | persistent |  |  |
+| P18 | dispatchable | expert | shipped |  |  |
+| P19 | dispatchable | expert | shipped |  |  |
+| P20 | dispatchable | expert | shipped |  |  |
+| P21 | dispatchable | expert | shipped |  |  |
+| P22 | dispatchable | expert | shipped |  |  |
+| P23 | dispatchable | expert | shipped |  |  |
+| P24 | dispatchable | mechanical | persistent |  |  |
+| P25 | dispatchable | mechanical | shipped |  |  |
+| P26 | dispatchable | mechanical | shipped |  |  |
+| P27 | dispatchable | expert | persistent |  |  |
+| P28 | dispatchable | expert | persistent |  |  |
+| P29 | dispatchable | expert | persistent |  |  |
+| P26a | drafted | expert | persistent |  | awaits changed-text prompt-engineer review and design-entry test review |
