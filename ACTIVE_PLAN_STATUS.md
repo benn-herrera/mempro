@@ -4,7 +4,7 @@
 
 | Package | State | Rating | Lifetime | Dispatch | Notes |
 |---|---|---|---|---|---|
-| P1 | dispatchable | mechanical | shipped |  |  |
+| P1 | landed | mechanical | shipped | a00b4e5773055ff5c |  |
 | P2 | dispatchable | mechanical | shipped |  |  |
 | P3 | dispatchable | mechanical | shipped |  |  |
 | P4 | dispatchable | mechanical | shipped |  |  |
@@ -33,4 +33,4 @@
 | P27 | dispatchable | expert | persistent |  |  |
 | P28 | dispatchable | expert | persistent |  |  |
 | P29 | dispatchable | expert | persistent |  |  |
-| P26a | drafted | expert | persistent |  | awaits changed-text prompt-engineer review and design-entry test review |
+| P26a | drafted | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 | drafted until P20 lands and its schema fact carries its answer |
