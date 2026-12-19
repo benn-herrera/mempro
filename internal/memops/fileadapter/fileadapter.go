@@ -144,10 +144,7 @@ func (a *FileAdapter) resetTurnScope() {
 }
 
 // NewFileAdapter constructs an adapter rooted at paths.Home. Caller
-// supplies the resolved paths; the adapter does not call
-// store.ResolvePaths or store.PathsForHome itself so that test code can
-// pin a t.TempDir() and CLI code can honor --home flags without the
-// adapter being involved in the resolution.
+// supplies the resolved paths.
 func NewFileAdapter(paths store.MemproPaths) *FileAdapter {
 	return &FileAdapter{paths: paths, fmCache: newFrontmatterCache()}
 }

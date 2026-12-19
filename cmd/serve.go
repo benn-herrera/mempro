@@ -4,17 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
 
 	"mempro/internal/log"
@@ -39,11 +36,15 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if err := memservice.CheckLoopback(addr); err != nil {
 			return err
 		}
-		embedding, err := embeddingSettings()
+		s, err := readSettings()
 		if err != nil {
 			return err
 		}
-		ops, err := reconciledOps()
+		embedding, err := s.embedding()
+		if err != nil {
+			return err
+		}
+		ops, err := reconciledOpsWith(s)
 		if err != nil {
 			return err
 		}
@@ -78,33 +79,22 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 	},
 }
 
-// embeddingSettings reads the [embedding] table of
-// ~/.config/mempro/config.toml. A missing file or table names no model,
-// and recall runs symbolic-only.
-func embeddingSettings() (memservice.Embedding, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return memservice.Embedding{}, fmt.Errorf("serve: mempro settings: %w", err)
+// embedding reads and validates the [embedding] table. A missing file or
+// table names no model, and recall runs symbolic-only.
+func (s settings) embedding() (memservice.Embedding, error) {
+	var table struct {
+		Model        string `toml:"model"`
+		VectorLength int    `toml:"vectorLength"`
 	}
-	path := filepath.Join(home, ".config", "mempro", "config.toml")
-	var settings struct {
-		Embedding struct {
-			Model        string `toml:"model"`
-			VectorLength int    `toml:"vectorLength"`
-		} `toml:"embedding"`
+	if err := s.decodeTable("embedding", &table); err != nil {
+		return memservice.Embedding{}, fmt.Errorf("serve: %w", err)
 	}
-	if _, err := toml.DecodeFile(path, &settings); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return memservice.Embedding{}, nil
-		}
-		return memservice.Embedding{}, fmt.Errorf("serve: %s: %w", path, err)
-	}
-	e := memservice.Embedding{Model: settings.Embedding.Model, VectorLength: settings.Embedding.VectorLength}
+	e := memservice.Embedding{Model: table.Model, VectorLength: table.VectorLength}
 	if provider, id, _ := strings.Cut(e.Model, "/"); e.Model != "" && (provider == "" || id == "") {
-		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", path, e.Model)
+		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", s.path, e.Model)
 	}
 	if e.VectorLength < 0 {
-		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", path, e.VectorLength)
+		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", s.path, e.VectorLength)
 	}
 	return e, nil
 }

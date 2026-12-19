@@ -21,6 +21,14 @@ import (
 	"mempro/internal/clock"
 )
 
+// DirName is the event log's directory under the store directory.
+const DirName = "logs"
+
+// Dir returns the event log's directory under the store directory home.
+func Dir(home string) string {
+	return filepath.Join(home, DirName)
+}
+
 // writeMu serializes the open-append-close cycle so concurrent writers
 // from the same process do not interleave their bytes mid-line.
 var writeMu sync.Mutex
@@ -81,7 +89,7 @@ func dayFileName(at time.Time) string {
 // file a turn's event lines touched. Same naming source as Log itself,
 // so the recorded path cannot drift from the written one.
 func DayLogRel(at time.Time) string {
-	return "logs/" + dayFileName(at)
+	return DirName + "/" + dayFileName(at)
 }
 
 // LogContextModified emits the per-delta pipeline's logging step. source

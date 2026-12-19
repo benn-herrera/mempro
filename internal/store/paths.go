@@ -1,9 +1,10 @@
 package store
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+
+	"mempro/internal/eventlog"
 )
 
 // MemproPaths holds the canonical layout of $MEMPRO_HOME.
@@ -36,15 +37,7 @@ type MemproPaths struct {
 	GitDaily         string // Home/.git-daily                   (operational, gitignored: the disposable per-turn recovery DB; nuked + reborn each day barrier; never career history)
 }
 
-// EnvHome is the environment variable that overrides the default home.
-const EnvHome = "MEMPRO_HOME"
-
-// DefaultHomeName is the directory name used under $HOME when EnvHome is unset.
-const DefaultHomeName = ".mempro"
-
 // PathsForHome returns a MemproPaths rooted at an explicit home directory.
-// Used by tests and by `mempro init --home <dir>` to bypass environment
-// resolution.
 func PathsForHome(home string) MemproPaths {
 	return makePaths(home)
 }
@@ -57,8 +50,8 @@ func makePaths(home string) MemproPaths {
 		ThreadsDir:    filepath.Join(home, threadsDirName),
 		ProjectsDir:   filepath.Join(home, projectsDirName),
 		DirectivesDir: filepath.Join(home, "directives"),
-		LogsDir:       filepath.Join(home, "logs"),
-		LogsArchive:   filepath.Join(home, "logs", "archive"),
+		LogsDir:       eventlog.Dir(home),
+		LogsArchive:   filepath.Join(eventlog.Dir(home), "archive"),
 		ArchiveDir:    filepath.Join(home, "archive"),
 		ArchiveIndex:  filepath.Join(home, "archive", "index.jsonl"),
 		TmpDir:        filepath.Join(home, "tmp"),
@@ -80,25 +73,4 @@ func makePaths(home string) MemproPaths {
 func IsDir(path string) bool {
 	stat, err := os.Stat(path)
 	return err == nil && stat.IsDir()
-}
-
-// ResolvePaths returns the canonical MemproPaths for this process.
-//
-// Resolution order:
-//  1. $MEMPRO_HOME if set and non-empty.
-//  2. $HOME/.mempro otherwise.
-//
-// Path validity (existence, scaffold completeness) is not checked here —
-// callers that require an initialized home should consult `mempro init`
-// or `mempro verify`.
-func ResolvePaths() (MemproPaths, error) {
-	home := os.Getenv(EnvHome)
-	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return MemproPaths{}, fmt.Errorf("resolve user home: %w", err)
-		}
-		home = filepath.Join(userHome, DefaultHomeName)
-	}
-	return makePaths(home), nil
 }

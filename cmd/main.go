@@ -12,14 +12,13 @@ import (
 	"mempro/internal/eventlog"
 	"mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
+	"mempro/internal/memops/backend"
 	"mempro/internal/version"
 )
 
 // flagHome backs the shared --home persistent flag declared on rootCmd.
-// All subcommands inherit it; resolvePaths consults it before falling
-// back to $MEMPRO_HOME / ~/.mempro resolution.
+// All subcommands inherit it; backend.ResolveHome consults it before
+// falling back to $MEMPRO_HOME / ~/.mempro resolution.
 var flagHome string
 
 // flagAllowNewerHome backs --allow-newer-home: the explicit override that
@@ -38,13 +37,14 @@ verification.`,
 	SilenceUsage: true,
 }
 
-// resolvePaths honors --home for tests; otherwise uses the standard
-// $MEMPRO_HOME / ~/.mempro resolution.
-func resolvePaths() (store.MemproPaths, error) {
-	if flagHome != "" {
-		return store.PathsForHome(flagHome), nil
+// openStore opens the store directory home through backend.Open with the
+// [store] backend setting. It runs no gate.
+func openStore(home string, s settings) (memops.MemoryOps, error) {
+	name, err := s.storeBackend()
+	if err != nil {
+		return nil, err
 	}
-	return store.ResolvePaths()
+	return backend.Open(home, name)
 }
 
 // checkHomeFormat reads the home's on-disk format revision and runs the
@@ -62,8 +62,8 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 	return memops.GateHomeFormat(found, format, version.CurrentHomeFormat, flagAllowNewerHome)
 }
 
-// openHome resolves the home paths, builds the substrate adapter, and runs
-// the on-disk format gate before returning it. It is the single
+// openHome resolves the store directory, opens it through backend.Open,
+// and runs the on-disk format gate before returning it. It is the single
 // process-boundary entry point for opening the substrate: reconciledOps
 // adds Reconcile on top of it for the CLI verbs. A gate only some callers
 // run is not a gate.
@@ -72,13 +72,16 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 // Reconcile is crash recovery — it resets the worktree to a recovery
 // point. Running it against a layout this binary does not understand would
 // rearrange bytes it cannot interpret.
-func openHome() (*fileadapter.FileAdapter, error) {
+func openHome(s settings) (memops.MemoryOps, error) {
 	ctx := context.Background()
-	paths, err := resolvePaths()
+	home, err := backend.ResolveHome(flagHome)
 	if err != nil {
 		return nil, err
 	}
-	ops := fileadapter.NewFileAdapter(paths)
+	ops, err := openStore(home, s)
+	if err != nil {
+		return nil, err
+	}
 	decision, err := checkHomeFormat(ctx, ops)
 	if err != nil {
 		return nil, err
@@ -88,9 +91,10 @@ func openHome() (*fileadapter.FileAdapter, error) {
 	// and no event log to append to — writing either here would scaffold,
 	// and scaffolding belongs to `mempro init`. The gate above still ran; an absent stamp cannot be newer than this
 	// binary, so nothing is waved through.
-	if _, serr := os.Stat(paths.Home); errors.Is(serr, os.ErrNotExist) {
+	if _, serr := os.Stat(home); errors.Is(serr, os.ErrNotExist) {
 		return ops, nil
 	}
+	logsDir := eventlog.Dir(home)
 
 	if decision.StampFormat != 0 {
 		if err := ops.StampHomeFormat(ctx, decision.StampFormat); err != nil {
@@ -103,17 +107,17 @@ func openHome() (*fileadapter.FileAdapter, error) {
 	// records is the EFFECTIVE revision this session runs against, not the
 	// constant — on an allow-newer open the two differ, and which one was
 	// actually opened is the forensic value of the line.
-	if err := eventlog.LogBootstrap(paths.Home, paths.LogsDir, decision.Format); err != nil {
+	if err := eventlog.LogBootstrap(home, logsDir, decision.Format); err != nil {
 		fmt.Fprintf(os.Stderr, "warn: log system.bootstrap: %v\n", err)
 	}
 	if decision.MigratedFrom != 0 {
-		if err := eventlog.Log(paths.LogsDir, memops.LogCategorySystem, "home-format-migrated",
+		if err := eventlog.Log(logsDir, memops.LogCategorySystem, "home-format-migrated",
 			fmt.Sprintf("from=%d to=%d", decision.MigratedFrom, decision.Format)); err != nil {
 			fmt.Fprintf(os.Stderr, "warn: log system.home-format-migrated: %v\n", err)
 		}
 	}
 	if decision.NewerAccepted {
-		warnNewerHomeAccepted(paths, decision.Format)
+		warnNewerHomeAccepted(logsDir, decision.Format)
 	}
 	return ops, nil
 }
@@ -123,13 +127,13 @@ func openHome() (*fileadapter.FileAdapter, error) {
 // both places someone reads afterward — the terminal now, and the event
 // log later — because a silent override is indistinguishable from a
 // normal open when the corruption surfaces days later.
-func warnNewerHomeAccepted(paths store.MemproPaths, onDisk int) {
+func warnNewerHomeAccepted(logsDir string, onDisk int) {
 	fmt.Fprintf(os.Stderr,
 		"WARNING: --allow-newer-home opened a home at format %d with a mempro that writes %d.\n"+
 			"         This binary does not understand the newer layout; writing to it can CORRUPT it.\n"+
 			"         Upgrade mempro instead unless you know exactly why you are doing this.\n",
 		onDisk, version.CurrentHomeFormat)
-	if err := eventlog.Log(paths.LogsDir, memops.LogCategorySystem, "home-format-override",
+	if err := eventlog.Log(logsDir, memops.LogCategorySystem, "home-format-override",
 		fmt.Sprintf("on-disk=%d binary=%d", onDisk, version.CurrentHomeFormat)); err != nil {
 		fmt.Fprintf(os.Stderr, "warn: log system.home-format-override: %v\n", err)
 	}
@@ -148,8 +152,17 @@ func warnNewerHomeAccepted(paths store.MemproPaths, onDisk int) {
 //
 // A non-routine reconcile prints one terse stderr note; the full detail
 // is in the event log.
-func reconciledOps() (*fileadapter.FileAdapter, error) {
-	ops, err := openHome()
+func reconciledOps() (memops.MemoryOps, error) {
+	s, err := readSettings()
+	if err != nil {
+		return nil, err
+	}
+	return reconciledOpsWith(s)
+}
+
+// reconciledOpsWith is reconciledOps over settings the caller already read.
+func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
+	ops, err := openHome(s)
 	if err != nil {
 		return nil, err
 	}

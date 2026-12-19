@@ -291,7 +291,7 @@ func sweepUntrackedDebris(ctx context.Context, paths store.MemproPaths, q *quara
 	}
 	var swept []string
 	for _, rel := range wt.Untracked {
-		if strings.HasPrefix(rel, "logs/") || strings.HasPrefix(rel, "recovery/") {
+		if strings.HasPrefix(rel, eventlog.DirName+"/") || strings.HasPrefix(rel, "recovery/") {
 			continue
 		}
 		abs := filepath.Join(paths.Home, filepath.FromSlash(rel))
@@ -389,7 +389,7 @@ func trackedLogFiles(ctx context.Context, paths store.MemproPaths) ([]string, er
 	if err != nil {
 		return nil, fmt.Errorf("HEAD tree: %w", err)
 	}
-	logsTree, err := root.Tree("logs")
+	logsTree, err := root.Tree(eventlog.DirName)
 	if err != nil {
 		return nil, nil // no tracked logs yet — nothing to preserve
 	}
@@ -403,7 +403,7 @@ func trackedLogFiles(ctx context.Context, paths store.MemproPaths) ([]string, er
 		if ferr != nil {
 			return nil, fmt.Errorf("walk logs tree: %w", ferr)
 		}
-		rels = append(rels, "logs/"+f.Name)
+		rels = append(rels, eventlog.DirName+"/"+f.Name)
 	}
 	return rels, nil
 }

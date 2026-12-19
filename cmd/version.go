@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
 	"mempro/internal/version"
 )
 
@@ -25,23 +25,37 @@ exits 0.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Print(version.Long())
 
-		paths, err := resolvePaths()
+		home, err := backend.ResolveHome(flagHome)
 		if err != nil {
 			// Even unresolvable paths are reportable rather than fatal — the
 			// binary identity above is the half that always prints.
 			fmt.Print(version.Row("home", "unresolved: "+err.Error()))
 			return nil
 		}
-		fmt.Print(version.Row("home", paths.Home))
+		fmt.Print(version.Row("home", home))
 
-		// The adapter is built DIRECTLY rather than through openHome: openHome
+		// The store is opened through openStore rather than openHome: openHome
 		// runs the gate, and a gated `version` would refuse exactly when it is
-		// most needed. Nothing here writes, stamps, or reconciles.
-		found, format, ferr := fileadapter.NewFileAdapter(paths).HomeFormat(context.Background())
-		fmt.Print(version.Row("home stamp", version.HomeFormatLabel(found, format, ferr)))
+		// most needed. Nothing here writes, stamps, or reconciles. A store
+		// that cannot be opened is reported as an unreadable stamp.
+		fmt.Print(version.Row("home stamp", homeStampLabel(home)))
 		return nil
 	},
 	SilenceUsage: true,
+}
+
+// homeStampLabel reads the format stamp of the store in home through the
+// port and renders it for the version report.
+func homeStampLabel(home string) string {
+	s, err := readSettings()
+	if err != nil {
+		return version.HomeFormatLabel(false, 0, err)
+	}
+	ops, err := openStore(home, s)
+	if err != nil {
+		return version.HomeFormatLabel(false, 0, err)
+	}
+	return version.HomeFormatLabel(ops.HomeFormat(context.Background()))
 }
 
 func init() {

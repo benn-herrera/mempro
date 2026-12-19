@@ -7,7 +7,7 @@ import (
 
 	"mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
 	opencodeplugin "mempro/opencode-plugin"
 )
 
@@ -24,15 +24,22 @@ in opencode's global config directory, where opencode loads it with no
 config entry. Init writes no opencode setting. Re-running over an existing
 home is a near no-op; the plugin is rewritten to match this binary.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		paths, err := resolvePaths()
+		s, err := readSettings()
 		if err != nil {
 			return err
 		}
-		ops := fileadapter.NewFileAdapter(paths)
+		home, err := backend.ResolveHome(flagHome)
+		if err != nil {
+			return err
+		}
+		ops, err := openStore(home, s)
+		if err != nil {
+			return err
+		}
 		// The READ-ONLY home-format gate variant. `init` must refuse to scaffold
 		// over a home written by a newer mempro, but must NOT stamp: the
-		// home may not exist yet, and store.Init already owns the
-		// write-if-missing of version.toml.
+		// home may not exist yet, and Init already owns the
+		// write-if-missing of the format stamp.
 		if _, err := checkHomeFormat(context.Background(), ops); err != nil {
 			return err
 		}

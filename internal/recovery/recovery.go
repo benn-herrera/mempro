@@ -593,7 +593,7 @@ func resetSequence(ctx context.Context, paths store.MemproPaths, rep *memops.Rec
 		return fmt.Errorf("recovery: worktree pre-reset: %w", err)
 	}
 	for _, rel := range wt.DirtyPaths {
-		if strings.HasPrefix(rel, "logs/") {
+		if strings.HasPrefix(rel, eventlog.DirName+"/") {
 			continue
 		}
 		if err := q.snapshot(rel); err != nil {
@@ -660,7 +660,7 @@ func adoptLegacy(ctx context.Context, paths store.MemproPaths, rep *memops.Recov
 // cannot drift.
 func CanonicalDirty(dirtyPaths []string) bool {
 	for _, p := range dirtyPaths {
-		if !strings.HasPrefix(p, "logs/") {
+		if !strings.HasPrefix(p, eventlog.DirName+"/") {
 			return true
 		}
 	}

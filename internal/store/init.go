@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/version"
 )
 
@@ -74,8 +75,8 @@ func Init(paths MemproPaths, opts InitOptions) error {
 		{"threads/", paths.ThreadsDir},
 		{"projects/", paths.ProjectsDir},
 		{"directives/", paths.DirectivesDir},
-		{"logs/", paths.LogsDir},
-		{"logs/archive/", paths.LogsArchive},
+		{eventlog.DirName + "/", paths.LogsDir},
+		{eventlog.DirName + "/archive/", paths.LogsArchive},
 		{"archive/", paths.ArchiveDir},
 		{"tmp/", paths.TmpDir},
 	}
