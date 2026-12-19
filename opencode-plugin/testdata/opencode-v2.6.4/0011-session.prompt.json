@@ -1,0 +1,10 @@
+{
+  "sessionID": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "messageID": "msg_28d04b810001ZQgtGeQiT2fvtR",
+  "prompt": {
+    "text": "What was the line count of data.txt?",
+    "files": [],
+    "agents": []
+  },
+  "delivery": "steer"
+}

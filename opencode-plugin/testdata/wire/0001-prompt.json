@@ -1,8 +1,8 @@
 {
   "load": "wire-fixture-load",
   "seq": 1,
-  "session": "ses_d797e913cffev6Omnk2HqFGhkq",
-  "directory": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project",
-  "messageID": "msg_286816ec8001DziKp7PfTvuK6w",
-  "text": "Read notes.txt, then use the edit tool to append the line done to it."
+  "session": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "directory": "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project",
+  "messageID": "msg_28d02c338001FHro58nU66JYJ2",
+  "text": "Read data.txt, then run wc -l data.txt with the shell tool, and tell me the line count."
 }

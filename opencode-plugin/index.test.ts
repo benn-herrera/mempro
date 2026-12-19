@@ -12,6 +12,7 @@ import plugin, {
   type ConnectionEnd,
   eventCall,
   type ForwardedEvent,
+  type ModelLimits,
   parseComposeAnswer,
   type PostResult as Result,
   promptBody,
@@ -20,7 +21,7 @@ import plugin, {
   toolBody,
 } from "./index.ts"
 
-const CAPTURE_DIR = join(import.meta.dir, "testdata", "opencode-v2.6.3")
+const CAPTURE_DIR = join(import.meta.dir, "testdata", "opencode-v2.6.4")
 const WIRE_DIR = join(import.meta.dir, "testdata", "wire")
 
 function captured(name: string) {
@@ -28,30 +29,45 @@ function captured(name: string) {
 }
 
 // The capture session's directory and opencode release; the captured inputs do not record them.
-const CAPTURE_DIRECTORY = "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project"
-const CAPTURE_VERSION = "2.6.3"
-// The capture did not record the model's limits; these are opencode's model-schema example.
-const CAPTURE_LIMITS = { context: 200_000, output: 32_000 }
+const CAPTURE_DIRECTORY = "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project"
+const CAPTURE_VERSION = "2.6.4"
+const CAPTURE_MODEL: { readonly model: { readonly id: string; readonly providerID: string }; readonly limit: ModelLimits } =
+  captured("limits.json")
+const CAPTURE_LIMITS = CAPTURE_MODEL.limit
 const WIRE_LOAD = "wire-fixture-load"
+
+// The compose answer's contract: each field of a `composed: true` answer and its JSON kind.
+const COMPOSE_ANSWER_FIELDS: Readonly<Record<string, string>> = JSON.parse(
+  readFileSync(join(WIRE_DIR, "compose-answer.fields.json"), "utf8"),
+)
 
 describe("captured opencode inputs translate to their wire fixtures", () => {
   const prompt = captured("0001-session.prompt.json")
+  const compose = (name: string) => composeBody(captured(name), CAPTURE_DIRECTORY, composeLimit(CAPTURE_LIMITS))
   // No execution event was captured; this one carries the captured session's id.
   const ended: ForwardedEvent = { type: "session.execution.succeeded", data: { sessionID: prompt.sessionID } }
   const succeeded = eventCall(ended)
   if (succeeded === undefined) throw new Error("the execution event did not translate")
+  // Fixture numbers follow the capture's: connect is 0, the synthetic execution event last.
   const translations: [string, object][] = [
     ["connect", connectBody(CAPTURE_VERSION)],
     ["prompt", promptBody(prompt, CAPTURE_DIRECTORY)],
-    ["compose", composeBody(captured("0002-session.context.json"), CAPTURE_DIRECTORY, composeLimit(CAPTURE_LIMITS))],
+    ["compose", compose("0002-session.context.json")],
     ["tool", toolBody(captured("0003-tool.execute.after.json"))],
-    ["compose", composeBody(captured("0004-session.context.json"), CAPTURE_DIRECTORY, composeLimit(CAPTURE_LIMITS))],
-    ["tool", toolBody(captured("0005-tool.execute.after.json"))],
-    ["compose", composeBody(captured("0006-session.context.json"), CAPTURE_DIRECTORY, composeLimit(CAPTURE_LIMITS))],
+    ["tool", toolBody(captured("0004-tool.execute.after.json"))],
+    ["compose", compose("0005-session.context.json")],
+    ["prompt", promptBody(captured("0006-session.prompt.json"), CAPTURE_DIRECTORY)],
+    ["compose", compose("0007-session.context.json")],
+    ["tool", toolBody(captured("0008-tool.execute.after.json"))],
+    ["compose", compose("0009-session.context.json")],
+    // The compaction hook's one call.
+    ["session-status", { session: captured("0010-session.compaction.json").sessionID }],
+    ["prompt", promptBody(captured("0011-session.prompt.json"), CAPTURE_DIRECTORY)],
+    ["compose", compose("0012-session.context.json")],
     [succeeded.call, succeeded.body],
   ]
   // Fixture names sort in capture order: `<seq>-<call>.json`.
-  const fixtures = readdirSync(WIRE_DIR).filter((name) => name.endsWith(".json")).sort()
+  const fixtures = readdirSync(WIRE_DIR).filter((name) => /^\d{4}-.*\.json$/.test(name)).sort()
 
   test("one fixture per translated input", () => {
     expect(fixtures).toHaveLength(translations.length)
@@ -67,27 +83,6 @@ describe("captured opencode inputs translate to their wire fixtures", () => {
   })
 })
 
-interface MediaSource {
-  readonly type: string
-  readonly mediaType?: string
-}
-
-// Mirrors opencode v2.6.3's `Media.Asset`: `mediaType` is an instance field the constructor derives,
-// and `toJSON()` leaves it out.
-class AssetLike {
-  readonly source: MediaSource
-  readonly mediaType: string
-
-  constructor(input: { source: MediaSource }) {
-    this.source = input.source
-    this.mediaType = input.source.mediaType ?? "application/octet-stream"
-  }
-
-  toJSON() {
-    return { source: this.source }
-  }
-}
-
 function composed(fields: Partial<Extract<ComposeAnswer, { composed: true }>> = {}) {
   return { composed: true as const, workingSet: "WORKING SET", history: [], from: 0, bounded: {}, maxTokens: 4096, ...fields }
 }
@@ -98,13 +93,8 @@ function partsOf(messages: readonly { content: readonly { type: string }[] }[]) 
 
 describe("request assembly", () => {
   test("the turn's messages are the very objects opencode built, media included", () => {
-    const input = captured("session.context-media.json")
-    input.messages = input.messages.map((message: { content: { type: string; media?: unknown }[] }) => ({
-      ...message,
-      content: message.content.map((part) =>
-        part.type === "media" ? { ...part, media: new AssetLike(part.media as { source: MediaSource }) } : part,
-      ),
-    }))
+    // An image read: its tool result carries the image as a data-URI file item.
+    const input = captured("0009-session.context.json")
     const request = assembleRequest(input, composed({ history: [{ role: "user", text: "earlier" }] }))
     expect(request.messages).toHaveLength(1 + input.messages.length)
     input.messages.forEach((message: unknown, i: number) => expect(request.messages[i + 1]).toBe(message))
@@ -125,24 +115,26 @@ describe("request assembly", () => {
   })
 
   test("messages ahead of `from` are left out", () => {
-    const input = captured("0006-session.context.json")
+    const input = captured("0007-session.context.json")
     const request = assembleRequest(input, composed({ from: 3 }))
     expect(request.messages).toHaveLength(input.messages.length - 3)
     request.messages.forEach((message, i) => expect(message).toBe(input.messages[i + 3]))
   })
 
   test("a bounded tool result carries the bounded output; the others stay as opencode built them", () => {
-    const input = captured("0006-session.context.json")
-    const request = assembleRequest(input, composed({ bounded: { call_1b28b03f: "bounded read" } }))
+    const input = captured("0007-session.context.json")
+    const read = "call_e6c41ae388ce62154c34c9f55d1afe80_0"
+    const request = assembleRequest(input, composed({ bounded: { [read]: "bounded read" } }))
     const results = partsOf(request.messages).filter(
       (part): part is { type: string; id: string; result: unknown } => part.type === "tool-result",
     )
-    expect(results.find((part) => part.id === "call_1b28b03f")?.result).toEqual({ type: "text", value: "bounded read" })
-    expect(request.messages[4]).toBe(input.messages[4])
+    expect(results.find((part) => part.id === read)?.result).toEqual({ type: "text", value: "bounded read" })
+    // The shell call's result.
+    expect(request.messages[3]).toBe(input.messages[3])
   })
 
   test("system-role messages and compaction parts are dropped", () => {
-    const input = captured("0006-session.context.json")
+    const input = captured("0007-session.context.json")
     const user = input.messages[0]
     input.messages = [
       { role: "system", content: [{ type: "text", text: "an injected system message" }] },
@@ -158,13 +150,13 @@ describe("request assembly", () => {
   })
 
   test("subagent is not offered; the other tools are", () => {
-    const input = captured("0006-session.context.json")
+    const input = captured("0007-session.context.json")
     const request = assembleRequest(input, composed())
     expect(Object.keys(request.tools)).toEqual(Object.keys(input.tools).filter((name) => name !== "subagent"))
   })
 
   test("system is one part: opencode's parts in order, then the working set", () => {
-    const input = captured("0006-session.context.json")
+    const input = captured("0007-session.context.json")
     const request = assembleRequest(input, composed())
     expect(request.system).toHaveLength(1)
     const text = request.system[0]?.text ?? ""
@@ -187,6 +179,16 @@ describe("compose answer checks", () => {
       composed({ from: transcriptLength }),
     )
     expect(parseComposeAnswer({ composed: false }, transcriptLength)).toEqual({ composed: false })
+  })
+
+  test("an answer with each contract field decodes; one missing any of them fails open", () => {
+    const sample: Readonly<Record<string, unknown>> = { boolean: true, string: "", array: [], number: 1, object: {} }
+    const answer = Object.fromEntries(Object.entries(COMPOSE_ANSWER_FIELDS).map(([field, kind]) => [field, sample[kind]]))
+    expect(parseComposeAnswer(answer, transcriptLength)).toEqual(answer)
+    for (const field of Object.keys(COMPOSE_ANSWER_FIELDS)) {
+      const missing = Object.fromEntries(Object.entries(answer).filter(([name]) => name !== field))
+      expect({ field, answer: parseComposeAnswer(missing, transcriptLength) }).toEqual({ field, answer: undefined })
+    }
   })
 
   const malformed: [string, Record<string, unknown>][] = [
@@ -365,9 +367,21 @@ async function until(done: () => boolean, what: string) {
   }
 }
 
+interface HostStandIn {
+  // The session's stored messages.
+  readonly stored?: () => Effect.Effect<readonly unknown[], Error>
+  // The models opencode's model domain lists.
+  readonly models?: readonly unknown[]
+  // The session event stream.
+  readonly events?: Stream.Stream<ForwardedEvent>
+}
+
 // Loads the plugin against an opencode stand-in that records the hooks it registers, the compactions it
-// enqueues and what it logs. `stored` stands in for the session's stored messages.
-async function loadPlugin(address: string, stored: () => Effect.Effect<readonly unknown[], Error> = () => Effect.succeed([])) {
+// enqueues and what it logs.
+async function loadPlugin(
+  address: string,
+  { stored = () => Effect.succeed([]), models = [], events = Stream.never }: HostStandIn = {},
+) {
   process.env.MEMPRO_SERVICE_ADDR = address
   const hooks = new Map<string, (input: unknown) => Effect.Effect<void>>()
   const compacted: string[] = []
@@ -377,7 +391,7 @@ async function loadPlugin(address: string, stored: () => Effect.Effect<readonly 
   const ctx = {
     location: { directory: CAPTURE_DIRECTORY },
     app: { version: CAPTURE_VERSION },
-    model: { list: () => Effect.succeed({ data: [] }) },
+    model: { list: () => Effect.succeed({ data: models }) },
     experimental: { generate: {} },
     tool: { transform: () => Effect.void, list: () => Effect.succeed([]), hook: register },
     session: {
@@ -385,7 +399,7 @@ async function loadPlugin(address: string, stored: () => Effect.Effect<readonly 
       compact: ({ sessionID }: { sessionID: string }) => Effect.sync(() => void compacted.push(sessionID)),
       context: stored,
     },
-    event: { subscribe: () => Stream.never },
+    event: { subscribe: () => events },
   }
   const recorder = Logger.make(({ message }) => void logs.push(Array.isArray(message) ? message[0] : message))
   const scope = await Effect.runPromise(Scope.make())
@@ -479,6 +493,80 @@ describe("plugin hooks", () => {
     }
   })
 
+  test("the context hook sends the named model's limits and sets system, messages, tools and maxTokens from the answer", async () => {
+    const input = captured("0007-session.context.json")
+    const limit = { context: 120_000, output: 8_000 }
+    const answer = composed({ history: [{ role: "user", text: "earlier question" }], from: 5, maxTokens: 4_096 })
+    const service = fakeService((call) => Response.json(call === "compose" ? answer : {}))
+    const host = await loadPlugin(service.address, {
+      models: [{ id: input.model.id, providerID: input.model.providerID, limit }],
+    })
+    try {
+      await host.connected()
+      const turn = input.messages.slice(answer.from)
+      const tools = Object.keys(input.tools)
+      expect(tools).toContain("subagent")
+      await host.run("context", input)
+      expect(service.calls.find((c) => c.call === "compose")?.body).toMatchObject({ limit })
+      expect(input.system).toHaveLength(1)
+      expect(input.system[0].text.endsWith(answer.workingSet)).toBe(true)
+      expect(input.messages).toHaveLength(1 + turn.length)
+      expect(input.messages[0]).toEqual({ role: "user", content: [{ type: "text", text: "earlier question" }] })
+      turn.forEach((message: unknown, i: number) => expect(input.messages[i + 1]).toBe(message))
+      expect(Object.keys(input.tools)).toEqual(tools.filter((name) => name !== "subagent"))
+      expect(input.options.maxTokens).toBe(answer.maxTokens)
+    } finally {
+      await host.close()
+      service.stop()
+    }
+  })
+
+  test("each forwarded event is posted to its call with the plugin's seq", async () => {
+    const assistantMessageID = "msg_a"
+    // Each event with the data fields opencode's session-event schema declares for it.
+    const forwarded: (ForwardedEvent & { readonly data: Readonly<Record<string, unknown>> })[] = [
+      { type: "session.text.ended", data: { sessionID, assistantMessageID, ordinal: 0, text: "done" } },
+      {
+        type: "session.step.ended",
+        data: {
+          sessionID,
+          assistantMessageID,
+          finish: "stop",
+          cost: 0,
+          tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 300, write: 40 } },
+        },
+      },
+      { type: "session.execution.succeeded", data: { sessionID } },
+      { type: "session.execution.failed", data: { sessionID, error: { type: "provider", message: "refused" } } },
+      { type: "session.execution.interrupted", data: { sessionID, reason: "user" } },
+      { type: "session.compaction.ended", data: { sessionID, reason: "manual", text: "" } },
+    ]
+    // The stream holds its events until the plugin is connected; an event before then fails open.
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const events = Stream.fromEffect(Effect.promise(() => gate)).pipe(Stream.flatMap(() => Stream.fromIterable(forwarded)))
+    const service = fakeService(() => Response.json({}))
+    const host = await loadPlugin(service.address, { events })
+    try {
+      await host.connected()
+      release()
+      await until(() => service.calls.length > forwarded.length, "the forwarded events")
+      const [connect, ...posted] = service.calls
+      const load = (connect?.body as { load?: unknown } | undefined)?.load
+      expect(typeof load).toBe("string")
+      expect(posted).toEqual(
+        forwarded.map((event, i) => {
+          const translated = eventCall(event)
+          if (translated === undefined) throw new Error(`${event.type} did not translate`)
+          return { call: translated.call, body: { ...translated.body, load, seq: i + 1 } }
+        }),
+      )
+    } finally {
+      await host.close()
+      service.stop()
+    }
+  })
+
   test("a call refused with 409 fails open and calls connect again", async () => {
     const service = fakeService((call) =>
       call === "prompt" ? new Response("load has no answered connect", { status: 409 }) : Response.json({}),
@@ -502,7 +590,7 @@ describe("plugin hooks", () => {
     result?: { summary: string; native?: { messages?: unknown } }
   }
 
-  const compactionInput = (): CompactionInput => captured("0006-session.context.json")
+  const compactionInput = (): CompactionInput => captured("0010-session.compaction.json")
 
   // The input's messages as opencode stores them, each settled response with `time.completed` set.
   const storedOf = (input: CompactionInput) =>
@@ -517,7 +605,7 @@ describe("plugin hooks", () => {
     stored: () => Effect.Effect<readonly unknown[], Error> = () => Effect.succeed(storedOf(input)),
   ) {
     const service = fakeService((call, body) => (call === "session-status" ? status(body) : Response.json({})))
-    const host = await loadPlugin(service.address, stored)
+    const host = await loadPlugin(service.address, { stored })
     try {
       await host.connected()
       return await host.exit("compaction", input)

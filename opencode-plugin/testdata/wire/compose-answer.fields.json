@@ -1,0 +1,8 @@
+{
+  "composed": "boolean",
+  "workingSet": "string",
+  "history": "array",
+  "from": "number",
+  "bounded": "object",
+  "maxTokens": "number"
+}

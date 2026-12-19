@@ -1,0 +1,10 @@
+{
+  "sessionID": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "messageID": "msg_28d02c338001FHro58nU66JYJ2",
+  "prompt": {
+    "text": "Read data.txt, then run wc -l data.txt with the shell tool, and tell me the line count.",
+    "files": [],
+    "agents": []
+  },
+  "delivery": "steer"
+}

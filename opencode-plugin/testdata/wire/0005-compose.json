@@ -1,0 +1,13 @@
+{
+  "load": "wire-fixture-load",
+  "seq": 5,
+  "session": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "directory": "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project",
+  "limit": { "context": 262144, "output": 16384 },
+  "transcript": [
+    { "id": "msg_28d02c338001FHro58nU66JYJ2", "role": "user", "text": "", "toolCalls": [] },
+    { "id": "msg_28d02c360001Pp4AG8C9ORy60v", "role": "assistant", "text": "", "toolCalls": ["call_e6c41ae388ce62154c34c9f55d1afe80_0", "call_e6c41ae388ce62154c34c9f55d1afe80_1"] },
+    { "id": "", "role": "other", "text": "", "toolCalls": [] },
+    { "id": "", "role": "other", "text": "", "toolCalls": [] }
+  ]
+}

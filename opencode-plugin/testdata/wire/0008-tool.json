@@ -1,0 +1,9 @@
+{
+  "load": "wire-fixture-load",
+  "seq": 8,
+  "session": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "callID": "call_ca827b7b74eb3649dc3bec9505ceacab_0",
+  "text": "Image read successfully: /Users/benn/projects/mempro/.devpro-temp/demo/capture-project/checker.png [image/png]",
+  "source": "fs.read",
+  "path": "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project/checker.png"
+}

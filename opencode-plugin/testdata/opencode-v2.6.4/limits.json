@@ -1,0 +1,11 @@
+{
+  "model": {
+    "id": "Ornith-1.5-122B",
+    "providerID": "reaper",
+    "variant": "default"
+  },
+  "limit": {
+    "context": 262144,
+    "output": 16384
+  }
+}

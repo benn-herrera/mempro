@@ -1,9 +1,0 @@
-{
-  "load": "wire-fixture-load",
-  "seq": 5,
-  "session": "ses_d797e913cffev6Omnk2HqFGhkq",
-  "callID": "call_9b478132",
-  "source": "fs.write",
-  "path": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project/notes.txt",
-  "text": "Edited notes.txt (1 replacement)"
-}

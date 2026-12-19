@@ -551,21 +551,14 @@ func storedPath(directory, abs string) string {
 }
 
 // applyHeld applies the held results whose call ids order names, in that
-// order; a nil order applies every held result in plugin sequence order.
-// The ones applied leave the held set.
+// order. The ones applied leave the held set.
 func (s *Service) applyHeld(ctx context.Context, order []string) error {
 	o := s.open
 	var batch []heldTool
-	if order == nil {
-		batch = o.held
-		o.held = nil
-		slices.SortStableFunc(batch, func(a, b heldTool) int { return cmp.Compare(a.seq, b.seq) })
-	} else {
-		for _, id := range order {
-			if i := slices.IndexFunc(o.held, func(h heldTool) bool { return h.id == id }); i >= 0 {
-				batch = append(batch, o.held[i])
-				o.held = slices.Delete(o.held, i, i+1)
-			}
+	for _, id := range order {
+		if i := slices.IndexFunc(o.held, func(h heldTool) bool { return h.id == id }); i >= 0 {
+			batch = append(batch, o.held[i])
+			o.held = slices.Delete(o.held, i, i+1)
 		}
 	}
 	if len(batch) == 0 {
@@ -608,7 +601,7 @@ func (s *Service) closeAtNextTurn(ctx context.Context, before []transcriptEntry)
 
 func (s *Service) closeTurn(ctx context.Context, response string) error {
 	o := s.open
-	if err := s.applyHeld(ctx, nil); err != nil {
+	if err := s.applyHeld(ctx, o.heldInSeqOrder()); err != nil {
 		return err
 	}
 	if err := turn.IngestModelResponse(ctx, o.t, response, o.usage); err != nil {
@@ -629,6 +622,17 @@ func (s *Service) abort(ctx context.Context) {
 	s.open = nil
 	o.markClosed()
 	turn.AbortTurn(ctx, o.t)
+}
+
+// heldInSeqOrder returns the call ids of the held results in plugin
+// sequence order.
+func (o *openTurn) heldInSeqOrder() []string {
+	held := slices.SortedStableFunc(slices.Values(o.held), func(a, b heldTool) int { return cmp.Compare(a.seq, b.seq) })
+	ids := make([]string, len(held))
+	for i, h := range held {
+		ids[i] = h.id
+	}
+	return ids
 }
 
 func (o *openTurn) markClosed() {

@@ -1,9 +1,9 @@
 {
   "load": "wire-fixture-load",
   "seq": 3,
-  "session": "ses_d797e913cffev6Omnk2HqFGhkq",
-  "callID": "call_1b28b03f",
+  "session": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "callID": "call_e6c41ae388ce62154c34c9f55d1afe80_0",
+  "text": "Read file /Users/benn/projects/mempro/.devpro-temp/demo/capture-project/data.txt, lines 1-4\n1: alpha\n2: beta\n3: gamma\n4: delta",
   "source": "fs.read",
-  "path": "/Users/benn/projects/mempro/.devpro-temp/oc-capture/project/notes.txt",
-  "text": "Read file /Users/benn/projects/mempro/.devpro-temp/oc-capture/project/notes.txt, lines 1-3\n1: Shopping list\n2: eggs\n3: flour"
+  "path": "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project/data.txt"
 }

@@ -1,0 +1,40 @@
+{
+  "tool": "shell",
+  "info": {
+    "name": "shell",
+    "options": {
+      "codemode": false
+    },
+    "description": "Execute a shell command and return its output. Commands run on macOS using zsh. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
+    "id": "shell"
+  },
+  "codemode": false,
+  "sessionID": "ses_d72fd3cc8ffe0mALbzHxUZdVcz",
+  "agent": "build",
+  "messageID": "msg_28d02c360001Pp4AG8C9ORy60v",
+  "id": "call_e6c41ae388ce62154c34c9f55d1afe80_1",
+  "input": {
+    "command": "wc -l data.txt",
+    "workdir": "/Users/benn/projects/mempro/.devpro-temp/demo/capture-project"
+  },
+  "status": "completed",
+  "result": {
+    "output": {
+      "exitCode": 0,
+      "truncated": false,
+      "wallTimeSeconds": 0.013,
+      "output": "       4 data.txt\n"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "       4 data.txt\n"
+      }
+    ],
+    "metadata": {
+      "status": "completed",
+      "truncated": false,
+      "exit": 0
+    }
+  }
+}

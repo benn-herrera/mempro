@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -276,29 +277,53 @@ func TestLateTextOfClosedTurnDropped(t *testing.T) {
 }
 
 // TestToolResultsApplyInToolCallOrder fails when arrival order decides
-// memory state.
+// memory state, or when a compose whose transcript names no tool call
+// applies held results mid-turn rather than leaving them for the close.
 func TestToolResultsApplyInToolCallOrder(t *testing.T) {
-	h := newHarness(t)
-	for _, name := range []string{"a.txt", "b.txt"} {
-		if err := os.WriteFile(filepath.Join(h.dir, name), []byte(name+" body\n"), 0o644); err != nil {
-			t.Fatal(err)
+	// start opens a turn and posts c2 (b.txt) then c1 (a.txt).
+	start := func(t *testing.T) *harness {
+		h := newHarness(t)
+		for _, name := range []string{"a.txt", "b.txt"} {
+			if err := os.WriteFile(filepath.Join(h.dir, name), []byte(name+" body\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
+		h.prompt("u1", "read both")
+		h.compose(user("u1"))
+		for _, c := range []struct{ id, path string }{{"c2", "b.txt"}, {"c1", "a.txt"}} {
+			h.post("tool", map[string]any{"session": "ses_1", "callID": c.id, "source": memops.SourceFSRead, "path": c.path, "text": "page"})
+		}
+		h.rec.emitted = nil
+		return h
 	}
-	h.prompt("u1", "read both")
-	h.compose(user("u1"))
-	for _, c := range []struct{ id, path string }{{"c2", "b.txt"}, {"c1", "a.txt"}} {
-		h.post("tool", map[string]any{"session": "ses_1", "callID": c.id, "source": memops.SourceFSRead, "path": c.path, "text": "page"})
+	appliedPaths := func(h *harness) []string {
+		var paths []string
+		for _, d := range h.rec.emitted {
+			if d.Source == memops.SourceFSRead {
+				paths = append(paths, d.Meta["path"])
+			}
+		}
+		return paths
 	}
-	h.rec.emitted = nil
-	h.compose(user("u1"), assistant("a1", "", "c1", "c2"), toolResults(), toolResults())
 
-	var order []string
-	for _, d := range h.rec.emitted {
-		order = append(order, d.Meta["path"])
-	}
-	if want := []string{"a.txt", "b.txt"}; !slices.Equal(order, want) {
-		t.Errorf("applied paths = %v; want tool-call order %v", order, want)
-	}
+	t.Run("compose names the calls", func(t *testing.T) {
+		h := start(t)
+		h.compose(user("u1"), assistant("a1", "", "c1", "c2"), toolResults(), toolResults())
+		if got, want := appliedPaths(h), []string{"a.txt", "b.txt"}; !slices.Equal(got, want) {
+			t.Errorf("applied paths = %v; want tool-call order %v", got, want)
+		}
+	})
+	t.Run("compose names no call", func(t *testing.T) {
+		h := start(t)
+		h.compose(user("u1"), assistant("a1", "thinking"))
+		if got := appliedPaths(h); len(got) != 0 {
+			t.Errorf("applied mid-turn = %v; want every result held", got)
+		}
+		h.ended("completed")
+		if got, want := appliedPaths(h), []string{"b.txt", "a.txt"}; !slices.Equal(got, want) {
+			t.Errorf("applied at close = %v; want posting order %v", got, want)
+		}
+	})
 }
 
 // TestFileDeltaCarriesDiskBytes fails when the write tool's confirmation
@@ -674,21 +699,41 @@ func TestComposeFromIndexesTurnStart(t *testing.T) {
 }
 
 // TestPluginWireFixtures posts the bodies the plugin's own tests pin for
-// one captured read-then-edit turn, in capture order. It fails when the
-// service refuses one, or reads one otherwise than the plugin meant: the
-// turn does not open on the prompt's message, a tool result is not
-// applied as the file source it names, or the turn does not close.
+// one captured session, in capture order. It fails when the service
+// refuses one, or reads one otherwise than the plugin meant: a turn does
+// not open on its prompt's message, a compose leaves held a result its
+// transcript names, a tool result is not applied as the file source it
+// names, the last turn does not close, or the compose answer's fields
+// differ from compose-answer.fields.json.
 func TestPluginWireFixtures(t *testing.T) {
-	names, err := filepath.Glob(filepath.Join("..", "..", "opencode-plugin", "testdata", "wire", "*.json"))
+	wireDir := filepath.Join("..", "..", "opencode-plugin", "testdata", "wire")
+	names, err := filepath.Glob(filepath.Join(wireDir, "[0-9]*.json"))
 	if err != nil || len(names) == 0 {
 		t.Fatalf("wire fixtures: %v, %d found", err, len(names))
 	}
-	h := newHarness(t)
-	if err := os.WriteFile(filepath.Join(h.dir, "notes.txt"), []byte("Shopping list\neggs\nflour\n"), 0o644); err != nil {
+	rawFields, err := os.ReadFile(filepath.Join(wireDir, "compose-answer.fields.json"))
+	if err != nil {
 		t.Fatal(err)
 	}
+	var answerFields map[string]string
+	if err := json.Unmarshal(rawFields, &answerFields); err != nil {
+		t.Fatalf("compose-answer.fields.json: %v", err)
+	}
+	h := newHarness(t)
+	// The capture project's files: a text file, and an image no file
+	// source may carry.
+	textFiles := map[string]bool{"data.txt": true}
+	for name, b := range map[string][]byte{
+		"data.txt":    []byte("alpha\nbeta\ngamma\ndelta\n"),
+		"checker.png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R'},
+	} {
+		if err := os.WriteFile(filepath.Join(h.dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var captureDir, promptMsg, promptText string
-	var wantSources []string
+	var wantFileDeltas []string // "<source> <path>"
+	var lastAnswer []byte
 	h.rec.emitted = nil
 	for _, name := range names {
 		raw, err := os.ReadFile(name)
@@ -708,7 +753,24 @@ func TestPluginWireFixtures(t *testing.T) {
 			body["path"] = filepath.Join(h.dir, strings.TrimPrefix(p, captureDir+"/"))
 		}
 		_, route, _ := strings.Cut(strings.TrimSuffix(filepath.Base(name), ".json"), "-")
-		if w := h.serve(route, body); w.Code != http.StatusOK {
+		// The held results this compose's transcript names, in its order.
+		var named []heldTool
+		if route == "compose" && h.svc.open != nil {
+			var in struct {
+				Transcript []transcriptEntry `json:"transcript"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for _, id := range toolCallIDs(in.Transcript) {
+				if i := slices.IndexFunc(h.svc.open.held, func(ht heldTool) bool { return ht.id == id }); i >= 0 {
+					named = append(named, h.svc.open.held[i])
+				}
+			}
+		}
+		emittedBefore := len(h.rec.emitted)
+		w := h.serve(route, body)
+		if w.Code != http.StatusOK {
 			t.Fatalf("%s refused: %d %s", filepath.Base(name), w.Code, w.Body.String())
 		}
 		switch route {
@@ -718,27 +780,77 @@ func TestPluginWireFixtures(t *testing.T) {
 			if h.svc.open == nil || h.svc.open.userMsgID != promptMsg {
 				t.Fatalf("%s: no turn open on the prompt's message %s", filepath.Base(name), promptMsg)
 			}
+			lastAnswer = w.Body.Bytes()
+			var wantApplied, applied []string
+			for _, ht := range named {
+				wantApplied = append(wantApplied, ht.delta.Source)
+				if slices.ContainsFunc(h.svc.open.held, func(still heldTool) bool { return still.id == ht.id }) {
+					t.Errorf("%s: %s still held", filepath.Base(name), ht.id)
+				}
+			}
+			for _, d := range h.rec.emitted[emittedBefore:] {
+				switch d.Source {
+				case memops.SourceFSRead, memops.SourceFSWrite, memops.SourceToolResult:
+					applied = append(applied, d.Source)
+				}
+			}
+			if !slices.Equal(applied, wantApplied) {
+				t.Errorf("%s: applied %v; want the named held results' %v", filepath.Base(name), applied, wantApplied)
+			}
 		case "tool":
-			wantSources = append(wantSources, body["source"].(string))
+			source, _ := body["source"].(string)
+			path, _ := body["path"].(string)
+			if rel := strings.TrimPrefix(path, h.dir+string(filepath.Separator)); (source == memops.SourceFSRead || source == memops.SourceFSWrite) && textFiles[rel] {
+				wantFileDeltas = append(wantFileDeltas, source+" "+rel)
+			}
 		}
 	}
 
-	var applied []string
+	var fileDeltas []string
 	for _, d := range h.rec.emitted {
 		if d.Source == memops.SourceFSRead || d.Source == memops.SourceFSWrite {
-			if d.Meta["path"] != "notes.txt" {
-				t.Errorf("%s delta path = %q; want notes.txt", d.Source, d.Meta["path"])
-			}
-			applied = append(applied, d.Source)
+			fileDeltas = append(fileDeltas, d.Source+" "+d.Meta["path"])
 		}
 	}
-	if len(wantSources) != 2 || !slices.Equal(applied, wantSources) {
-		t.Errorf("applied file sources = %v; want both tool results' %v", applied, wantSources)
+	if len(wantFileDeltas) == 0 || !slices.Equal(fileDeltas, wantFileDeltas) {
+		t.Errorf("file deltas = %v; want one per text file source %v", fileDeltas, wantFileDeltas)
 	}
 	if h.svc.open != nil {
-		t.Fatal("the turn did not close")
+		t.Fatal("the last turn did not close")
+	}
+
+	var answer map[string]any
+	if err := json.Unmarshal(lastAnswer, &answer); err != nil {
+		t.Fatalf("last compose answer: %v", err)
+	}
+	if len(answer) != len(answerFields) {
+		t.Errorf("compose answer fields = %v; want exactly %v", slices.Sorted(maps.Keys(answer)), slices.Sorted(maps.Keys(answerFields)))
+	}
+	for field, kind := range answerFields {
+		if got := jsonKind(answer[field]); got != kind {
+			t.Errorf("compose answer %q is %s; want %s", field, got, kind)
+		}
 	}
 	if !slices.ContainsFunc(h.history(), func(m model.Message) bool { return m.Role == "user" && m.Content == promptText }) {
 		t.Errorf("history holds no user message %q", promptText)
 	}
+}
+
+// jsonKind names the JSON kind of a value encoding/json decoded into any.
+func jsonKind(v any) string {
+	switch v.(type) {
+	case bool:
+		return "boolean"
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	case nil:
+		return "null"
+	}
+	return fmt.Sprintf("%T", v)
 }
