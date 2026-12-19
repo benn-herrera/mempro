@@ -11,8 +11,8 @@
   pkg.go.dev; (3) deprecation status; (4) transitive dep count; (5) license. For a port, verify
   the port's activity, not its upstream's. Default to the well-trodden option unless the
   off-standard gain is substantial. The record goes in the message of the commit that pins the
-  module with `just add-dependency`, and is written before that recipe runs. (Origin: commit
-  5692c75.)
+  module with `just add-dependency`, or a tool with `just add-tool`, and is written before that
+  recipe runs. (Origin: commit 5692c75.)
 - **Application code talks to `MemoryOps`, not to the memory store directly.** Package-level
   detail and the store-independent exceptions: ARCHITECTURE "Port-and-adapter at the memory store
   boundary".

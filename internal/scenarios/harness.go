@@ -105,18 +105,6 @@ type intraDivergenceProbe interface {
 	IntraThreadDivergence(ctx context.Context, queryText, engaged string) (int, string)
 }
 
-// cosineOpsReporter is the narrow optional interface a Recaller may satisfy to
-// expose the MEASURED recall_query_cosine_ops instrument:
-// CosineOps is the run-total cosine comparisons the embedding recall path
-// performed, RecallQueries the number of queries that performed them. The
-// harness reads them post-run and emits the per-query average — the empirical
-// O(C_main)→O(log) perf bend, counted rather than modeled. measure.Service
-// implements it; a recaller without it is simply not reported.
-type cosineOpsReporter interface {
-	CosineOps() int64
-	RecallQueries() int64
-}
-
 // SimClockStart is THE anchor of the simulated clock: a Monday at
 // 00:00 UTC. It is the single primitive
 // the whole sim time model derives from — current date is the clock,

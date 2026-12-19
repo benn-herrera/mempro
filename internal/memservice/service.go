@@ -420,12 +420,15 @@ func (s *Service) logUncaptured(ctx context.Context, sess *session, msgs []trans
 // ceilingFor turns the model's limits into the token ceiling and the
 // output reserve: the reserve is the smaller of the default and the
 // model's output limit, the ceiling the smaller of the default and the
-// context limit less that reserve. A context limit at or below the
-// reserve leaves no room for a request and is an error.
+// context limit less that reserve. An output limit at or below zero, or a
+// context limit at or below the reserve, is an error.
 func ceilingFor(limit modelLimit) (tokenCeiling, reserve int, err error) {
 	reserve = memops.DefaultResponseReserveTokens
-	if limit.Output > 0 {
-		reserve = min(reserve, limit.Output)
+	if o := limit.Output; o != nil {
+		if *o <= 0 {
+			return 0, 0, fmt.Errorf("model output limit %d is at or below zero", *o)
+		}
+		reserve = min(reserve, *o)
 	}
 	tokenCeiling = memops.DefaultTokenCeiling
 	if c := limit.Context; c != nil {

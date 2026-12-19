@@ -18,6 +18,7 @@ import plugin, {
   promptBody,
   retryUnanswered,
   runConnectLoop,
+  runEventSubscription,
   toolBody,
 } from "./index.ts"
 
@@ -133,6 +134,21 @@ describe("request assembly", () => {
     expect(request.messages[3]).toBe(input.messages[3])
   })
 
+  test("a bounded error result stays an error", () => {
+    const input = captured("0007-session.context.json")
+    const shell = "call_e6c41ae388ce62154c34c9f55d1afe80_1"
+    const message = input.messages[3]
+    input.messages[3] = {
+      ...message,
+      content: [{ ...message.content[0], result: { type: "error", value: "exit status 1: no such file" } }],
+    }
+    const request = assembleRequest(input, composed({ bounded: { [shell]: "bounded failure" } }))
+    const results = partsOf(request.messages).filter(
+      (part): part is { type: string; id: string; result: unknown } => part.type === "tool-result",
+    )
+    expect(results.find((part) => part.id === shell)?.result).toEqual({ type: "error", value: "bounded failure" })
+  })
+
   test("system-role messages and compaction parts are dropped", () => {
     const input = captured("0007-session.context.json")
     const user = input.messages[0]
@@ -198,6 +214,7 @@ describe("compose answer checks", () => {
     ["`from` a string", { from: "0" }],
     ["a `history` entry with no role", { history: [{ text: "x" }] }],
     ["a `history` entry with no text", { history: [{ role: "user" }] }],
+    ["a `history` entry with role `system`", { history: [{ role: "system", text: "x" }] }],
     ["a `bounded` value not a string", { bounded: { call_1: 7 } }],
     ["`maxTokens` of 0", { maxTokens: 0 }],
     ["`maxTokens` not an integer", { maxTokens: 10.5 }],
@@ -336,6 +353,49 @@ describe("connect loop", () => {
     await s.run()
     expect(s.connectCalls()).toBe(5)
     expect(s.waits).toEqual([60_000, 1_000])
+  })
+})
+
+describe("event subscription", () => {
+  test("a failed event stream is subscribed again", async () => {
+    const event: ForwardedEvent = { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+    const streams = [Stream.fail(new Error("stream lost")), Stream.make(event)]
+    const waits: number[] = []
+    const forwarded: { event: ForwardedEvent; afterWaits: number }[] = []
+    const subscribe = () => {
+      const stream = streams.shift()
+      if (stream === undefined) throw new Error("subscribed more often than scripted")
+      return stream
+    }
+    await Effect.runPromise(
+      runEventSubscription(
+        subscribe,
+        (e) => Effect.sync(() => void forwarded.push({ event: e, afterWaits: waits.length })),
+        (ms) => Effect.sync(() => void waits.push(ms)),
+      ),
+    )
+    expect(waits).toEqual([1_000])
+    expect(forwarded).toEqual([{ event, afterWaits: 1 }])
+  })
+
+  test("a stream that delivered an event before failing is subscribed again after 1 s", async () => {
+    const event: ForwardedEvent = { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+    const lost = new Error("stream lost")
+    const streams = [Stream.fail(lost), Stream.concat(Stream.make(event), Stream.fail(lost)), Stream.empty]
+    const waits: number[] = []
+    const subscribe = () => {
+      const stream = streams.shift()
+      if (stream === undefined) throw new Error("subscribed more often than scripted")
+      return stream
+    }
+    await Effect.runPromise(
+      runEventSubscription(
+        subscribe,
+        () => Effect.void,
+        (ms) => Effect.sync(() => void waits.push(ms)),
+      ),
+    )
+    expect(waits).toEqual([1_000, 1_000])
   })
 })
 

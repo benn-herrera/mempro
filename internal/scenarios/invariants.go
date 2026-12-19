@@ -682,8 +682,6 @@ type skipPhaseErr struct{ Phase string }
 
 func (e skipPhaseErr) Error() string { return "deferred to " + e.Phase }
 
-func errSkipPhase(phase string) error { return skipPhaseErr{Phase: phase} }
-
 // formatFindings renders verify Findings into a single line for error
 // messages. Truncates at three findings; full detail lives in the
 // metrics blob.

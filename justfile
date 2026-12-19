@@ -116,6 +116,20 @@ add-dependency mod:
     go get {{ mod }}
     go mod tidy
 
+# Pin ONE vetted tool as a go.mod `tool` directive, run with `go tool`:
+#   just add-tool example.com/mod/cmd/tool@v1.2.3
+# The same vetting precondition as add-dependency applies.
+#
+# Pin ONE vetted tool into go.mod/go.sum.
+add-tool mod:
+    @[[ -n "{{ mod }}" ]] || { echo "usage: just add-tool <package>@<version>"; exit 1; }
+    go get -tool {{ mod }}
+    go mod tidy
+
+# Report unused code (staticcheck U1000) over GOPKGS.
+deadcode:
+    go tool staticcheck -checks U1000 {{ GOPKGS }}
+
 # Prune and complete go.mod/go.sum to the current imports (go mod tidy).
 tidy-dependencies:
     go mod tidy

@@ -42,7 +42,7 @@ func perStepInvariants(h *Harness, step Step) []InvariantCheck {
 }
 
 // runInvariants executes every check, calling t.Errorf on failure.
-// Skip-marker errors (errSkipPhase) are surfaced via t.Logf so the
+// Skip-marker errors (skipPhaseErr) are surfaced via t.Logf so the
 // developer sees what's deferred without polluting the error count.
 func runInvariants(t *testing.T, h *Harness, invs []InvariantCheck, label string) {
 	t.Helper()

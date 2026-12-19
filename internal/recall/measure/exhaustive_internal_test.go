@@ -140,7 +140,6 @@ func TestExhaustiveIntraScan_ExceedsNetCap(t *testing.T) {
 // are excluded — the scan is exhaustive over the ABOVE-threshold set, not a
 // dump of every chunk.
 func TestExhaustiveIntraScan_ThresholdFilters(t *testing.T) {
-	const dim = 4
 	// Two chunks strongly along axis 0 (high cosine with the query), two
 	// strongly along axis 1 (near-zero cosine). A mid threshold keeps only
 	// the axis-0 pair.

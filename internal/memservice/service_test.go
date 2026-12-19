@@ -478,7 +478,7 @@ func TestStepUsageLoggedPerRequest(t *testing.T) {
 
 // TestCeilingFromModelLimits fails when a model with a smaller window gets
 // the 200000 ceiling, or a reported window at or below the reserve, zero
-// included, is not refused.
+// included, or a reported output limit at or below zero, is not refused.
 func TestCeilingFromModelLimits(t *testing.T) {
 	cases := []struct {
 		name                     string
@@ -492,6 +492,7 @@ func TestCeilingFromModelLimits(t *testing.T) {
 		{"window at the reserve", map[string]any{"context": 8000, "output": 8000}, true, 0, 0},
 		{"window below the default reserve", map[string]any{"context": memops.DefaultResponseReserveTokens - 1}, true, 0, 0},
 		{"zero window reported", map[string]any{"context": 0}, true, 0, 0},
+		{"zero output reported", map[string]any{"output": 0}, true, 0, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

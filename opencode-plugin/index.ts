@@ -25,6 +25,10 @@ const POLL_RETRY_MS = 1_000
 const CONNECT_RETRY_FIRST_MS = 1_000
 const CONNECT_RETRY_MAX_MS = 30_000
 const CHANNEL_REFUSED_WAIT_MS = 60_000
+// A session event stream that fails is subscribed again after a wait that starts at the first and
+// doubles up to the last.
+const SUBSCRIBE_RETRY_FIRST_MS = 1_000
+const SUBSCRIBE_RETRY_MAX_MS = 30_000
 // Configured providers set up after this plugin, so the embedding model may be listed late.
 const MODEL_WAIT_MS = 30_000
 const MODEL_WAIT_STEP_MS = 1_000
@@ -61,7 +65,7 @@ export type ForwardedEvent =
       readonly data: {
         readonly sessionID: string
         readonly assistantMessageID: string
-        readonly tokens?: {
+        readonly tokens: {
           readonly input: number
           readonly output: number
           readonly cache: { readonly read: number; readonly write: number }
@@ -101,8 +105,12 @@ export interface ComposeLimit {
 }
 
 interface HistoryEntry {
-  readonly role: string
+  readonly role: "user" | "assistant"
   readonly text: string
+}
+
+function isHistoryEntry(value: unknown): value is HistoryEntry {
+  return isRecord(value) && (value.role === "user" || value.role === "assistant") && typeof value.text === "string"
 }
 
 export type ComposeAnswer =
@@ -261,7 +269,7 @@ export function parseComposeAnswer(body: unknown, transcriptLength: number): Com
     composed !== true ||
     typeof workingSet !== "string" ||
     !Array.isArray(history) ||
-    !history.every((h: unknown) => isRecord(h) && typeof h.role === "string" && typeof h.text === "string") ||
+    !history.every(isHistoryEntry) ||
     typeof from !== "number" ||
     !Number.isInteger(from) ||
     from < 0 ||
@@ -278,8 +286,8 @@ export function parseComposeAnswer(body: unknown, transcriptLength: number): Com
 }
 
 // The turn's message as the request carries it: the very object opencode built, or a copy that drops
-// its compaction parts and carries a bounded tool result's output in place of its own. A message left
-// with no parts is dropped.
+// its compaction parts and carries a bounded tool result's output in place of its own, as an error where
+// the result was one and as text otherwise. A message left with no parts is dropped.
 function turnMessage(message: SessionRequestMessage, bounded: Readonly<Record<string, string>>): SessionRequestMessage[] {
   const parts: readonly MessagePart[] = message.content
   const isBounded = (part: MessagePart) => part.type === "tool-result" && Object.hasOwn(bounded, part.id)
@@ -287,7 +295,8 @@ function turnMessage(message: SessionRequestMessage, bounded: Readonly<Record<st
   const content = parts.flatMap((part): MessagePart[] => {
     if (part.type === "compaction") return []
     if (part.type === "tool-result" && Object.hasOwn(bounded, part.id)) {
-      return [{ ...part, result: { type: "text", value: bounded[part.id] } }]
+      const value = bounded[part.id]
+      return [{ ...part, result: part.result.type === "error" ? { type: "error", value } : { type: "text", value } }]
     }
     return [part]
   })
@@ -338,8 +347,7 @@ export type EventCall =
   | { readonly call: "event"; readonly body: Readonly<Record<string, unknown>> }
   | { readonly call: "session-mark"; readonly body: { readonly session: string } }
 
-// A step event without token counts has nothing to send.
-export function eventCall(event: ForwardedEvent): EventCall | undefined {
+export function eventCall(event: ForwardedEvent): EventCall {
   const session = event.data.sessionID
   switch (event.type) {
     case "session.text.ended":
@@ -349,7 +357,6 @@ export function eventCall(event: ForwardedEvent): EventCall | undefined {
       }
     case "session.step.ended": {
       const tokens = event.data.tokens
-      if (tokens === undefined) return undefined
       return {
         call: "event",
         body: {
@@ -437,6 +444,34 @@ export function runConnectLoop<E, R>(
       }
       retryMs = CONNECT_RETRY_FIRST_MS
       if (end === "refused") yield* wait(CHANNEL_REFUSED_WAIT_MS)
+    }
+  })
+}
+
+// Runs each event of the stream `subscribe` opens through `forward`. A stream that fails is logged and
+// opened again after a wait that doubles, back from the first once a stream has delivered an event; one
+// that ends without failing ends the subscription.
+export function runEventSubscription<A, E, R>(
+  subscribe: () => Stream.Stream<A, E, R>,
+  forward: (event: A) => Effect.Effect<void, never, R>,
+  wait: (ms: number) => Effect.Effect<void> = (ms) => Effect.sleep(ms),
+): Effect.Effect<void, never, R> {
+  return Effect.gen(function* () {
+    for (let retryMs = SUBSCRIBE_RETRY_FIRST_MS; ; retryMs = Math.min(retryMs * 2, SUBSCRIBE_RETRY_MAX_MS)) {
+      const failed = yield* subscribe().pipe(
+        Stream.runForEach((event) => {
+          retryMs = SUBSCRIBE_RETRY_FIRST_MS
+          return forward(event)
+        }),
+        Effect.as(false),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("mempro: event subscription failed", { error: Cause.pretty(cause), retryMs }).pipe(
+            Effect.as(true),
+          ),
+        ),
+      )
+      if (!failed) return
+      yield* wait(retryMs)
     }
   })
 }
@@ -724,22 +759,18 @@ const plugin: Plugin.Plugin = {
 
       // Each event takes its sequence number as it is delivered; forwarding is sequential, so the
       // service sees a turn's text and step events before its execution event.
-      yield* ctx.event.subscribe({ types: FORWARDED_EVENTS }).pipe(
-        Stream.runForEach((event) => {
+      yield* runEventSubscription(
+        () => ctx.event.subscribe({ types: FORWARDED_EVENTS }),
+        (event) => {
           const translated = eventCall(event)
-          if (translated === undefined) return Effect.void
           const body = { seq: seq++, ...translated.body }
           return Effect.suspend(() =>
             connected
               ? retryUnanswered(send(translated.call, body)).pipe(Effect.flatMap(settle(translated.call, ignoreAnswer)))
               : failedOpen(translated.call, "not connected"),
-          )
-        }),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("mempro: event subscription ended", { error: Cause.pretty(cause) }),
-        ),
-        Effect.forkScoped,
-      )
+          ).pipe(Effect.asVoid)
+        },
+      ).pipe(Effect.forkScoped)
     }),
 }
 

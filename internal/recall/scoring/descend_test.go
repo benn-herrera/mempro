@@ -208,7 +208,6 @@ func TestCosineCounter_DescentBendsBelowFlat(t *testing.T) {
 // Greedy top-1 keeps only DECOY (its summary wins) and never sees the
 // target leaf. Beam k=2 keeps both subtrees and recovers it.
 func TestDescendChunks_W3_Beam(t *testing.T) {
-	const dim = 4
 	query := []float64{1, 0, 0, 0} // axis 0
 
 	// DECOY subtree: leaves clustered on axis 0 but all slightly off, so
