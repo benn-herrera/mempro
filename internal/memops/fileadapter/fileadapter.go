@@ -152,6 +152,19 @@ func NewFileAdapter(paths store.MemproPaths) *FileAdapter {
 	return &FileAdapter{paths: paths, fmCache: newFrontmatterCache()}
 }
 
+// Markers whose presence in a store directory means a store of this
+// adapter.
+const (
+	RepoDir   = store.RepoDirName
+	SpineFile = store.SpineFileName
+)
+
+// New constructs an adapter over the store directory dir, laid out as
+// store.PathsForHome lays it out.
+func New(dir string) *FileAdapter {
+	return NewFileAdapter(store.PathsForHome(dir))
+}
+
 // Compile-time assertion that FileAdapter satisfies the port.
 var _ memops.MemoryOps = (*FileAdapter)(nil)
 

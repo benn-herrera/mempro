@@ -305,7 +305,7 @@ func LooseObjectCount(paths store.MemproPaths, which Repo) (int, error) {
 	var objectsDir string
 	switch which {
 	case Primary:
-		objectsDir = filepath.Join(paths.Home, ".git", "objects")
+		objectsDir = filepath.Join(paths.Home, store.RepoDirName, "objects")
 	case Daily:
 		objectsDir = filepath.Join(paths.GitDaily, "objects")
 	default:

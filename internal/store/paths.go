@@ -52,7 +52,7 @@ func PathsForHome(home string) MemproPaths {
 func makePaths(home string) MemproPaths {
 	return MemproPaths{
 		Home:          home,
-		Spine:         filepath.Join(home, spineFileName),
+		Spine:         filepath.Join(home, SpineFileName),
 		Symbols:       filepath.Join(home, "symbols.jsonl"),
 		ThreadsDir:    filepath.Join(home, threadsDirName),
 		ProjectsDir:   filepath.Join(home, projectsDirName),

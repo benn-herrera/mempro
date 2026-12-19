@@ -8,8 +8,14 @@ package store
 // thread_io.go / threadfiles.go), so a rename is a single edit and the
 // rel and abs views cannot drift.
 
+// SpineFileName is the spine's file name in the store directory.
+const SpineFileName = "spine.jsonl"
+
+// RepoDirName is the store's git repository directory name in the store
+// directory.
+const RepoDirName = ".git"
+
 const (
-	spineFileName       = "spine.jsonl"
 	threadsDirName      = "threads"
 	threadMetaFileName  = "thread.md"
 	threadTurnsDirName  = "turns"
@@ -21,7 +27,7 @@ const (
 )
 
 // SpineRel is the repo-relative path of the spine.
-func SpineRel() string { return spineFileName }
+func SpineRel() string { return SpineFileName }
 
 // ThreadMetaRel is the repo-relative path of a thread's thread.md.
 func ThreadMetaRel(threadID string) string {

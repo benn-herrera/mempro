@@ -330,7 +330,7 @@ func mergeGitignore(existing []byte) []byte {
 //
 // No git binary is required on $PATH; the work is done in-process.
 func initGit(home string, logf func(format string, args ...any)) (created bool, err error) {
-	gitDir := filepath.Join(home, ".git")
+	gitDir := filepath.Join(home, RepoDirName)
 
 	var repo *git.Repository
 	if _, err := os.Stat(gitDir); err == nil {
