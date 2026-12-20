@@ -24,11 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
-	"strings"
 	"sync"
-	"time"
-	"unicode/utf8"
 
 	"mempro/internal/clock"
 	"mempro/internal/directive"
@@ -649,7 +645,10 @@ func (a *FileAdapter) RecordFileEvents(ctx context.Context, threadID string, tur
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	when, reason := a.checkFileEvents(threadID, turn, at, events)
+	if _, err := os.Stat(store.ThreadMetaPath(a.paths, threadID)); err != nil {
+		return fmt.Errorf("fileadapter: record file events %s: unknown-thread", threadID)
+	}
+	when, reason := memops.CheckFileEvents(turn, at, events)
 	if reason != "" {
 		return fmt.Errorf("fileadapter: record file events %s: %s", threadID, reason)
 	}
@@ -695,34 +694,6 @@ func (a *FileAdapter) LoadTrackedDiff(ctx context.Context, threadID, from, to st
 		return nil, fmt.Errorf("fileadapter: load tracked diff: %w", err)
 	}
 	return data, nil
-}
-
-// checkFileEvents returns the parsed at, or a short reason naming the
-// first input RecordFileEvents must reject.
-func (a *FileAdapter) checkFileEvents(threadID string, turn int, at string, events []memops.FileEvent) (time.Time, string) {
-	if _, err := os.Stat(store.ThreadMetaPath(a.paths, threadID)); err != nil {
-		return time.Time{}, "unknown-thread"
-	}
-	if turn <= 0 {
-		return time.Time{}, "turn=" + strconv.Itoa(turn)
-	}
-	when, err := time.Parse(time.RFC3339, at)
-	if err != nil {
-		return time.Time{}, "bad-at"
-	}
-	for _, ev := range events {
-		switch {
-		case ev.Kind != memops.FileEventRead && ev.Kind != memops.FileEventWrite:
-			return time.Time{}, "bad-kind"
-		case ev.Path == "":
-			return time.Time{}, "empty-path"
-		case strings.Contains(ev.Path, "\n"):
-			return time.Time{}, "newline-in-path"
-		case !utf8.ValidString(ev.Path):
-			return time.Time{}, "invalid-utf8-path"
-		}
-	}
-	return when, ""
 }
 
 // ---------- Bootstrap and verification ----------

@@ -173,15 +173,11 @@ var cpApplyEventsPreIndex = crashpoint.Register("fs.applyEvents.preIndex")
 // tracked-file store and returns the repo-relative paths it wrote. turn is
 // the owner excerpt number and at its header timestamp.
 //
-// A path's first event creates its entry with no change. A later event
-// whose content differs records a change from the previous content, with
-// its diff written when dedup.Diff keeps it, and trims the changes to the
-// dedup.LiveDiffWindow most recent. A previous blob that does not read
-// records the change with no diff. Every event sets the entry's current
-// id, size, turn and at. A blob or diff is written when absent or when its
-// bytes differ from what would be written, and all of them before the
-// index, which is written once at the end. On error the paths already
-// written are returned with it.
+// The entries and the blobs and diffs to store are dedup.UpdateTracked's,
+// with the previous blobs read from the store. A blob or diff is written
+// when absent or when its bytes differ from what would be written, and all
+// of them before the index, which is written once at the end. On error the
+// paths already written are returned with it.
 func ApplyFileEvents(paths MemproPaths, threadID string, turn int, at time.Time, events []memops.FileEvent) ([]string, error) {
 	if len(events) == 0 {
 		return nil, nil
@@ -209,41 +205,21 @@ func ApplyFileEvents(paths MemproPaths, threadID string, turn int, at time.Time,
 		return nil
 	}
 
-	byPath := make(map[string]int, len(entries))
-	for i, e := range entries {
-		byPath[e.Path] = i
-	}
-	for _, ev := range events {
-		id := dedup.ContentID([]byte(ev.Content))
-		i, ok := byPath[ev.Path]
-		if !ok {
-			i = len(entries)
-			byPath[ev.Path] = i
-			entries = append(entries, memops.TrackedFileEntry{Path: ev.Path})
+	update := dedup.UpdateTracked(entries, events, turn, at, func(id string) ([]byte, error) {
+		return ReadTrackedBlob(paths, threadID, id)
+	})
+	for _, w := range update.Writes {
+		path, rel := TrackedBlobPath(paths, threadID, w.Blob), TrackedBlobRel(threadID, w.Blob)
+		if w.Blob == "" {
+			path, rel = TrackedDiffPath(paths, threadID, w.Diff.From, w.Diff.To), TrackedDiffRel(threadID, w.Diff.From, w.Diff.To)
 		}
-		e := &entries[i]
-		if ok && e.ID != id {
-			var diff string
-			var kept bool
-			if old, err := ReadTrackedBlob(paths, threadID, e.ID); err == nil {
-				diff, kept = dedup.Diff(string(old), ev.Content)
-			}
-			if kept {
-				if err := put(TrackedDiffPath(paths, threadID, e.ID, id), TrackedDiffRel(threadID, e.ID, id), []byte(diff)); err != nil {
-					return written, fmt.Errorf("apply file events %s: %s: %w", threadID, ev.Path, err)
-				}
-			}
-			e.Changes = append(e.Changes, memops.TrackedFileChange{Turn: turn, At: at, From: e.ID, To: id, Diff: kept, Size: len(diff)})
-			e.Changes = e.Changes[max(0, len(e.Changes)-dedup.LiveDiffWindow):]
+		if err := put(path, rel, w.Data); err != nil {
+			return written, fmt.Errorf("apply file events %s: %s: %w", threadID, rel, err)
 		}
-		if err := put(TrackedBlobPath(paths, threadID, id), TrackedBlobRel(threadID, id), []byte(ev.Content)); err != nil {
-			return written, fmt.Errorf("apply file events %s: %s: %w", threadID, ev.Path, err)
-		}
-		e.ID, e.Size, e.Turn, e.At = id, len(ev.Content), turn, at
 	}
 
 	crashpoint.At(cpApplyEventsPreIndex)
-	if err := writeTrackedIndex(paths, threadID, entries); err != nil {
+	if err := writeTrackedIndex(paths, threadID, update.Entries); err != nil {
 		return written, fmt.Errorf("apply file events %s: %w", threadID, err)
 	}
 	return append(written, TrackedIndexRel(threadID)), nil

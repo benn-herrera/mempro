@@ -1,9 +1,9 @@
 // Package dedup holds the working-set content dedup primitives: content
 // identifiers, write-time diffs, excerpt identifier lines, the
-// composition plan and the retention keep set.
+// composition plan, the tracked-file update and the retention keep set.
 //
-// The package is pure: no I/O, no dependency on other internal packages,
-// and no knowledge of file names, the index format or expansion delimiters; the only text it renders is an excerpt identifier line.
+// The package is pure: no I/O, no internal dependency beyond memops's
+// tracked-file types, and no knowledge of file names, the index format or expansion delimiters; the only text it renders is an excerpt identifier line.
 package dedup
 
 import (

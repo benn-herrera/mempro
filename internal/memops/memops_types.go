@@ -1,6 +1,11 @@
 package memops
 
-import "time"
+import (
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
 
 // This file holds the operation-supporting types referenced by the
 // MemoryOps interface — filters, options, working-set inputs, bootstrap
@@ -519,6 +524,31 @@ type FileEvent struct {
 	Kind    FileEventKind
 	Path    string
 	Content string
+}
+
+// CheckFileEvents returns at parsed, or a short reason naming the first of
+// RecordFileEvents' inputs, other than the thread, it must reject.
+func CheckFileEvents(turn int, at string, events []FileEvent) (time.Time, string) {
+	if turn <= 0 {
+		return time.Time{}, "turn=" + strconv.Itoa(turn)
+	}
+	when, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return time.Time{}, "bad-at"
+	}
+	for _, ev := range events {
+		switch {
+		case ev.Kind != FileEventRead && ev.Kind != FileEventWrite:
+			return time.Time{}, "bad-kind"
+		case ev.Path == "":
+			return time.Time{}, "empty-path"
+		case strings.Contains(ev.Path, "\n"):
+			return time.Time{}, "newline-in-path"
+		case !utf8.ValidString(ev.Path):
+			return time.Time{}, "invalid-utf8-path"
+		}
+	}
+	return when, ""
 }
 
 // TrackedFileEntry is one tracked path of a thread: its current content and

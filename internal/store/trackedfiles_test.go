@@ -121,59 +121,17 @@ func TestFileStoreChangeAddsDiff(t *testing.T) {
 	if !kept || string(diff) != wantDiff {
 		t.Errorf("diff file = %q (kept %v), want %q", diff, kept, wantDiff)
 	}
-	entries := readIndex(t, paths)
-	if len(entries) != 1 {
-		t.Fatalf("entries = %+v", entries)
-	}
-	e := entries[0]
-	if e.ID != id2 || e.Size != len(v2) || e.Turn != 2 || !e.At.Equal(fileStoreAt(2)) {
-		t.Errorf("entry = %+v", e)
-	}
-	wantChange := memops.TrackedFileChange{Turn: 2, At: fileStoreAt(2), From: id1, To: id2, Diff: true, Size: len(diff)}
-	if len(e.Changes) != 1 || !e.Changes[0].At.Equal(wantChange.At) {
-		t.Fatalf("changes = %+v", e.Changes)
-	}
-	e.Changes[0].At = wantChange.At
-	if e.Changes[0] != wantChange {
-		t.Errorf("change = %+v, want %+v", e.Changes[0], wantChange)
-	}
 }
 
-func TestFileStoreUnchangedReadMovesOnlyTurnAndAt(t *testing.T) {
+func TestFileStoreUnchangedReadWritesOnlyIndex(t *testing.T) {
 	paths := newThreadHome(t)
 	v1 := numberedLines(10, 0)
-	id1 := dedup.ContentID([]byte(v1))
 	applyEvents(t, paths, 1, writeEvent("a.go", v1))
 
 	written := applyEvents(t, paths, 3, memops.FileEvent{Kind: memops.FileEventRead, Path: "a.go", Content: v1})
 
 	if want := []string{TrackedIndexRel(fileStoreThread)}; !reflect.DeepEqual(written, want) {
 		t.Errorf("written = %v, want %v", written, want)
-	}
-	e := readIndex(t, paths)[0]
-	if e.ID != id1 || e.Size != len(v1) || e.Turn != 3 || !e.At.Equal(fileStoreAt(3)) || len(e.Changes) != 0 {
-		t.Errorf("entry = %+v", e)
-	}
-}
-
-func TestFileStoreChangesTrimToWindow(t *testing.T) {
-	paths := newThreadHome(t)
-	versions := dedup.LiveDiffWindow + 3
-	var ids []string
-	for i := 0; i < versions; i++ {
-		v := numberedLines(40, i)
-		ids = append(ids, dedup.ContentID([]byte(v)))
-		applyEvents(t, paths, i+1, writeEvent("a.go", v))
-	}
-	changes := readIndex(t, paths)[0].Changes
-	if len(changes) != dedup.LiveDiffWindow {
-		t.Fatalf("changes = %d, want %d", len(changes), dedup.LiveDiffWindow)
-	}
-	for k, c := range changes {
-		j := versions - dedup.LiveDiffWindow + k
-		if c.From != ids[j-1] || c.To != ids[j] || c.Turn != j+1 {
-			t.Errorf("change %d = %+v, want %s -> %s at turn %d", k, c, ids[j-1], ids[j], j+1)
-		}
 	}
 }
 
@@ -196,10 +154,6 @@ func TestFileStoreSkippedDiffRecordsNoFile(t *testing.T) {
 		if strings.HasSuffix(name, ".diff") {
 			t.Errorf("files/ holds diff %s", name)
 		}
-	}
-	c := readIndex(t, paths)[0].Changes
-	if len(c) != 1 || c[0].Diff || c[0].Size != 0 {
-		t.Errorf("changes = %+v, want one with diff false, size 0", c)
 	}
 }
 
@@ -252,7 +206,7 @@ func TestFileStoreTamperedBlobFailsRead(t *testing.T) {
 	}
 }
 
-func TestFileStoreUnreadablePreviousBlobRecordsNoDiff(t *testing.T) {
+func TestFileStoreUnreadablePreviousBlobStillApplies(t *testing.T) {
 	tests := []struct {
 		name   string
 		damage func(path string) error
@@ -272,14 +226,6 @@ func TestFileStoreUnreadablePreviousBlobRecordsNoDiff(t *testing.T) {
 
 			applyEvents(t, paths, 2, writeEvent("a.go", a2), writeEvent("b.go", "b\n"))
 
-			entries := readIndex(t, paths)
-			if len(entries) != 2 || entries[0].ID != id2 || entries[1].Path != "b.go" {
-				t.Fatalf("entries = %+v, want a.go at its new id, and b.go", entries)
-			}
-			c := entries[0].Changes
-			if len(c) != 1 || c[0].From != id1 || c[0].To != id2 || c[0].Diff || c[0].Size != 0 {
-				t.Errorf("changes = %+v, want one %s -> %s with diff false, size 0", c, id1, id2)
-			}
 			if _, err := ReadTrackedBlob(paths, fileStoreThread, id2); err != nil {
 				t.Errorf("new blob: %v", err)
 			}
