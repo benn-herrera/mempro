@@ -14,6 +14,18 @@ particularly house rules. some or all of the conventions
 may have undergone some rot or may have become superseded/duplicates to changes in global
 CLAUDE.md/AGENTS.md or agent definitions
 
+### `OPENCODE_RESEARCH/` reports describe an older opencode.
+The reports survey opencode v2.2.x, while the host side follows the release ARCHITECTURE "Tense"
+names. ARCHITECTURE "Plugin route" and "Document map" and several ROADMAP tickets cite them as
+evidence. Retire the directory: re-verify each cited fact against the current opencode release and
+state it where it is used, in the ticket or the ARCHITECTURE leaf, then delete the reports and the
+citations to them.
+
+### Parked designs in `ROADMAP_DESIGNS/` hold obsolete text.
+Designs parked before later work landed describe mechanisms since removed or replaced. Delete each
+design that no longer applies. A design that is mostly dead is reduced to one ROADMAP ticket
+holding what still applies, and deleted. One that survives loses its obsolete parts.
+
 ### "Not built" markers outside the CONVENTIONS form
 CONVENTIONS "Document conventions" defines the ARCHITECTURE "Not built" marker: a sentence opening
 "Not built (ROADMAP X):", or "(not built, ROADMAP X)" inside a sentence, X naming the ROADMAP
@@ -516,6 +528,16 @@ policy".)
 ## Near-term
 
 Concrete, mostly single-package items; independent of the sequence above unless noted.
+
+### Storage cost has no benchmark or regression check.
+No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
+storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run
+by each backend package through a one-line `Benchmark…` wrapper, as the contract suite is
+(`memopstest.Run`): `ProposeRecall` across a sweep of live-thread counts, a turn commit, and a day
+seal. `just bench <backend package>` runs them. Detecting degradation also needs a committed
+baseline per backend and a compare step (`benchstat`, a development-only Go tool; CONVENTIONS
+"Dependencies"), run when a change could move storage cost. Taken up when performance needs
+guarding: when the sim runs start slowing development, or ahead of a public alpha or beta.
 
 ### `Verify` re-hashes every archived thread.
 `MemoryOps.Verify` checks each archive entry's bytes against its recorded hash (SPEC §4.1), so its

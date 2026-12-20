@@ -1,0 +1,20 @@
+# Status — retire the git memory-store backend
+
+## Status
+
+| Package | State | Rating | Lifetime | Dispatch | Notes |
+| --- | --- | --- | --- | --- | --- |
+| P1 | dispatchable | expert | shipped |  |  |
+| P2 | dispatchable | expert | shipped |  |  |
+| P3 | dispatchable | expert | shipped |  |  |
+| P4 | dispatchable | mechanical | shipped |  |  |
+| P5 | dispatchable | mechanical | persistent |  |  |
+| P6 | dispatchable | mechanical | persistent |  |  |
+| P7 | dispatchable | mechanical | persistent |  |  |
+| P8 | dispatchable | mechanical | persistent |  |  |
+| P9 | dispatchable | expert | persistent |  |  |
+| P10 | dispatchable | expert | persistent |  |  |
+| P11 | dispatchable | mechanical | shipped |  |  |
+| P12 | dispatchable | expert | persistent |  |  |
+| P13 | dispatchable | expert | persistent |  |  |
+| P14 | drafted | expert | persistent |  | burndown items are drafted from the post-plan review document |
