@@ -5,7 +5,10 @@
   (`just test-run <pkg> <regexp>`). The done-line battery runs once, at the package's end. (P9
   runs it twice, as its Scope states.) Measured costs:
   - `just build`: a few seconds.
-  - `just test` (the checkpoint gate): about 35 s.
+  - `just test` (the checkpoint gate): about 35 s before P17. From P17 on, `internal/recall/measure`
+    alone takes about 48 s, up from 16–21 s, because its ~530-turn seeds are written one turn at
+    a time through `EngageThread`. Packages run in parallel, so the whole gate's time is not
+    simply 35 s plus that difference.
   - `just DURATION=1d sim-fidelity`: about 65 s.
   - `just DURATION=1w sim-fidelity` and `just DURATION=28d sim`: no duration is recorded for
     either. Run each in the background, once per package that names it.

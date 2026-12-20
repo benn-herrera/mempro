@@ -83,7 +83,10 @@
 - **Tests outside the adapters** (`cmd`, `eventlog`, `memservice`, `recall/exact`,
   `recall/measure`, `scenarios`, `scenarios/sim`, `turn`) set up and observe through the port
   with `memopstest` fixtures. A test that checks a file format moves into the git backend's
-  package.
+  package. `memopstest.Open` runs `Reconcile`, as every production open does.
+- **Recovery leaves no turn open.** The git backend's `Reconcile` clears the adapter's in-memory
+  turn scope (the paths written this turn) as well as resetting the store. After `Reconcile`, the
+  next `CommitTurn` stages only that turn's writes.
 - **Order across this design's code entries** (for the plan):
   1. `internal/memops/backend`'s home resolution lands before `cmd/` is routed through it.
   2. Every bypass routing above lands before the package moves in the "Module map" entry. Today 18
@@ -121,6 +124,11 @@
     journaled bytes. Fails on turn writes that commit on their own.
   - Committed turn: the same with `CommitTurn` keeps the write and reports clean. Fails on a
     journal truncate before the commit.
+  - In-process recovery: journal a turn, write a new project and a thread, and do not call
+    `CommitTurn`. Then `Reconcile` on the same open adapter. Then a fresh turn journals, writes a
+    thread and calls `CommitTurn`. The commit succeeds, its write reads back, and the first turn's
+    writes are absent. Fails on an adapter whose `Reconcile` leaves the rolled-back turn's
+    write scope open, so the next commit stages paths the reset removed.
   - Day seal: two polls after midnight seal the day once (`DaysSealed` holds it, then is empty).
     Fails on a seal that is not idempotent.
 - New — the harness project-creation comparison (see "Harness through the port"), deleted once

@@ -24,7 +24,7 @@ Contents:
 - [P14 Harness reads, verify and index through the port](p14-harness-reads-verify-and-index-through-the-port.md)
 - [P15 Harness restart and footprint through the port; `h.Paths` leaves](p15-harness-restart-and-footprint-through-the-port-h-paths-leaves.md)
 - [P16 Backend selection for the sim and the staged session; backend-specific metric keys](p16-backend-selection-for-the-sim-and-the-staged-session-backend-specific-metric-keys.md)
-- [P17 Tests outside the adapters set up through the port](p17-tests-outside-the-adapters-set-up-through-the-port.md)
+- [P17 Tests outside the adapters set up through the port; `Reconcile` closes the turn scope](p17-tests-outside-the-adapters-set-up-through-the-port.md)
 - [P17a `mempro thread show <thr_id>`](p17a-mempro-thread-show.md)
 - [P18 Port trims: git-only fields leave the port](p18-port-trims-git-only-fields-leave-the-port.md)
 - [P19 Package moves under `fileadapter/internal/`](p19-package-moves-under-fileadapter-internal.md)
