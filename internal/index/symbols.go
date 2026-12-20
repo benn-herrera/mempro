@@ -29,8 +29,17 @@ import (
 	"sort"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
 )
+
+// SymbolRecord is one line of symbols.jsonl. Derived inverse index:
+// symbol → threads where it appears.
+type SymbolRecord struct {
+	Symbol         string              `json:"symbol"`
+	Threads        []string            `json:"threads"`
+	AnchorIn       []string            `json:"anchor_in"`
+	SupersededIn   []string            `json:"superseded_in"`
+	SourceDominant memops.SymbolSource `json:"source_dominant"`
+}
 
 // BuildSymbols computes the SymbolRecord set implied by the given spine
 // records and thread frontmatter. Pure: no I/O, no globals.
@@ -45,7 +54,7 @@ import (
 // source seen across its history-symbol emissions. A symbol observed
 // only as an anchor appears with anchor_in == threads and
 // source_dominant == SourceCurator.
-func BuildSymbols(spine []memops.SpineRecord, threads []memops.ThreadMeta) []store.SymbolRecord {
+func BuildSymbols(spine []memops.SpineRecord, threads []memops.ThreadMeta) []SymbolRecord {
 	// recall_fires lookup for ordering threads within a SymbolRecord.
 	// Built from spine records (the canonical source for engagement
 	// counters); thread frontmatter mirrors the same value but spine is
@@ -109,12 +118,12 @@ func BuildSymbols(spine []memops.SpineRecord, threads []memops.ThreadMeta) []sto
 		}
 	}
 
-	out := make([]store.SymbolRecord, 0, len(buckets))
+	out := make([]SymbolRecord, 0, len(buckets))
 	for sym, b := range buckets {
 		threadIDs := sortedThreadIDs(b.threads, recallFires)
 		anchorIDs := sortedThreadIDs(b.anchorIn, recallFires)
 		supersededIDs := sortedThreadIDs(b.supersededIn, recallFires)
-		out = append(out, store.SymbolRecord{
+		out = append(out, SymbolRecord{
 			Symbol:         sym,
 			Threads:        threadIDs,
 			AnchorIn:       anchorIDs,

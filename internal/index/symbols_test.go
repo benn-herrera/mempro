@@ -66,7 +66,7 @@ func TestBuildSymbolsSupersededIn(t *testing.T) {
 			mkSupersededHistorySym("abandoned", memops.SourceUser)),
 	}
 	got := BuildSymbols(spine, threads)
-	bySym := make(map[string]store.SymbolRecord, len(got))
+	bySym := make(map[string]SymbolRecord, len(got))
 	for _, r := range got {
 		bySym[r.Symbol] = r
 	}
@@ -134,7 +134,7 @@ func TestBuildSymbolsSharedAnchorAcrossThreads(t *testing.T) {
 		mkSpine("thr_2", "prj_1", 0, "alpha", "gamma"),
 	}
 	got := BuildSymbols(spine, nil)
-	bySym := make(map[string]store.SymbolRecord, len(got))
+	bySym := make(map[string]SymbolRecord, len(got))
 	for _, r := range got {
 		bySym[r.Symbol] = r
 	}
@@ -198,7 +198,7 @@ func TestBuildSymbolsCombinesAnchorsAndHistory(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("got %d records, want 3: %#v", len(got), got)
 	}
-	bySym := make(map[string]store.SymbolRecord, len(got))
+	bySym := make(map[string]SymbolRecord, len(got))
 	for _, r := range got {
 		bySym[r.Symbol] = r
 	}

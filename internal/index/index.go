@@ -7,6 +7,7 @@ package index
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,14 +30,14 @@ import (
 // (not build-tagged) for the crashpoint seam's bit-rot reason.
 var (
 	faultMu              sync.Mutex
-	rebuildFaultInjector func([]store.SymbolRecord) []store.SymbolRecord
+	rebuildFaultInjector func([]SymbolRecord) []SymbolRecord
 )
 
 // SetRebuildFaultInjector installs fn as the test-only rebuild fault
 // injector and returns a restore closure a test should defer. Passing nil
 // clears it. Guarded so it is race-clean under -race even when other
 // packages' tests drive Rebuild concurrently.
-func SetRebuildFaultInjector(fn func([]store.SymbolRecord) []store.SymbolRecord) (restore func()) {
+func SetRebuildFaultInjector(fn func([]SymbolRecord) []SymbolRecord) (restore func()) {
 	faultMu.Lock()
 	prev := rebuildFaultInjector
 	rebuildFaultInjector = fn
@@ -48,7 +49,7 @@ func SetRebuildFaultInjector(fn func([]store.SymbolRecord) []store.SymbolRecord)
 	}
 }
 
-func currentFaultInjector() func([]store.SymbolRecord) []store.SymbolRecord {
+func currentFaultInjector() func([]SymbolRecord) []SymbolRecord {
 	faultMu.Lock()
 	defer faultMu.Unlock()
 	return rebuildFaultInjector
@@ -84,7 +85,7 @@ func Rebuild(paths store.MemproPaths, opts Options) error {
 	if inject := currentFaultInjector(); inject != nil {
 		syms = inject(syms)
 	}
-	if err := store.WriteSymbols(paths.Symbols, syms); err != nil {
+	if err := writeSymbols(paths.Symbols, syms); err != nil {
 		return fmt.Errorf("rebuild: write symbols: %w", err)
 	}
 	logf("index: wrote %s (%d symbols)", paths.Symbols, len(syms))
@@ -100,7 +101,7 @@ func Rebuild(paths store.MemproPaths, opts Options) error {
 		if err := WriteDigest(paths.ProjectsDir, id, plan.digests[id]); err != nil {
 			return fmt.Errorf("rebuild: write digest %s: %w", id, err)
 		}
-		logf("index: wrote projects/%s/digest.json", id)
+		logf("index: wrote projects/%s/%s", id, store.ProjectDigestFileName)
 	}
 
 	logf("index: rebuild ok (%d symbols, %d digests)", len(plan.symbols), len(plan.digests))
@@ -156,7 +157,7 @@ func Check(paths store.MemproPaths, opts Options) (memops.CheckResult, error) {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		path := filepath.Join(paths.ProjectsDir, id, "digest.json")
+		path := filepath.Join(paths.ProjectsDir, id, store.ProjectDigestFileName)
 		wantBytes, err := encodeDigestJSON(plan.digests[id])
 		if err != nil {
 			return memops.CheckResult{}, fmt.Errorf("check: encode digest %s: %w", id, err)
@@ -183,7 +184,7 @@ func Check(paths store.MemproPaths, opts Options) (memops.CheckResult, error) {
 
 // plan holds the in-memory result of running the build pipeline.
 type plan struct {
-	symbols []store.SymbolRecord
+	symbols []SymbolRecord
 	digests map[string]memops.ProjectDigest
 }
 
@@ -197,11 +198,118 @@ func buildPlan(paths store.MemproPaths, warnf func(format string, args ...any)) 
 		return plan{}, fmt.Errorf("load thread frontmatter: %w", err)
 	}
 	syms := BuildSymbols(spine, threads)
-	digs, err := BuildDigests(spine, paths.ProjectsDir, warnf)
+	digs, err := BuildDigests(spine, loadSpineProjectMetas(paths, spine, warnf), warnf)
 	if err != nil {
 		return plan{}, fmt.Errorf("build digests: %w", err)
 	}
 	return plan{symbols: syms, digests: digs}, nil
+}
+
+// loadSpineProjectMetas reads the meta of each project spine references.
+// A meta that is missing is left out for BuildDigests to report; one that
+// cannot be read or parsed is warned about and left out, so a damaged
+// meta.json never fails the rebuild.
+func loadSpineProjectMetas(paths store.MemproPaths, spine []memops.SpineRecord, warnf func(format string, args ...any)) []memops.ProjectMeta {
+	var ids []string
+	seen := make(map[string]bool)
+	for _, r := range spine {
+		if !seen[r.Project] {
+			seen[r.Project] = true
+			ids = append(ids, r.Project)
+		}
+	}
+	sort.Strings(ids)
+	metas := make([]memops.ProjectMeta, 0, len(ids))
+	for _, id := range ids {
+		meta, err := store.LoadProjectMeta(paths, id)
+		if errors.Is(err, memops.ErrProjectNotFound) {
+			continue
+		}
+		if err != nil {
+			warnf("index: %v", err)
+			continue
+		}
+		metas = append(metas, meta)
+	}
+	return metas
+}
+
+// ReadSymbols reads a symbols.jsonl file. A missing file is treated as an
+// empty index.
+func ReadSymbols(path string) ([]SymbolRecord, error) {
+	records, err := store.ReadJSONL[SymbolRecord](path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return records, err
+}
+
+// writeSymbols writes a symbols.jsonl file, sorted by symbol.
+func writeSymbols(path string, records []SymbolRecord) error {
+	return store.WriteJSONL(path, records, func(r SymbolRecord) string { return r.Symbol })
+}
+
+// WriteDigest writes a single digest atomically to
+// <projectsDir>/<projectID>/digest.json. The project directory is
+// created if missing.
+func WriteDigest(projectsDir, projectID string, digest memops.ProjectDigest) error {
+	dir := filepath.Join(projectsDir, projectID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("write digest %s: mkdir: %w", projectID, err)
+	}
+	path := filepath.Join(dir, store.ProjectDigestFileName)
+	encoded, err := encodeDigestJSON(digest)
+	if err != nil {
+		return fmt.Errorf("write digest %s: encode: %w", projectID, err)
+	}
+	if err := store.WriteFileAtomic(path, encoded); err != nil {
+		return fmt.Errorf("write digest %s: %w", projectID, err)
+	}
+	return nil
+}
+
+// encodeDigestJSON returns the canonical on-disk byte form of a digest.
+// Pretty-printed (2-space indent) for line-grain git diffs; trailing
+// newline is appended by json.Encoder. The same byte stream is used by
+// both write and check paths, so byte-for-byte comparison in `check` is
+// faithful to whatever WriteDigest emits.
+func encodeDigestJSON(d memops.ProjectDigest) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(d); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// encodeSymbolsJSONL returns the canonical on-disk byte form of a
+// symbols.jsonl file: records sorted by symbol, one JSON object per
+// line, trailing newline. Mirrors store.WriteJSONL's encoding so
+// `check` can compare without disk round-trips. Duplicate-symbol
+// detection happens here too — BuildSymbols guarantees uniqueness, but
+// being explicit keeps the layer contracted.
+func encodeSymbolsJSONL(records []SymbolRecord) ([]byte, error) {
+	sorted := make([]SymbolRecord, len(records))
+	copy(sorted, records)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Symbol < sorted[j].Symbol })
+
+	seen := make(map[string]struct{}, len(sorted))
+	for _, r := range sorted {
+		if _, dup := seen[r.Symbol]; dup {
+			return nil, fmt.Errorf("duplicate symbol %q", r.Symbol)
+		}
+		seen[r.Symbol] = struct{}{}
+	}
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, r := range sorted {
+		if err := enc.Encode(r); err != nil {
+			return nil, fmt.Errorf("encode symbol %q: %w", r.Symbol, err)
+		}
+	}
+	return buf.Bytes(), nil
 }
 
 func loggers(opts Options) (logf, warnf func(format string, args ...any)) {

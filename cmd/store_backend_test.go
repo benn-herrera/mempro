@@ -22,8 +22,8 @@ var builtBinary = filepath.Join("..", "bin", "mempro")
 
 // runBuiltMempro runs the built binary with HOME set to userHome, which
 // holds config.toml under .config/mempro/ with the given contents, and
-// returns stderr and the exit error.
-func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (string, error) {
+// returns its stdout, its stderr and the exit error.
+func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	bin, err := filepath.Abs(builtBinary)
 	if err != nil {
@@ -48,10 +48,11 @@ func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (stri
 		"OPENCODE_CONFIG_DIR=",
 		backend.EnvHome+"=",
 	)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
 	err = cmd.Run()
-	return stderr.String(), err
+	return outBuf.String(), errBuf.String(), err
 }
 
 // TestInitWithoutBackendSettingCreatesGitStore fails when an absent
@@ -59,7 +60,7 @@ func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (stri
 func TestInitWithoutBackendSettingCreatesGitStore(t *testing.T) {
 	userHome := t.TempDir()
 	home := filepath.Join(t.TempDir(), "store")
-	if stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "init", "--quiet"); err != nil {
+	if _, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "init", "--quiet"); err != nil {
 		t.Fatalf("init: %v\n%s", err, stderr)
 	}
 	if info, err := os.Stat(filepath.Join(home, fileadapter.RepoDir)); err != nil || !info.IsDir() {
@@ -74,7 +75,7 @@ func TestInitRefusesUnknownBackendSetting(t *testing.T) {
 	userHome := t.TempDir()
 	home := filepath.Join(t.TempDir(), "store")
 	config := "[" + backend.Table + "]\n" + backend.Key + " = \"postgres\"\n"
-	stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "init", "--quiet")
+	_, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "init", "--quiet")
 	if err == nil {
 		t.Fatal("init under backend = \"postgres\" exited 0")
 	}

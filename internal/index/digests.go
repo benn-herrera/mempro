@@ -1,29 +1,20 @@
 package index
 
-// Project digest builder — produces projects/prj_<n>/digest.json from
-// spine.jsonl alone. Reads each project's meta.json (when present) to
-// resolve display_name; missing meta.json is recoverable — a warning is
-// logged and the project id is used as the display name.
+// Project digest builder — produces each project's digest from its spine
+// records alone. A project's meta, when given, supplies display_name; a
+// missing one is recoverable — a warning is logged and the project id is
+// used as the display name.
 //
 // `one_line_summary` is a frequency-weighted concatenation of
 // recent_anchors, truncated to 80 chars.
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
 )
-
-func sortSymbolsLexical(rs []store.SymbolRecord) {
-	sort.Slice(rs, func(i, j int) bool { return rs[i].Symbol < rs[j].Symbol })
-}
 
 const (
 	// recentDigestThreads — number of most-recently-engaged threads per
@@ -39,12 +30,10 @@ const (
 // ProjectDigest per project that has at least one record. The returned
 // map is keyed by project id (e.g. "prj_3", "prj_default").
 //
-// projectsDir is the on-disk root for per-project state; meta.json is
-// read from <projectsDir>/<id>/meta.json when present. When meta.json
-// is missing or unparseable, display_name falls back to the id (or
-// "default" for prj_default), and the missing-meta warning is reported
-// via warnf if non-nil.
-func BuildDigests(spine []memops.SpineRecord, projectsDir string, warnf func(format string, args ...any)) (map[string]memops.ProjectDigest, error) {
+// metas supplies each project's display_name. A project with no meta in
+// metas, or one with an empty name, falls back to its id (or "default"
+// for prj_default), and the fallback is reported via warnf if non-nil.
+func BuildDigests(spine []memops.SpineRecord, metas []memops.ProjectMeta, warnf func(format string, args ...any)) (map[string]memops.ProjectDigest, error) {
 	if warnf == nil {
 		warnf = func(string, ...any) {}
 	}
@@ -53,10 +42,14 @@ func BuildDigests(spine []memops.SpineRecord, projectsDir string, warnf func(for
 	for _, r := range spine {
 		buckets[r.Project] = append(buckets[r.Project], r)
 	}
+	byID := make(map[string]memops.ProjectMeta, len(metas))
+	for _, m := range metas {
+		byID[m.ID] = m
+	}
 
 	out := make(map[string]memops.ProjectDigest, len(buckets))
 	for projectID, records := range buckets {
-		display := readDisplayName(projectsDir, projectID, warnf)
+		display := displayName(byID, projectID, warnf)
 		recent := selectRecentAnchors(records)
 		summary := truncateUTF8(joinComma(recent), oneLineSummaryMax)
 
@@ -78,34 +71,22 @@ func BuildDigests(spine []memops.SpineRecord, projectsDir string, warnf func(for
 	return out, nil
 }
 
-// readDisplayName fetches `name` from <projectsDir>/<id>/meta.json. On
-// any failure (missing dir, missing file, parse error), it warns and
-// falls back to a sensible default ("default" for prj_default; the id
-// otherwise). Per the index-rebuild contract, missing meta is
-// recoverable — we never fail the rebuild on it.
-func readDisplayName(projectsDir, projectID string, warnf func(format string, args ...any)) string {
+// displayName returns projectID's name from metas. A missing meta or an
+// empty name warns and falls back to a sensible default ("default" for
+// prj_default; the id otherwise). Per the index-rebuild contract, missing
+// meta is recoverable — we never fail the rebuild on it.
+func displayName(metas map[string]memops.ProjectMeta, projectID string, warnf func(format string, args ...any)) string {
 	fallback := projectID
 	if projectID == memops.DefaultProjectID {
 		fallback = "default"
 	}
-
-	metaPath := filepath.Join(projectsDir, projectID, store.ProjectMetaFileName)
-	data, err := os.ReadFile(metaPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			warnf("index: %s missing; using %q as display_name for %s", metaPath, fallback, projectID)
-		} else {
-			warnf("index: read %s: %v; using %q as display_name", metaPath, err, fallback)
-		}
-		return fallback
-	}
-	var meta memops.ProjectMeta
-	if err := json.Unmarshal(data, &meta); err != nil {
-		warnf("index: parse %s: %v; using %q as display_name", metaPath, err, fallback)
+	meta, ok := metas[projectID]
+	if !ok {
+		warnf("index: no project meta for %s; using %q as display_name", projectID, fallback)
 		return fallback
 	}
 	if meta.Name == "" {
-		warnf("index: %s has empty name; using %q as display_name", metaPath, fallback)
+		warnf("index: project meta for %s has empty name; using %q as display_name", projectID, fallback)
 		return fallback
 	}
 	return meta.Name
@@ -213,67 +194,4 @@ func computeDigestByteSize(d memops.ProjectDigest) (int, error) {
 		return 0, fmt.Errorf("marshal digest: %w", err)
 	}
 	return len(encoded), nil
-}
-
-// WriteDigest writes a single digest atomically to
-// <projectsDir>/<projectID>/digest.json. The project directory is
-// created if missing.
-func WriteDigest(projectsDir, projectID string, digest memops.ProjectDigest) error {
-	dir := filepath.Join(projectsDir, projectID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("write digest %s: mkdir: %w", projectID, err)
-	}
-	path := filepath.Join(dir, "digest.json")
-	encoded, err := encodeDigestJSON(digest)
-	if err != nil {
-		return fmt.Errorf("write digest %s: encode: %w", projectID, err)
-	}
-	if err := store.WriteFileAtomic(path, encoded); err != nil {
-		return fmt.Errorf("write digest %s: %w", projectID, err)
-	}
-	return nil
-}
-
-// encodeDigestJSON returns the canonical on-disk byte form of a digest.
-// Pretty-printed (2-space indent) for line-grain git diffs; trailing
-// newline is appended by json.Encoder. The same byte stream is used by
-// both write and check paths, so byte-for-byte comparison in `check` is
-// faithful to whatever WriteDigest emits.
-func encodeDigestJSON(d memops.ProjectDigest) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(d); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// encodeSymbolsJSONL returns the canonical on-disk byte form of a
-// symbols.jsonl file: records sorted by symbol, one JSON object per
-// line, trailing newline. Mirrors store.WriteJSONL's encoding so
-// `check` can compare without disk round-trips. Duplicate-symbol
-// detection happens here too — BuildSymbols guarantees uniqueness, but
-// being explicit keeps the layer contracted.
-func encodeSymbolsJSONL(records []store.SymbolRecord) ([]byte, error) {
-	sorted := make([]store.SymbolRecord, len(records))
-	copy(sorted, records)
-	sortSymbolsLexical(sorted)
-
-	seen := make(map[string]struct{}, len(sorted))
-	for _, r := range sorted {
-		if _, dup := seen[r.Symbol]; dup {
-			return nil, fmt.Errorf("duplicate symbol %q", r.Symbol)
-		}
-		seen[r.Symbol] = struct{}{}
-	}
-
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	for _, r := range sorted {
-		if err := enc.Encode(r); err != nil {
-			return nil, fmt.Errorf("encode symbol %q: %w", r.Symbol, err)
-		}
-	}
-	return buf.Bytes(), nil
 }

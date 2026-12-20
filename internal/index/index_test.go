@@ -1,9 +1,11 @@
 package index
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -63,14 +65,14 @@ func TestRebuildEndToEnd(t *testing.T) {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
-	syms, err := store.ReadSymbols(paths.Symbols)
+	syms, err := ReadSymbols(paths.Symbols)
 	if err != nil {
 		t.Fatalf("ReadSymbols: %v", err)
 	}
 	if len(syms) != 7 {
 		t.Errorf("got %d symbols, want 7: %#v", len(syms), syms)
 	}
-	bySym := make(map[string]store.SymbolRecord, len(syms))
+	bySym := make(map[string]SymbolRecord, len(syms))
 	for _, s := range syms {
 		bySym[s.Symbol] = s
 	}
@@ -83,7 +85,7 @@ func TestRebuildEndToEnd(t *testing.T) {
 		t.Errorf("alpha.threads = %v, want [thr_2 thr_1]", alpha.Threads)
 	}
 
-	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", "digest.json")
+	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", store.ProjectDigestFileName)
 	if _, err := os.Stat(digestPath); err != nil {
 		t.Fatalf("digest missing: %v", err)
 	}
@@ -178,7 +180,7 @@ func TestCheckDetectsMissingDigest(t *testing.T) {
 	if err := Rebuild(paths, Options{Quiet: true}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", "digest.json")
+	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", store.ProjectDigestFileName)
 	if err := os.Remove(digestPath); err != nil {
 		t.Fatalf("remove digest: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestRebuildIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read symbols: %v", err)
 	}
-	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", "digest.json")
+	digestPath := filepath.Join(paths.ProjectsDir, "prj_default", store.ProjectDigestFileName)
 	digBytes1, err := os.ReadFile(digestPath)
 	if err != nil {
 		t.Fatalf("read digest: %v", err)
@@ -233,5 +235,72 @@ func TestRebuildIsIdempotent(t *testing.T) {
 	}
 	if string(digBytes1) != string(digBytes2) {
 		t.Errorf("digest.json changed between rebuilds")
+	}
+}
+
+// TestSymbolRecordRoundTrip exercises symbols.jsonl write/read with the
+// Increment-3 superseded_in field, including an empty (non-superseded)
+// record.
+func TestSymbolRecordRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "symbols.jsonl")
+
+	in := []SymbolRecord{
+		{
+			Symbol:         "abandoned",
+			Threads:        []string{"thr_1", "thr_2"},
+			AnchorIn:       []string{},
+			SupersededIn:   []string{"thr_1", "thr_2"},
+			SourceDominant: memops.SourceModel,
+		},
+		{
+			Symbol:         "alpha",
+			Threads:        []string{"thr_1"},
+			AnchorIn:       []string{"thr_1"},
+			SupersededIn:   []string{},
+			SourceDominant: memops.SourceCurator,
+		},
+	}
+	if err := writeSymbols(path, in); err != nil {
+		t.Fatalf("writeSymbols: %v", err)
+	}
+	got, err := ReadSymbols(path)
+	if err != nil {
+		t.Fatalf("ReadSymbols: %v", err)
+	}
+	if !reflect.DeepEqual(got, in) {
+		t.Fatalf("symbols round-trip mismatch:\n got: %#v\nwant: %#v", got, in)
+	}
+}
+
+func TestWriteDigestRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	digest := memops.ProjectDigest{
+		Project: "prj_1", DisplayName: "demo", ThreadCount: 2,
+		RecentAnchors: []string{"alpha", "beta"}, OneLineSummary: "alpha, beta", ByteSize: 0,
+	}
+	if err := WriteDigest(dir, "prj_1", digest); err != nil {
+		t.Fatalf("WriteDigest: %v", err)
+	}
+	path := filepath.Join(dir, "prj_1", store.ProjectDigestFileName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	var got memops.ProjectDigest
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !reflect.DeepEqual(got, digest) {
+		t.Errorf("round-trip mismatch:\n got: %#v\nwant: %#v", got, digest)
+	}
+	// Confirm the file ends with a newline (line-grain diffs).
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Errorf("digest file missing trailing newline")
+	}
+	// Confirm pretty-printing (indent) — first content character should be `{`,
+	// followed by newline.
+	if !strings.HasPrefix(string(data), "{\n") {
+		t.Errorf("digest file not pretty-printed: %q", string(data[:20]))
 	}
 }

@@ -535,7 +535,8 @@ type MemoryOps interface {
 	Close(ctx context.Context) error
 
 	// Verify performs a read-only structural validation pass over the
-	// canonical state and returns a report. Errors-or-drift in the
+	// canonical state, checking every archive entry's archived content
+	// against its integrity hash, and returns a report. Errors-or-drift in the
 	// report drive non-zero exit codes; the returned error itself
 	// signals an I/O or programming failure that prevented validation
 	// from completing. Folds in verify.Verify.

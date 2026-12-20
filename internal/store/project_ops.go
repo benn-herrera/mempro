@@ -23,6 +23,10 @@ const DefaultProjectID = memops.DefaultProjectID
 // filepath.Join(paths.ProjectsDir, projectID, ProjectMetaFileName).
 const ProjectMetaFileName = "meta.json"
 
+// ProjectDigestFileName is the per-project derived digest filename inside
+// each projects/<id>/ directory.
+const ProjectDigestFileName = "digest.json"
+
 // LoadProjectMeta reads projects/<id>/meta.json and returns the parsed
 // metadata.
 //

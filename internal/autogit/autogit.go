@@ -548,6 +548,81 @@ func TreeHashAt(ctx context.Context, paths store.MemproPaths, which Repo, commit
 	return entry.Hash.String(), nil
 }
 
+// CommittedTreeHash computes the git tree-object hash of the directory
+// dirPath in the given commit from the bytes its blobs hold, re-hashing
+// every file instead of trusting the object names the trees record. It
+// equals TreeHashAt for intact objects; a blob whose bytes no longer
+// hash to its name yields a different hash.
+func CommittedTreeHash(ctx context.Context, paths store.MemproPaths, which Repo, commitHash, dirPath string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash: %w", err)
+	}
+	if commitHash == "" {
+		return "", errors.New("autogit.CommittedTreeHash: commitHash is empty")
+	}
+	if dirPath == "" {
+		return "", errors.New("autogit.CommittedTreeHash: dirPath is empty")
+	}
+	repo, err := openRepo(paths, which)
+	if err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash: open %s repo: %w", which, err)
+	}
+	commit, err := repo.CommitObject(plumbing.NewHash(commitHash))
+	if err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash: load commit %s: %w", commitHash, err)
+	}
+	root, err := commit.Tree()
+	if err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash: commit tree: %w", err)
+	}
+	sub, err := root.Tree(dirPath)
+	if err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash: %q in commit %s: %w", dirPath, commitHash, err)
+	}
+	hash, err := rehashTree(sub)
+	if err != nil {
+		return "", fmt.Errorf("autogit.CommittedTreeHash %q: %w", dirPath, err)
+	}
+	return hash.String(), nil
+}
+
+// rehashTree rebuilds tree t's object from its entries, each subtree
+// rebuilt the same way and each file entry re-hashed from its blob's
+// bytes, and returns its hash. Entries keep their recorded order and mode.
+func rehashTree(t *object.Tree) (plumbing.Hash, error) {
+	entries := make([]object.TreeEntry, 0, len(t.Entries))
+	for _, e := range t.Entries {
+		switch {
+		case e.Mode == filemode.Dir:
+			sub, err := t.Tree(e.Name)
+			if err != nil {
+				return plumbing.ZeroHash, fmt.Errorf("subtree %q: %w", e.Name, err)
+			}
+			if e.Hash, err = rehashTree(sub); err != nil {
+				return plumbing.ZeroHash, err
+			}
+		case e.Mode.IsFile():
+			f, err := t.TreeEntryFile(&e)
+			if err != nil {
+				return plumbing.ZeroHash, fmt.Errorf("file %q: %w", e.Name, err)
+			}
+			contents, err := f.Contents()
+			if err != nil {
+				return plumbing.ZeroHash, fmt.Errorf("read %q: %w", e.Name, err)
+			}
+			e.Hash = plumbing.ComputeHash(plumbing.BlobObject, []byte(contents))
+		default:
+			return plumbing.ZeroHash, fmt.Errorf("unsupported entry %q (mode %s)", e.Name, e.Mode)
+		}
+		entries = append(entries, e)
+	}
+	obj := &plumbing.MemoryObject{}
+	if err := (&object.Tree{Entries: entries}).Encode(obj); err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("encode tree: %w", err)
+	}
+	return obj.Hash(), nil
+}
+
 // WorktreeTreeHash computes the git tree-object hash of an on-disk
 // directory under paths.Home, exactly as git would compute it for that
 // subtree. It builds blob hashes for every regular file and assembles

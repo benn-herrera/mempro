@@ -439,7 +439,7 @@ func (a *FileAdapter) LoadProjectDigest(ctx context.Context, projectID string) (
 	if err := ctx.Err(); err != nil {
 		return memops.ProjectDigest{}, false, err
 	}
-	path := filepath.Join(a.paths.ProjectsDir, projectID, "digest.json")
+	path := filepath.Join(a.paths.ProjectsDir, projectID, store.ProjectDigestFileName)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return memops.ProjectDigest{}, false, nil
@@ -714,13 +714,17 @@ func (a *FileAdapter) Close(ctx context.Context) error {
 	return nil
 }
 
-// Verify performs a read-only structural validation pass.
+// Verify performs a read-only structural validation pass, then checks
+// every archive entry's archived content against its integrity hash.
 func (a *FileAdapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 	if err := ctx.Err(); err != nil {
 		return memops.VerifyReport{}, err
 	}
 	report, err := verify.Verify(a.paths, verify.VerifyOptions{})
 	if err != nil {
+		return memops.VerifyReport{}, fmt.Errorf("fileadapter: verify: %w", err)
+	}
+	if err := a.verifyArchive(ctx, &report); err != nil {
 		return memops.VerifyReport{}, fmt.Errorf("fileadapter: verify: %w", err)
 	}
 	return report, nil

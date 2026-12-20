@@ -114,18 +114,3 @@ func ReadSpine(path string) ([]memops.SpineRecord, error) {
 func WriteSpine(path string, records []memops.SpineRecord) error {
 	return WriteJSONL(path, records, func(r memops.SpineRecord) string { return r.ID })
 }
-
-// ReadSymbols reads a symbols.jsonl file. Missing-file semantics match
-// ReadSpine: treated as an empty index.
-func ReadSymbols(path string) ([]SymbolRecord, error) {
-	records, err := ReadJSONL[SymbolRecord](path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	return records, err
-}
-
-// WriteSymbols writes a symbols.jsonl file, sorted by symbol.
-func WriteSymbols(path string, records []SymbolRecord) error {
-	return WriteJSONL(path, records, func(r SymbolRecord) string { return r.Symbol })
-}

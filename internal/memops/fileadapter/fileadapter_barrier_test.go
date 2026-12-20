@@ -1388,9 +1388,9 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 	a := newBarrierHome(t, 2)
 	ctx := context.Background()
 
-	bogus := store.SymbolRecord{Symbol: "__crash_matrix_bogus__", Threads: []string{"thr_1"}}
-	corrupt := index.SetRebuildFaultInjector(func(s []store.SymbolRecord) []store.SymbolRecord {
-		return append(append([]store.SymbolRecord{}, s...), bogus)
+	bogus := index.SymbolRecord{Symbol: "__crash_matrix_bogus__", Threads: []string{"thr_1"}}
+	corrupt := index.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
+		return append(append([]index.SymbolRecord{}, s...), bogus)
 	})
 
 	pinBarrierClock(t, bDay1)
@@ -1442,10 +1442,10 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 	// the barrier converges.
 	corrupt()
 	remaining := 1
-	oneShot := index.SetRebuildFaultInjector(func(s []store.SymbolRecord) []store.SymbolRecord {
+	oneShot := index.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
 		if remaining > 0 {
 			remaining--
-			return append(append([]store.SymbolRecord{}, s...), bogus)
+			return append(append([]index.SymbolRecord{}, s...), bogus)
 		}
 		return s
 	})

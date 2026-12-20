@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/index"
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/store"
@@ -716,7 +717,7 @@ func assertSymbolIndexExcludes(symbols []string) InvariantCheck {
 		if err := h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
 			return fmt.Errorf("assertSymbolIndexExcludes: RegenerateDerivedState: %w", err)
 		}
-		records, err := store.ReadSymbols(h.Paths.Symbols)
+		records, err := index.ReadSymbols(h.Paths.Symbols)
 		if err != nil {
 			return fmt.Errorf("assertSymbolIndexExcludes: read symbols.jsonl: %w", err)
 		}

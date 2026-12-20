@@ -591,12 +591,9 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 	// v2.0 submind-via-clone integrates via git merge). Fall back to walking
 	// the first parent only for an older entry written before the field
 	// existed (greenfield — no migration, but don't crash on empty).
-	parent := entry.ParentCommitHash
-	if parent == "" {
-		parent, err = autogit.ParentCommitHash(ctx, a.paths, autogit.Primary, entry.CommitHash)
-		if err != nil {
-			return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: resolve parent: %w", thrID, err)
-		}
+	parent, err := a.captureCommit(ctx, entry)
+	if err != nil {
+		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: resolve parent: %w", thrID, err)
 	}
 	if err := autogit.CheckoutTree(ctx, a.paths, autogit.Primary, parent, entry.OriginalPath, 0, 0); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: restore subtree: %w", thrID, err)
@@ -758,6 +755,60 @@ func (a *FileAdapter) ListArchivedThreads(ctx context.Context) ([]memops.Archive
 		return nil, fmt.Errorf("fileadapter: list archived threads: %w", err)
 	}
 	return entries, nil
+}
+
+// verifyArchive adds an error to report for each archive entry whose
+// content RecoverThread could not restore intact. Recovered entries are
+// checked too: their capture commit stays in history.
+func (a *FileAdapter) verifyArchive(ctx context.Context, report *memops.VerifyReport) error {
+	entries, err := store.LoadArchiveIndex(a.paths)
+	if err != nil {
+		return fmt.Errorf("verify archive: %w", err)
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if problem := a.archivedContentProblem(ctx, e); problem != "" {
+			report.Errors = append(report.Errors, memops.VerifyFinding{Path: e.OriginalPath,
+				Message: fmt.Sprintf("archived thread %s: %s", e.ThrID, problem)})
+		}
+	}
+	return nil
+}
+
+// archivedContentProblem resolves e's capture commit as RecoverThread does
+// and compares the hash of the subtree's committed bytes with e.TreeHash.
+// It returns what is wrong, or "" when the content is intact. An entry
+// archived with no thread directory (empty TreeHash) has no content.
+func (a *FileAdapter) archivedContentProblem(ctx context.Context, e memops.ArchiveEntry) string {
+	if e.CommitHash == "" {
+		return "empty commit_hash (un-stamped; cannot self-recover)"
+	}
+	if e.TreeHash == "" {
+		return ""
+	}
+	parent, err := a.captureCommit(ctx, e)
+	if err != nil {
+		return fmt.Sprintf("resolve parent of %s: %v", e.CommitHash, err)
+	}
+	got, err := autogit.CommittedTreeHash(ctx, a.paths, autogit.Primary, parent, e.OriginalPath)
+	if err != nil {
+		return fmt.Sprintf("subtree %q at %s unresolvable: %v", e.OriginalPath, parent, err)
+	}
+	if got != e.TreeHash {
+		return fmt.Sprintf("archived content hashes to %s, index records %s", got, e.TreeHash)
+	}
+	return ""
+}
+
+// captureCommit returns the commit holding e's archived bytes: the stored
+// ParentCommitHash, else the first parent of the deletion commit.
+func (a *FileAdapter) captureCommit(ctx context.Context, e memops.ArchiveEntry) (string, error) {
+	if e.ParentCommitHash != "" {
+		return e.ParentCommitHash, nil
+	}
+	return autogit.ParentCommitHash(ctx, a.paths, autogit.Primary, e.CommitHash)
 }
 
 // dedupSorted returns ids sorted ascending with duplicates removed and any

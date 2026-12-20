@@ -1,15 +1,9 @@
 package index
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
 )
 
 func mkSpineEngaged(id, project, lastEngaged string, anchors ...string) memops.SpineRecord {
@@ -30,7 +24,7 @@ func captureWarnf() (func(format string, args ...any), *[]string) {
 }
 
 func TestBuildDigestsEmptySpine(t *testing.T) {
-	got, err := BuildDigests(nil, t.TempDir(), nil)
+	got, err := BuildDigests(nil, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -40,14 +34,13 @@ func TestBuildDigestsEmptySpine(t *testing.T) {
 }
 
 func TestBuildDigestsThreeThreadsOneProject(t *testing.T) {
-	dir := t.TempDir()
 	spine := []memops.SpineRecord{
 		mkSpineEngaged("thr_1", "prj_1", "2026-05-01T00:00:00Z", "alpha", "beta"),
 		mkSpineEngaged("thr_2", "prj_1", "2026-05-02T00:00:00Z", "alpha", "gamma"),
 		mkSpineEngaged("thr_3", "prj_1", "2026-05-03T00:00:00Z", "alpha", "delta"),
 	}
 	warner, _ := captureWarnf()
-	digests, err := BuildDigests(spine, dir, warner)
+	digests, err := BuildDigests(spine, nil, warner)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -86,7 +79,7 @@ func TestBuildDigestsOneLineSummaryTruncatedTo80(t *testing.T) {
 			"anchor-ggggggggggggg", "anchor-hhhhhhhhhhhhh",
 		),
 	}
-	digests, err := BuildDigests(spine, t.TempDir(), nil)
+	digests, err := BuildDigests(spine, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -102,7 +95,7 @@ func TestBuildDigestsMultipleProjects(t *testing.T) {
 		mkSpineEngaged("thr_2", "prj_2", "2026-05-02T00:00:00Z", "beta"),
 		mkSpineEngaged("thr_3", "prj_2", "2026-05-03T00:00:00Z", "gamma"),
 	}
-	digests, err := BuildDigests(spine, t.TempDir(), nil)
+	digests, err := BuildDigests(spine, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -115,11 +108,10 @@ func TestBuildDigestsMultipleProjects(t *testing.T) {
 }
 
 func TestBuildDigestsPrjDefault(t *testing.T) {
-	dir := t.TempDir()
 	spine := []memops.SpineRecord{
 		mkSpineEngaged("thr_1", "prj_default", "2026-05-01T00:00:00Z", "alpha"),
 	}
-	digests, err := BuildDigests(spine, dir, nil)
+	digests, err := BuildDigests(spine, nil, nil)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -133,12 +125,11 @@ func TestBuildDigestsPrjDefault(t *testing.T) {
 }
 
 func TestBuildDigestsMissingMetaWarnsAndFallsBack(t *testing.T) {
-	dir := t.TempDir()
 	spine := []memops.SpineRecord{
 		mkSpineEngaged("thr_1", "prj_42", "2026-05-01T00:00:00Z", "alpha"),
 	}
 	warner, lines := captureWarnf()
-	digests, err := BuildDigests(spine, dir, warner)
+	digests, err := BuildDigests(spine, nil, warner)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
@@ -152,56 +143,15 @@ func TestBuildDigestsMissingMetaWarnsAndFallsBack(t *testing.T) {
 }
 
 func TestBuildDigestsReadsMetaName(t *testing.T) {
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "prj_3")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	meta := memops.ProjectMeta{ID: "prj_3", Name: "ave-kb"}
-	metaBytes, _ := json.Marshal(meta)
-	if err := os.WriteFile(filepath.Join(projectDir, store.ProjectMetaFileName), metaBytes, 0o644); err != nil {
-		t.Fatalf("write meta: %v", err)
-	}
+	metas := []memops.ProjectMeta{{ID: "prj_3", Name: "ave-kb"}}
 	spine := []memops.SpineRecord{
 		mkSpineEngaged("thr_1", "prj_3", "2026-05-01T00:00:00Z", "alpha"),
 	}
-	digests, err := BuildDigests(spine, dir, nil)
+	digests, err := BuildDigests(spine, metas, nil)
 	if err != nil {
 		t.Fatalf("BuildDigests: %v", err)
 	}
 	if digests["prj_3"].DisplayName != "ave-kb" {
 		t.Errorf("display_name = %q, want ave-kb", digests["prj_3"].DisplayName)
-	}
-}
-
-func TestWriteDigestRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	digest := memops.ProjectDigest{
-		Project: "prj_1", DisplayName: "demo", ThreadCount: 2,
-		RecentAnchors: []string{"alpha", "beta"}, OneLineSummary: "alpha, beta", ByteSize: 0,
-	}
-	if err := WriteDigest(dir, "prj_1", digest); err != nil {
-		t.Fatalf("WriteDigest: %v", err)
-	}
-	path := filepath.Join(dir, "prj_1", "digest.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	var got memops.ProjectDigest
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if !reflect.DeepEqual(got, digest) {
-		t.Errorf("round-trip mismatch:\n got: %#v\nwant: %#v", got, digest)
-	}
-	// Confirm the file ends with a newline (line-grain diffs).
-	if len(data) == 0 || data[len(data)-1] != '\n' {
-		t.Errorf("digest file missing trailing newline")
-	}
-	// Confirm pretty-printing (indent) — first content character should be `{`,
-	// followed by newline.
-	if !strings.HasPrefix(string(data), "{\n") {
-		t.Errorf("digest file not pretty-printed: %q", string(data[:20]))
 	}
 }
