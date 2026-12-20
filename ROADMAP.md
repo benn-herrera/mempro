@@ -97,13 +97,6 @@ persistence is this question. The same counter drives turn-based decay and the u
 owner fallback through the stored `last_engaged_turn` (`internal/turn/closure.go`
 `decayEligible`). **Decide before A8.**
 
-### U11 CONVENTIONS rule
-Not adopted.** External state (an agent's data home, telemetry) never
-lives inside `~/.mempro/` or a test store directory, because crash recovery quarantines untracked files.
-The requirement for opencode's data home holds either way (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §5,
-ARCHITECTURE "Start order and resume"); the question is whether it becomes a general CONVENTIONS
-rule. Yes or no; adopt into CONVENTIONS if yes.
-
 ### U13 Symbolic recall on a thread with history
 The symbolic score is |Q∩T| / |Q∪T|, with T a thread's anchors plus its history symbols, up to 40
 (`internal/recall/scoring/scoring.go`, `internal/turn/history.go`). With every query symbol in T
@@ -205,10 +198,7 @@ Settles whether `conventions_paths` (SPEC §2.5.1) overlaps the instructions slo
 stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot policies".)
 
 ### A8. Resume and recovery.
-First: `newHarness` (`internal/scenarios/harness_setup.go`)
-does not run the startup reconcile that production runs, so a harness store directory's files stay
-uncommitted and crash recovery quarantines them; crash scenarios through the shared harness are
-not evidence until it does. Then: a recovery turn on a `compose`
+A recovery turn on a `compose`
 call with no preceding prompt; reconcile at the plugin's first `connect` of a service run,
 against the stored turns the plugin reports in it (SPEC §1.6, §1.9; ARCHITECTURE "Service
 protocol" defines no field for them yet); start order (service listening
@@ -223,21 +213,17 @@ Spike what opencode does when the `context` hook throws or the
 service refuses, then decide **U7** and adjust the plugin's fail-open interim. (ARCHITECTURE "Plugin
 route"; `OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §6.)
 
-### A11. Commit-cost growth: fixed; opencode-in-loop re-measure remains.
-Single-load staging
-(`793890f`) and excerpt bundles (`1cecf0c`–`631cd48`) hold per-turn commit cost flat (13–21 ms/turn
-over 54 mock sim-days, `test/rundata/sim-workload-seed24095-dur2880h0m0s.261101104107`, stopped at
-day 54) and the daily index near 2,000 entries. What remains is the re-measure with opencode in the
-loop, worth running when it can show memory-side cost under real inference that a mock run
-cannot. (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §§4, 11; SPEC §3.11, §9.1.)
+### A11. Re-measure memory-side cost with opencode in the loop.
+Measure per-turn memory-side cost with opencode in the loop, worth running when it can show
+memory-side cost under real inference that a mock run cannot. (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md` §§4, 11; SPEC §3.11, §9.1.)
 
 ### A11b. Whole-thread reads grow with thread length.
-`store.ReadThreadBody` reads every
-excerpt of a thread (`store.LoadThread` passes no byte budget), so its per-turn CPU rises with
-sim-day. Its callers in a mock run are `turn.fetchThroughChain` and `turn.draftClosure`, via
-`FileAdapter.LoadThread`. Measured per-turn ratio over the seed-24095 mock sim: 1.27 from day 9 to
-day 20 and 1.47 from day 9 to day 31 (`ReadThreadBody` → `readExcerptText` alone: 1.21 and 1.44),
-against a flat band of 1.25. Small in absolute terms (≈ 1.3% of sim CPU at day 31). (SPEC §9.1.)
+`LoadThread` (`internal/memops/sqliteadapter/threads.go`) reads every excerpt in a thread's assembly
+window, up to `memops.ThreadTurnWindow` (512) turns, with no byte budget (`memops.ThreadBody` called
+with 0), so its per-turn CPU rises with sim-day. Its callers in a mock run are
+`turn.fetchThroughChain` and `turn.draftClosure`. Measured under the git backend, per-turn ratio over
+the seed-24095 mock sim: 1.27 from day 9 to day 20 and 1.47 from day 9 to day 31, against a flat
+band of 1.25, ≈ 1.3% of sim CPU at day 31; not yet re-measured under SQLite. (SPEC §9.1.)
 
 ### A12. Install and config.
 `mempro init` writes the
@@ -418,13 +404,14 @@ example a plugin hook on shell tool calls) or restate it as intention in SPEC an
 `init` creates a store directory and nothing else: it
 succeeds on an absent or empty directory and otherwise exits non-zero, naming the path and
 pointing to `mempro verify`. Drops "idempotent" from SPEC §4.1 and §8.1; touches
-`cmd/init.go`, `store.Init` and the init tests.
+`cmd/init.go`, `Init` (`internal/memops/sqliteadapter/sqliteadapter.go`) and the init tests.
 
 ### B14. Rune-safe truncation of thread descriptions and summaries.
 `descriptionFromNewThread`
 and `summarizeForNewThread` (`internal/turn/excerpt.go`) cut with `s[:maxLen-3]`, a byte index, so
-multi-byte text can be split mid-rune; the invalid bytes reach `spine.jsonl`, where the JSON
-encoder silently substitutes U+FFFD. Cut at a rune boundary, as SPEC §3.1 requires for layer
+multi-byte text can be split mid-rune; the invalid bytes reach the thread registry record, whose
+JSON encoding (`internal/memops/sqliteadapter/sqliteadapter.go` `encode`) silently substitutes
+U+FFFD. Cut at a rune boundary, as SPEC §3.1 requires for layer
 truncation, with a test on multi-byte input.
 
 ### B15. Budget shape for long-running agentic work.
@@ -484,9 +471,9 @@ and compose with a vector one step behind, which may need SPEC §3.4 wording. Re
 ARCHITECTURE "Model access and inference telemetry".)
 
 ### B22. Turn close and the day barrier run inside the next prompt's hook RPC.
-Closing the previous turn (its commit, post-commit gc and the working-set save) and the day barrier
+Closing the previous turn (its commit and the working-set save) and the day barrier
 run inside the next prompt's hook call, under the service lock and within the plugin's 10-second
-per-RPC timeout; a slow one fails the plugin open for that prompt. Move post-commit gc and the save
+per-RPC timeout; a slow one fails the plugin open for that prompt. Move the save
 off the RPC path where crash recovery allows; size it from the `session.call-slow` lines (`call=`,
 `ms=`, logged past 5 seconds). (ARCHITECTURE "Close ordering", "Failure handling".)
 
@@ -513,16 +500,7 @@ The event log format defines `session.started` (a service run started, with `act
 
 ### B26. No checkpoint is taken after a project is created.
 SPEC §3.11 requires a checkpoint after a project is created; the memory service takes none then.
-(ARCHITECTURE "Turn transaction and journal", "Commit cadence".)
-
-### B27. Compare the store backends; decide whether the git backend retires.
-Compare the git and SQLite backends on wall time and store size at 28 days, `verify_ms`, the code
-each needs, inspection and control (history browsing, hand-edits and quarantine against the
-`sqlite3` shell, triggers and tombstones), and the recall session's result on each. Retiring the
-git backend makes SQLite the default shape, which changes the THESIS row "The memory store". The
-port, its contract suite (`memopstest`) and the single backend selector (`internal/memops/backend`)
-keep a later backend possible should SQLite's limits start costing workarounds. (ARCHITECTURE "Port-and-adapter at the memory store boundary", "Port abstraction
-policy".)
+(ARCHITECTURE "SQLite backend".)
 
 ---
 
@@ -545,8 +523,7 @@ guarding: when the sim runs start slowing development, or ahead of a public alph
 cost grows with the archive: `verify_ms` rose roughly linearly to about 2.8 s over 28 simulated
 days (git backend, `just DURATION=28d sim`), projecting to about 12 s at four months. Add a depth
 option, a quick structural pass by default and the archive re-hash on request, when
-`mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path. B27 compares
-`verify_ms` across the two backends.
+`mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path.
 
 ### The recall cache does not record its embedding model.
 Each `.recall-cache/` sidecar's staleness key covers its content, not the model that embedded it
@@ -567,27 +544,13 @@ embeds already time out. Text recall only: matching on images needs image parts 
 opencode and an embed route that carries them, a separate design. (SPEC §3.4; ARCHITECTURE "Recall
 paths (four, ordered by cost)".)
 
-### Tracked-file content in the history repository.
-The day commit puts each thread's
-tracked-file store (`files.jsonl`, `files/`) in the history repository, and archival's capture
-commit pins it there too, so the content of every file the assistant read or wrote is kept
-permanently. SPEC §3.9.1 requires that permanent history never hold it. Day-rollover completion's restore of the store
-from history repository HEAD depends on the current behavior (ARCHITECTURE "Tracked-file store").
-
 ### Anchor projection can emit an anchor `mempro verify` rejects.
 `turn.ProjectAnchors`
 ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
 paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
 anchor outside 3–50 characters (`internal/verify/records.go`), so a thread whose top symbol is a
-long path fails the day-commit's thread registry integrity check.
-
-### `digest.json` is tracked in both repositories.
-The managed gitignore block
-(`internal/memops/fileadapter/internal/store/init.go` `seedGitignoreBody`) ignores `symbols.jsonl` as derived but not
-`projects/prj_<n>/digest.json`, so the day-commit step captures each digest before the
-derived-rebuild step refreshes it, and a history-repository commit can pair a `spine.jsonl` with
-a stale digest. Quarantine-and-proceed treats derived files as absent from history-repository
-HEAD (`internal/memops/fileadapter/fileadapter_barrier.go`).
+long path fails the record check the day seal runs before writing permanent history
+(`internal/memops/sqliteadapter/seal.go` `refuseUnsoundRecords`), and the seal is refused.
 
 ### `meta.json` `thread_count` is never written.
 `memops.ProjectMeta.ThreadCount` is
@@ -597,10 +560,10 @@ code assigns it, so every project reads 0; the live count is `digest.json`'s
 
 ### Closing summaries are not length-bounded before they are written.
 `curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
-`applyClosureResolution` (`internal/turn/closure.go`) writes it to `spine.jsonl` as is. The only
-check is `mempro verify`'s `spine.entry-max-chars` bound (`internal/verify/records.go`), which
-`CheckSpineIntegrity` runs at the day-commit, so an over-long draft fails the day rollover's
-thread registry integrity check (SPEC §2.2).
+`closeThreadResolved` (`internal/turn/closure.go`) writes it to the thread registry record as is.
+The only check is `verify.CheckSpine`'s `spine.entry-max-chars` bound (`internal/verify/records.go`),
+which the day seal runs before writing permanent history (`internal/memops/sqliteadapter/seal.go`
+`refuseUnsoundRecords`), so an over-long draft makes the day seal refuse (SPEC §2.2).
 
 ### Tag-less conversational turns are not kept.
 `internal/turn/engage.go` returns before
@@ -608,12 +571,6 @@ writing any excerpt for a turn with no topic tag and no file edits, so its promp
 are unfindable, against SPEC §3.4's completeness invariant. A13's routing gives
 every turn an owner: the session's current thread, or for a session's first turn the thread it
 returned to or a new one.
-
-### Wire the mid-day re-baseline arming trigger.
-The default-off knob that nukes and recreates
-the turn repository when loose objects cross a threshold mid-session has recovery handling and marker
-plumbing in place; the arming trigger is not wired. Adjacent: whether intra-day derived-watermark
-staleness needs finer handling. (SPEC §3.11, §4.5.8 "Intra-day derived staleness".)
 
 ### Directive-file plumbing for the §2.6.1 parameters.
 No §2.6.1 parameter is read from directive files; every
@@ -655,8 +612,7 @@ extraction, transient-data classification (`RetentionDecision` vs `RetentionTask
 §3.9.2/§3.9.4 live-window handling of one literal appearing in prompt and file. (SPEC §3.9, §9.1.)
 
 ### "Six-month" phrasings in Go comments.
-Comments in `internal/memops`, `internal/memops/fileadapter/internal/autogit`,
-`internal/clock`, `internal/memops/fileadapter/internal/store` and `internal/scenarios/sim` still say six-month; the
+Comments in `internal/memops`, `internal/clock` and `internal/scenarios/sim` still say six-month; the
 acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
 
 ### `last_active` is never refreshed.
@@ -668,11 +624,6 @@ most-recently-active order (`internal/workset/workset.go`, SPEC §3.1) is the cr
 An intra-thread match is logged as a
 match-fire and not fetched: nothing puts a thread's earlier excerpts into the composed request
 (SPEC §3.4 in-context exclusion; `internal/turn/recall.go`).
-
-### The sim never resolves a project.
-The harness seeds projects with
-`store.SaveProjectMeta` (`internal/scenarios/harness_setup.go`), so `ResolveActiveProject`
-(SPEC §4.5.7) runs only in unit tests.
 
 ### Named §9.4 scenarios and churn tests are missing.
 SPEC §9.4's heavy-closing and
@@ -700,11 +651,10 @@ on the symbolic and embedding signals alone (ARCHITECTURE "The model drafts, det
 writes").
 
 ### Event-log rotation.
-`mempro init` creates `logs/archive/` (`internal/memops/fileadapter/internal/store/init.go`)
-and startup recovery leaves it alone (`internal/memops/fileadapter/internal/recovery/logs.go`), but nothing rotates logs
-into it. Intended layout: monthly gzipped tarballs of logs older than 90 days
-(`logs/archive/YYYY-MM.tar.gz`), which would be the store's only non-text file and needs a
-storage class.
+Nothing rotates the day logs (`logs/YYYY-MM-DD.log`), and nothing creates `logs/archive/`, which
+startup's torn-line healing already skips as the rotated-log location (`internal/eventlog/heal.go`
+`HealTails`). Intended layout: monthly gzipped tarballs of logs older than 90 days
+(`logs/archive/YYYY-MM.tar.gz`).
 
 ### Cross-project recall.
 Not built: the other-projects slot carries each project's digest,
@@ -714,9 +664,8 @@ but no recall path scans it, and a cross-project fetch or engagement is declined
 by the automatic-fetch path, at a higher threshold.
 
 ### No production trigger for consolidation.
-`MemoryOps.Consolidate` runs only from the
-turn-repository loose-object check (`internal/memops/fileadapter/fileadapter_recovery.go`) and
-the scenario harness's day-off step, and `measure.RebuildTrees` only from that step
+`MemoryOps.Consolidate` (a WAL checkpoint) and
+`measure.RebuildTrees` run only from the scenario harness's day-off step
 (`internal/scenarios/harness_run.go`), so outside the simulation no summary tree is built and
 intra-thread recall always takes the flat scan (SPEC §3.4 *Long threads*).
 
@@ -735,9 +684,9 @@ When a thread synthesizes a prior thread's idea by
 paraphrase with no recall hit, `derived_from` is left empty. Attributing it is a fuzzy judgment
 reserved for an LLM-inference or human-declaration path; an open decision. (SPEC §2.7.3.)
 
-### Git tags for project open/close lifecycle navigation.
-Thread and project
-*created*/*retired*/*archived* tags ship; *opened*/*closed*/*switched* are deferred because their
+### Life events for project open, close and switch.
+The day seal records thread and project *created*/*retired*/*archived* life events
+(`internal/eventlog/lifecycle.go`; SPEC §2.1); *opened*/*closed*/*switched* are deferred because their
 semantics are ambiguous (a project is never explicitly closed; open/switch overlap, and under
 opencode the project follows the session directory). Resolve the vocabulary first. (SPEC §4.5.8.)
 
@@ -763,14 +712,6 @@ content need human verification at prep time.
 ---
 
 ## Far-horizon
-
-### Derived index if scale forces it.
-bbolt first (a read-heavy, pure-Go B+ tree); SQLite
-only if queries become SQL-shaped; Pebble (write-optimized) and LMDB (CGo) rejected. Trigger:
-simulation data showing storage I/O dominates the sim's wall-clock per simulated month, most
-plausibly in long inference- or embedding-in-loop runs; not a planned upgrade. The index sits
-beside the authoritative text files, which stay authoritative, behind the `MemoryOps` port, and
-is rebuilt by `MemoryOps.RegenerateDerivedState` and drift-checked like any derived file.
 
 ### Transient-data event-log compaction and class-aware tool-output budget.
 Compaction of the
@@ -801,8 +742,8 @@ tested eval methodology.
 
 ### Memory consolidation.
 Full design capture is kept here;
-`ARCHITECTURE.md` keeps a short now-stub covering what is built (`MemoryOps.Consolidate` git
-gc/repack, SPEC §3.11; `measure.RebuildTrees`) plus the interface fact SPEC §3.10.8 needs.
+`ARCHITECTURE.md` keeps a short now-stub covering what is built (`MemoryOps.Consolidate`'s WAL
+checkpoint, SPEC §3.11; `measure.RebuildTrees`) plus the interface fact SPEC §3.10.8 needs.
 
 mempro's memory layering is deliberately analogous to organic memory: working short-term (the
 live working set), consolidated long-term (thread registry and thread bodies, mostly read), archival cold
@@ -813,7 +754,7 @@ memory store *correct* but not *orderly*.
 
 The remedy is an offline **consolidation cycle**. During idle time (the day off, or any unused
 window) the runtime runs reorganization it cannot afford mid-turn: re-packing fragmented
-structures, compacting the thread registry, advancing archival (beyond the git gc/repack and summary-tree
+structures, compacting the thread registry, advancing archival (beyond the WAL checkpoint and summary-tree
 rebuild already wired), and making the final keep/toss calls on data the faster in-turn
 transient-data lifecycle (§3.0) left questionable — the SPEC §3.10.8 content-retention precision
 layer. It is also where batch content review of career memory (B10) runs. Concurrent sessions
@@ -828,12 +769,7 @@ consolidation pass would tidy.
 ### Parked plans in ROADMAP_DESIGNS
 `ROADMAP_DESIGNS/` holds designs not under way. Those that still apply:
 
-- `OPENCODE_SERVER_REPLACEMENT.md` — the fallback if the plugin route cannot give the memory system
-  the control it needs (ARCHITECTURE "Plugin route").
-- `code-mode-support.md` — applies only to that fallback.
+- `code-mode-support.md` — applies only to the fallback of replacing opencode's server, if the
+  plugin route cannot give the memory system the control it needs (ARCHITECTURE "Plugin route").
 - `within-thread-interleaving.md` — design for within-thread topic interleaving in the sim
   workload; not implemented (SPEC §9.1 "Workload interleaving").
-- `folio-deferred-shrink.md` — unbind writes loose copies without fsync and drops the duplicate
-  excerpt-bundle entries only once the copies are sealed in a day-commit; follows the excerpt-bundle plan.
-  Open: whether a power-loss-torn loose copy is accepted as a residual or readers fall back to the
-  excerpt bundle.
