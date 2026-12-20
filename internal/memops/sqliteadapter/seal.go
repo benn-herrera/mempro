@@ -30,8 +30,10 @@ import (
 // ---------- Day seal ----------
 
 // MaybeDayBarrier seals the completed day before today, once: it runs the
-// seal when no day at or after it is sealed and the store existed by then.
-// The seal is one transaction; a crash before its commit leaves nothing of
+// seal when no day at or after it is sealed and, before the store's first
+// seal, when its creation or latest committed turn was on or before that
+// day, as the git backend anchors on its turn repository's latest commit.
+// Standalone writes do not move that anchor. The seal is one transaction; a crash before its commit leaves nothing of
 // it, and the next poll runs it again.
 func (a *Adapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierResult, error) {
 	var res memops.DayBarrierResult
@@ -41,7 +43,8 @@ func (a *Adapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierResult,
 	target := today() - 1
 	var due bool
 	err := a.read(ctx, func(q querier) error {
-		return q.QueryRowContext(ctx, `SELECT created_day <= ?1 AND NOT EXISTS (SELECT 1 FROM days WHERE day >= ?1)
+		return q.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM days WHERE day >= ?1)
+			AND (EXISTS (SELECT 1 FROM days) OR commit_day <= ?1)
 			FROM store_state`, target).Scan(&due)
 	})
 	if err != nil {

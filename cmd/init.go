@@ -17,9 +17,10 @@ var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "scaffold $MEMPRO_HOME and install the opencode plugin (idempotent)",
 	Long: `Initialize the mempro home directory with the canonical layout
-(spec §2.1): directory tree, empty spine.jsonl/symbols.jsonl, seed
-directives, README, .gitignore, git init, and an
-initial commit. Then install the opencode plugin as plugins/mempro/index.ts
+(spec §2.1) of the backend the [store] backend setting selects: seed
+directives and the logs directory, plus the git backend's tree, empty
+spine.jsonl/symbols.jsonl, README, .gitignore, git init and initial
+commit, or the SQLite backend's database. Then install the opencode plugin as plugins/mempro/index.ts
 in opencode's global config directory, where opencode loads it with no
 config entry. Init writes no opencode setting. Re-running over an existing
 home is a near no-op; the plugin is rewritten to match this binary.`,

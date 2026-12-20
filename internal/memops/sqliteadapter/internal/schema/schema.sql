@@ -19,7 +19,7 @@ CREATE TABLE store_state (
     seq         INTEGER NOT NULL, -- the write sequence's last value
     prov        TEXT NOT NULL,    -- the writer the next writes belong to
     home_format INTEGER,          -- the home-format revision
-    created_day INTEGER NOT NULL, -- the day the store was created
+    commit_day  INTEGER NOT NULL, -- the clock day of creation or of the latest committed turn
     last_turn   TEXT,             -- the last committed turn
     derived_seq INTEGER NOT NULL  -- the write sequence at the last derived rebuild
 );

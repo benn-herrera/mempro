@@ -44,6 +44,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
+	t.Run("SealAnchoredOnCommittedTurns", func(t *testing.T) { sealAnchoredOnCommittedTurns(t, b) })
 	t.Run("TornLogTail", func(t *testing.T) { tornLogTail(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
@@ -537,6 +538,62 @@ func daySeal(t *testing.T, b Backend) {
 	if len(second.DaysSealed) != 0 {
 		t.Errorf("second poll sealed %v again, want none", second.DaysSealed)
 	}
+}
+
+// sealAnchoredOnCommittedTurns: the first seal is anchored on the store's
+// creation or its latest committed turn, never on a standalone write.
+//   - A store created under a later clock, with a turn committed on an
+//     earlier day, seals that day at the next morning's poll. Fails on a
+//     seal anchored on the creation day, which never seals a day before it.
+//   - A store created under a later clock, with a standalone write three
+//     days before its first turn, seals nothing the morning after that write
+//     and exactly the turn's day the morning after the turn. Fails on an
+//     anchor that a standalone write moves.
+func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
+	ctx := context.Background()
+	day := memops.DayIndexOf(pinnedAt)
+	t.Run("CreatedLater", func(t *testing.T) {
+		now := pinClock(t)
+		*now = pinnedAt.AddDate(0, 6, 0)
+		ops, _ := Open(t, b.Name)
+		*now = pinnedAt
+		SeedThread(t, ops, projects[0], "the day's work")
+		*now = nextMorning
+		res, err := ops.MaybeDayBarrier(ctx)
+		if err != nil {
+			t.Fatalf("poll: %v", err)
+		}
+		if !slices.Contains(res.DaysSealed, day) {
+			t.Errorf("poll after a turn on day %d sealed %v, want it to hold %d", day, res.DaysSealed, day)
+		}
+	})
+	t.Run("StandaloneWriteEarlier", func(t *testing.T) {
+		now := pinClock(t)
+		*now = pinnedAt.AddDate(0, 6, 0)
+		ops, dir := Open(t, b.Name)
+		*now = pinnedAt.AddDate(0, 0, -3)
+		if _, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(dir, "project")}); err != nil {
+			t.Fatalf("ResolveActiveProject: %v", err)
+		}
+		*now = pinnedAt.AddDate(0, 0, -2)
+		early, err := ops.MaybeDayBarrier(ctx)
+		if err != nil {
+			t.Fatalf("poll after the standalone write: %v", err)
+		}
+		if len(early.DaysSealed) != 0 {
+			t.Errorf("poll the morning after a standalone write sealed %v, want none", early.DaysSealed)
+		}
+		*now = pinnedAt
+		SeedThread(t, ops, projects[0], "the day's work")
+		*now = nextMorning
+		res, err := ops.MaybeDayBarrier(ctx)
+		if err != nil {
+			t.Fatalf("poll: %v", err)
+		}
+		if !slices.Equal(res.DaysSealed, []int{day}) {
+			t.Errorf("poll after the first turn on day %d sealed %v, want exactly [%d]", day, res.DaysSealed, day)
+		}
+	})
 }
 
 // tornLogTail: a torn final event-log line left by a crash is completed by

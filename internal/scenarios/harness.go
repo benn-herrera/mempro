@@ -710,6 +710,10 @@ type Harness struct {
 	// reconstruct it from MetricsPath topology.
 	RunHome string
 
+	// StoreBackend names the backend Ops opened RunHome with:
+	// Scenario.StoreBackend, or backend.Default where that is empty.
+	StoreBackend string
+
 	// closeOps closes Ops; the end of the test closes Ops unless it has
 	// been called.
 	closeOps func(context.Context) error

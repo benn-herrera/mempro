@@ -316,6 +316,12 @@ func TestSim(t *testing.T) {
 		t.Fatalf("invalid -sim.duration %q: %v (use 1d|1w, or `<N>d` calendar days like 30d, or a Go duration like 168h)",
 			*simDuration, err)
 	}
+	// Committed baselines are the default backend's, and the baseline path
+	// names no backend: a run on another backend would overwrite one.
+	if *simBaselineWrite != "" && *simStoreBackend != "" && *simStoreBackend != backend.Default {
+		t.Fatalf("baseline-write: refused for a %q run; committed baselines are the default backend's (%q)",
+			*simStoreBackend, backend.Default)
+	}
 
 	// Live-vs-stand-in selection. Both off → the mock acceptance gate
 	// below runs with a nil recaller, the scripted mock client, oracleBlind
@@ -411,8 +417,8 @@ const sleepCycleDayOffPeriod = 7
 
 // reportSleepCycles logs the sleep-cycle summary — count fired and
 // the .git footprint reclaimed by substrate gc — and, when the run spanned
-// at least one day-off, hard-asserts that ≥1 cycle ran with its pre/post
-// .git-size gauges populated. A run too short to reach a day-off records 0
+// at least one day-off, hard-asserts that ≥1 cycle ran with, under the git
+// backend, its pre/post .git-size gauges populated. A run too short to reach a day-off records 0
 // and asserts nothing (the marker simply never fired).
 func reportSleepCycles(t *testing.T, m metricsBlob, d time.Duration) {
 	t.Helper()
@@ -437,7 +443,7 @@ func reportSleepCycles(t *testing.T, m metricsBlob, d time.Duration) {
 		t.Errorf("sleep_cycles = %d over a %s run that spans ≥1 day-off — the day-off "+
 			"consolidation hook is dead (expected ≥1)", cycles, d)
 	}
-	if len(pre) == 0 || len(post) == 0 {
+	if m.Labels[scenarios.LabelStoreBackend] == backend.Git && (len(pre) == 0 || len(post) == 0) {
 		t.Errorf("sleep-cycle .git-size gauges missing: pre samples=%d post samples=%d "+
 			"(expected one per cycle, %d cycles)", len(pre), len(post), cycles)
 	}

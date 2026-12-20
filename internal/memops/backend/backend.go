@@ -56,8 +56,8 @@ func ResolveHome(flagHome string) (string, error) {
 // Open opens the store in dir with the backend dir already holds, or,
 // where dir holds no store, with the backend setting names. An empty
 // setting means the setting is absent and selects Default. Open refuses
-// a setting that names no backend, and a store whose backend differs
-// from the setting.
+// a setting that names no backend, a directory holding both backends'
+// markers, and a store whose backend differs from the setting.
 func Open(dir, setting string) (memops.MemoryOps, error) {
 	want := setting
 	if want == "" {
@@ -79,16 +79,39 @@ func Open(dir, setting string) (memops.MemoryOps, error) {
 	return fileadapter.New(dir, Git), nil
 }
 
-// detect returns the backend whose marker dir holds, or "" for none.
+// detect returns the backend whose markers dir holds, or "" for none. A
+// directory holding both backends' markers is refused.
 func detect(dir string) (string, error) {
-	for _, marker := range []string{fileadapter.RepoDir, fileadapter.SpineFile} {
-		_, err := os.Stat(filepath.Join(dir, marker))
-		if err == nil {
-			return Git, nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("detect backend in %s: %w", dir, err)
-		}
+	sqlite, err := holds(dir, sqliteadapter.DBFile)
+	if err != nil {
+		return "", err
+	}
+	git, err := holds(dir, fileadapter.RepoDir, fileadapter.SpineFile)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case sqlite && git:
+		return "", fmt.Errorf("store %s holds both a %s store (%s) and a %s store (%s or %s)",
+			dir, SQLite, sqliteadapter.DBFile, Git, fileadapter.RepoDir, fileadapter.SpineFile)
+	case sqlite:
+		return SQLite, nil
+	case git:
+		return Git, nil
 	}
 	return "", nil
+}
+
+// holds reports whether dir holds any of the named entries.
+func holds(dir string, names ...string) (bool, error) {
+	for _, name := range names {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("detect backend in %s: %w", dir, err)
+		}
+	}
+	return false, nil
 }

@@ -83,6 +83,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 		T:                 t,
 		MetricsPath:       mPath,
 		RunHome:           tmp,
+		StoreBackend:      storeBackend,
 		startedAt:         clock.Profiling(),
 		pinnedClock:       pinned,
 		tailer:            newLogTailer(eventlog.Dir(tmp)),

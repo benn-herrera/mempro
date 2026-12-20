@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/scenarios"
@@ -126,7 +125,7 @@ func TestSimBarrier2Day(t *testing.T) {
 	// so harness-side residue can sit uncommitted (legitimate, absorbed at
 	// the next full sweep). Run that sweep here, exactly as a real session
 	// close would, then assert the open contract.
-	closer := memopstest.Reopen(t, backend.Default, h.RunHome)
+	closer := memopstest.Reopen(t, h.StoreBackend, h.RunHome)
 	if err := closer.Checkpoint(ctx, "barrier-rung close"); err != nil {
 		t.Fatalf("session-close checkpoint: %v", err)
 	}

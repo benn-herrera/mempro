@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -253,7 +254,7 @@ func (a *Adapter) Init(ctx context.Context, opts memops.InitOptions) error {
 		return errors.Join(fmt.Errorf("sqliteadapter: init: schema: %w", err), rollback(tx))
 	}
 	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO store_state (id, seq, prov, home_format, created_day, derived_seq) VALUES (1, 0, 'init', ?, ?, 0)",
+		"INSERT INTO store_state (id, seq, prov, home_format, commit_day, derived_seq) VALUES (1, 0, 'init', ?, ?, 0)",
 		version.CurrentHomeFormat, today()); err != nil {
 		return errors.Join(fmt.Errorf("sqliteadapter: init: %w", err), rollback(tx))
 	}
@@ -281,8 +282,12 @@ func (a *Adapter) Close(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// HomeFormat reads the home-format revision the database holds.
+// HomeFormat reads the home-format revision the database holds. A store
+// directory with no database holds no store yet: found=false, no error.
 func (a *Adapter) HomeFormat(ctx context.Context) (bool, int, error) {
+	if _, err := os.Stat(a.dbPath()); errors.Is(err, fs.ErrNotExist) {
+		return false, 0, nil
+	}
 	var format sql.NullInt64
 	err := a.read(ctx, func(q querier) error {
 		return q.QueryRowContext(ctx, "SELECT home_format FROM store_state").Scan(&format)

@@ -16,6 +16,7 @@ import (
 	"mempro/internal/clock"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
+	"mempro/internal/memops/backend"
 	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -126,7 +127,9 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Ops)))
 	// End-of-run loose-object level — with per-turn commits this is
 	// the accrual since the last sleep-cycle gc, the gc-cadence watch metric.
-	h.Metrics.Set(metricGitLooseObjectsFinal, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
+	if h.StoreBackend == backend.Git {
+		h.Metrics.Set(metricGitLooseObjectsFinal, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
+	}
 
 	// Recovery-fetch gauge: the honest "recoverable,
 	// measured" signal. Runs ONCE here — AFTER the measured run and AFTER the
@@ -845,11 +848,16 @@ func recordW1Class(h *Harness, class string) {
 // reclamation. Consolidate is non-fatal by contract (a gc failure is logged
 // and swallowed inside the adapter), so this never fails the test on gc
 // trouble — it asserts only that the port call itself returns without error.
+// The .git footprint is measured only when the run's backend is git.
 func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	t.Helper()
-	pre := fileadaptertest.RepoBytes(h.RunHome)
-	h.Metrics.Record(metricGitLooseObjectsPre, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
-	h.Metrics.Record(MetricGitPackedBytesPreGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
+	git := h.StoreBackend == backend.Git
+	var pre int64
+	if git {
+		pre = fileadaptertest.RepoBytes(h.RunHome)
+		h.Metrics.Record(metricGitLooseObjectsPre, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
+		h.Metrics.Record(MetricGitPackedBytesPreGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
+	}
 	gcStart := clock.Profiling()
 	if err := h.Ops.Consolidate(context.Background(), "sleep-cycle: day-off"); err != nil {
 		t.Fatalf("scenario step %d (%s): Consolidate: %v", idx+1, label, err)
@@ -888,11 +896,13 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 		}
 	}
 
+	h.Metrics.Counter(MetricSleepCycles, 1)
+	if !git {
+		return
+	}
 	post := fileadaptertest.RepoBytes(h.RunHome)
 	h.Metrics.Record(metricGitLooseObjectsPost, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
 	h.Metrics.Record(MetricGitPackedBytesPostGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
-
-	h.Metrics.Counter(MetricSleepCycles, 1)
 	h.Metrics.Record(MetricGitDirBytesPreGC, float64(pre))
 	h.Metrics.Record(MetricGitDirBytesPostGC, float64(post))
 	if pre > post {

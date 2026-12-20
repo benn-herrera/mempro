@@ -14,6 +14,8 @@ import (
 
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter"
 )
 
 // builtBinary is the mempro binary `just build` writes; the just test
@@ -53,6 +55,66 @@ func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (stdo
 	cmd.Stderr = &errBuf
 	err = cmd.Run()
 	return outBuf.String(), errBuf.String(), err
+}
+
+// backendConfig is a config.toml whose [store] backend setting is name.
+func backendConfig(name string) string {
+	return "[" + backend.Table + "]\n" + backend.Key + " = \"" + name + "\"\n"
+}
+
+// TestInitUnderSQLiteSettingCreatesSQLiteStore fails on a [store] backend
+// setting that init ignores.
+func TestInitUnderSQLiteSettingCreatesSQLiteStore(t *testing.T) {
+	userHome := t.TempDir()
+	home := filepath.Join(t.TempDir(), "store")
+	config := backendConfig(backend.SQLite)
+	if _, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "init", "--quiet"); err != nil {
+		t.Fatalf("init: %v\n%s", err, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, sqliteadapter.DBFile)); err != nil {
+		t.Errorf("init under %q made no %s: %v", backend.SQLite, sqliteadapter.DBFile, err)
+	}
+	if present, err := fileadaptertest.RepoPresent(home); err != nil || present {
+		t.Errorf("init under %q made a git repository at %s (err %v)", backend.SQLite, home, err)
+	}
+	if stdout, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "verify"); err != nil {
+		t.Errorf("verify: %v\n%s%s", err, stdout, stderr)
+	}
+}
+
+// TestVerifyRefusesGitStoreUnderSQLiteSetting fails on scaffolding a fresh
+// database beside an existing store.
+func TestVerifyRefusesGitStoreUnderSQLiteSetting(t *testing.T) {
+	_, home := memopstest.Open(t, backend.Git)
+	_, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "verify")
+	if err == nil {
+		t.Fatalf("verify of a %s store under %q exited 0", backend.Git, backend.SQLite)
+	}
+	for _, name := range []string{backend.Git, backend.SQLite} {
+		if !strings.Contains(stderr, name) {
+			t.Errorf("stderr does not name %q:\n%s", name, stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, sqliteadapter.DBFile)); !os.IsNotExist(err) {
+		t.Errorf("refused verify left %s in the git store (stat err %v)", sqliteadapter.DBFile, err)
+	}
+}
+
+// TestVersionOnEmptyDirUnderSQLiteSetting fails on a version that exits
+// non-zero, or reads a store directory with no database as anything but
+// "no store yet", as it reads a git home with no store.
+func TestVersionOnEmptyDirUnderSQLiteSetting(t *testing.T) {
+	home := t.TempDir()
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "version")
+	if err != nil {
+		t.Fatalf("version: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "absent") {
+		t.Errorf("version does not report an absent stamp:\n%s", stdout)
+	}
+	if _, err := os.Stat(filepath.Join(home, sqliteadapter.DBFile)); !os.IsNotExist(err) {
+		t.Errorf("version created %s (stat err %v); it must never write", sqliteadapter.DBFile, err)
+	}
 }
 
 // TestInitWithoutBackendSettingCreatesGitStore fails when an absent

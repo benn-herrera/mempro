@@ -24,7 +24,7 @@
 | P18 | landed | expert | shipped | a8680d9ca7f922163 |  |
 | P19 | landed | expert | shipped | adc82d52dc17a9d9b |  |
 | P20 | landed | expert | shipped | adbcf2be652ca6b5a |  |
-| P21 | dispatchable | expert | shipped |  |  |
+| P21 | landed | expert | shipped | af9cb0e2a9e0f5937 |  |
 | P22 | dispatchable | expert | shipped |  |  |
 | P23 | dispatchable | expert | shipped |  |  |
 | P24 | dispatchable | mechanical | persistent |  |  |

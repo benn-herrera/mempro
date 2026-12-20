@@ -110,7 +110,7 @@ func (a *Adapter) commitTx(ctx context.Context, turnID string) error {
 	}
 	tx := a.tx
 	a.tx = nil
-	if _, err := tx.ExecContext(ctx, "UPDATE store_state SET last_turn = ?", turnID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE store_state SET last_turn = ?, commit_day = ?", turnID, today()); err != nil {
 		return errors.Join(fmt.Errorf("record turn: %w", err), rollback(tx))
 	}
 	if err := tx.Commit(); err != nil {
