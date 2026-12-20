@@ -459,7 +459,8 @@ LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat $HOME/.api_keys/reaper.key)"' \
     + ' MEMPRO_LIVE_CHAT_MODEL=' + quote(LIVE_CHAT_MODEL)
 DURATION := env_var_or_default("DURATION", "1w")
 # The memory store's backend for the sim and the staged session, by its
-# internal/memops/backend name; empty selects the default backend.
+# internal/memops/backend name; empty selects the default backend. Every
+# recipe that runs TestSim passes it as -sim.store-backend.
 STORE_BACKEND := env_var_or_default("STORE_BACKEND", "")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
@@ -541,7 +542,8 @@ B1X4_COMPLETENESS_DURATION := env_var_or_default("B1X4_COMPLETENESS_DURATION", "
 # B1: §3.4 recall-completeness floor rung (live embedder + mock inference).
 sim-completeness-rung: build recall-madlibs
     {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration={{ B1X4_COMPLETENESS_DURATION }} -sim.live-embedding=true -sim.live-inference=false
+      -sim.duration={{ B1X4_COMPLETENESS_DURATION }} -sim.live-embedding=true -sim.live-inference=false \
+      -sim.store-backend={{ quote(STORE_BACKEND) }}
 
 # X4/X4-PROD rung: the whole-request token CEILING. Live inference at the
 # 24h short cap, large-input workload injection ON. Asserts the fully
@@ -552,7 +554,8 @@ sim-completeness-rung: build recall-madlibs
 # X4/X4-PROD: whole-request token-ceiling rung (live inference, 1 sim-day cap).
 sim-tokenceiling-rung: build recall-madlibs
     {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true
+      -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true \
+      -sim.store-backend={{ quote(STORE_BACKEND) }}
 
 # Live-inference tests requiring the endpoint LIVE_ENV names reachable.
 # ALWAYS COMPILE (part of the normal `just test` compile); EXECUTION opts in

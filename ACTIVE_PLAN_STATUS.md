@@ -35,7 +35,7 @@
 | P29 | landed | expert | persistent | a8fe073a2e29cad1f ae26abf5b3060b333 |  |
 | P26a | landed | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 a1fb55598e93f8ec7 |  |
 | P17a | landed | expert | shipped | a9eaba4cdcfba157c a907ca73ec82e4b1e |  |
-| P30 | dispatchable | expert | shipped |  |  |
+| P30 | in progress | expert | shipped | a264f1f053ebbce95 |  |
 | P31 | dispatchable | mechanical | shipped |  |  |
 | P32 | dispatchable | expert | shipped |  |  |
 | P33 | dispatchable | mechanical | shipped |  |  |
@@ -44,8 +44,8 @@
 | P36 | dispatchable | mechanical | shipped |  |  |
 | P37 | dispatchable | expert | shipped |  |  |
 | P38 | dispatchable | mechanical | shipped |  |  |
-| P39 | dispatchable | mechanical | persistent |  |  |
-| P40 | dispatchable | expert | persistent |  |  |
-| P41 | dispatchable | mechanical | persistent |  |  |
+| P39 | in progress | mechanical | persistent | ae58a8f33722c7f51 |  |
+| P40 | in progress | expert | persistent | a58f5b0c48edf337e |  |
+| P41 | landed | mechanical | persistent | a0351cc7bc6bb7ce9 |  |
 | P42 | dispatchable | expert | shipped |  |  |
 | P43 | dispatchable | mechanical | persistent |  |  |
