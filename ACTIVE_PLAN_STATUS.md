@@ -29,7 +29,7 @@
 | P23 | landed | expert | shipped | ab85e5e2d26a85fa8 |  |
 | P24 | landed | mechanical | persistent | aa6f618addef581a5 |  |
 | P25 | landed | mechanical | shipped | a1bb35af54d42e4eb |  |
-| P26 | dispatchable | mechanical | shipped |  |  |
+| P26 | landed | mechanical | shipped | ad4ee7ce304f66c97 |  |
 | P27 | dispatchable | expert | persistent |  |  |
 | P28 | dispatchable | expert | persistent |  |  |
 | P29 | dispatchable | expert | persistent |  |  |
