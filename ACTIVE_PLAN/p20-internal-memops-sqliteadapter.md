@@ -29,7 +29,33 @@
   - New `sqliteadaptertest`, holding the corruption hook.
   - `ProposeRecall` calls `scoring.ProposeFromIndex`.
   - Shared logic is called, never copied: `memops`, `index`, `verify`, `dedup`, `opstate` and the
-    directive reader.
+    directive reader. Logic both adapters need is extracted from the git adapter and called by
+    both:
+    - in `memops` (`memops_records.go`): `DayIndexOf`, `NextThreadID`, `NextProjectID`,
+      `DefaultProjectMeta`, `ResolveProject`, `ThreadBody`, `RestoredThread`, and also
+      `ThreadFilter.Match`, `ClearedOpTurn`, and the event-log action constants and renderers;
+    - `opstate/paths.go`;
+    - `directive/seed.go`, and `directive/entrymax.go` (moved from `structcheck`);
+    - `eventlog/lifecycle.go` (`LifecycleEvents`).
+
+    `store.NextThreadID` and `NextProjectID` stay only as one-line wrappers over the `memops`
+    functions.
+  - `backend.SQLite` (`"sqlite"`) and a `backend.Open` branch to `sqliteadapter.New` land here,
+    because `memopstest.Run` opens a backend by name. Detection, the marker, the refusals,
+    `init` and the `cmd` cases stay in P21. Until P21, a store with no setting opens as git, and
+    nothing outside tests creates a SQLite store.
+  - The leaf's "Recovery", "Day seal" and "Cold storage" paragraphs state what this package
+    implements:
+    - derived tables rebuilt before the history copy;
+    - one day sealed per poll, matching the git backend;
+    - lifecycle reads best-effort;
+    - standalone archival labelled with today's day;
+    - restore leaves the tracked-file index empty;
+    - a malformed journal kept raw;
+    - records stored as JSON text;
+    - no `recovery.unrepairable` line.
+  - `Reconcile` completes a torn final event-log line through `internal/eventlog`, as SPEC
+    §4.5.8 requires of both backends. The draft that came back from execution lacked this.
   - No crash points yet; they are P22.
 - **Commit body:**
   - the vetting record;

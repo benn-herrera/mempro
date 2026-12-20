@@ -5,7 +5,7 @@ SQLite database in the store directory. The git-backed file backend stays the de
 backends give the memory logic the same guarantees:
 - a turn's writes land together or not at all;
 - a crash loses at most one turn;
-- each completed day is sealed into permanent history once;
+- each day rollover seals the day before it into permanent history at most once;
 - archived threads restore against an integrity hash.
 
 Both pass the same checks: one port contract suite, the crash-recovery scenarios and

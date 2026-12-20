@@ -36,6 +36,11 @@ backends (see "Module map"), with `recovery/` and `.recall-cache/`. There is no 
 - Current-state tables hold what the git backend's working tree holds: the thread registry, thread
   metadata, excerpts, the tracked-file index and content, projects, archive entries, and the
   derived symbol and project-digest tables. They are mutable working state.
+- Each record is stored as JSON text in the record shape the git backend's files carry (the
+  `memops` types' JSON field names), beside the key columns its queries use. Both backends then
+  hand the port one serialization, and the `sqlite3` shell reads a record's fields with
+  `json_extract`. `CheckDerivedState` names drift as `<db>#symbols` and `<db>#digests/<project
+  id>`.
 - Change tracking uses a store-wide write sequence:
   - every current-state row carries the sequence number of its last write;
   - a removed row's table and key go into a removals table, with the sequence number of the
@@ -70,24 +75,33 @@ A write made while no journal is armed commits on its own.
 `Reconcile` then reads the journal:
 - a journal whose turn is the last committed turn is redundant and is truncated;
 - any other non-empty journal is a torn turn: its bytes are preserved as a recovery artifact,
-  reported as `recovery.journal-recovered`, and truncated.
+  reported as `recovery.journal-recovered`, and truncated. A journal with no well-formed record
+  is kept raw, as `recovery/torn-journal-<sha8>.jsonl`.
+
+`Reconcile` also completes a torn final line of the event log through `internal/eventlog`, as
+under the git backend (SPEC §4.5.8). It emits no `recovery.unrepairable`: archival commits its
+entry and its history rows in one transaction, so no crash leaves an archive entry to repair. A
+corrupted entry is refused at restore and reported by `Verify`.
 
 Derived tables are rebuilt when a commit has landed since the last rebuild. That is the git
 backend's derived-stale rule, so composition reads the same digests under both backends.
 
-**Day seal.** `MaybeDayBarrier` seals each completed, unsealed day in one transaction, in this
-order:
+**Day seal.** Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
+unsealed. That is the git backend's barrier, so the two backends seal the same days and write the
+same `store.day-sealed` lines. The seal runs in one transaction, in this order:
 1. archival under size pressure (`memops.SelectArchivalCandidates`);
 2. tracked-file retention (`dedup.Retain`);
-3. into the history tables:
+3. rebuild the derived tables, so the rebuilt rows reach history in the next step;
+4. into the history tables:
    - insert every current-state row whose sequence number exceeds the last seal's (tracked-file
      index and content excepted);
    - insert a tombstone for every entry in the removals table whose key has a history row;
    - clear the removals table;
    - insert the bytes of each directive file that differs from its latest history row;
-4. record the day's lifecycle events, read from the sealed day's event log the way the git backend
-   derives its tags, in a table keyed by kind, id and event;
-5. rebuild the derived tables;
+5. record the day's lifecycle events, read from the sealed day's event log the way the git backend
+   derives its tags (`internal/eventlog`), in a table keyed by kind, id and event. The seal's own
+   `archive.archived` lines are written after it commits, so they are recorded at the next seal.
+   An unreadable log is warned about and does not refuse the seal, as under the git backend;
 6. check registry integrity;
 7. insert the day row with the sequence number reached; its uniqueness seals each day at most once.
 
@@ -99,12 +113,17 @@ integrity check rolls the seal back and refuses the open, naming the check (SPEC
    so its latest values are sealed (capture before removal);
 2. appends an archive entry carrying an integrity hash, SHA-256 over the thread's records in a
    canonical serialization;
-3. deletes the thread's current rows, which the removals table records and step 3 of the seal
+3. deletes the thread's current rows, which the removals table records and step 4 of the seal
    turns into tombstones.
+
+An archival outside a day seal (an `ArchiveThreads` call) runs the same steps in its own
+transaction, and labels the history rows it captures with the current clock day.
 
 `RecoverThread` reads the thread's latest history rows before its tombstones and recomputes the
 hash. On a mismatch it refuses (`ErrArchiveIntegrity`); otherwise it re-inserts the rows in state
-`wip`.
+`wip`. The thread's tracked-file index and content are not restored: they never enter history
+(SPEC §3.9.1), and file content a thread no longer keeps is not mempro's to recover (SPEC §3.8.3).
+The thread restarts with an empty tracked-file index.
 
 **Determinism.** Every list query orders by the key the port documents. No SQL time function is
 called: timestamps come from `internal/clock`.

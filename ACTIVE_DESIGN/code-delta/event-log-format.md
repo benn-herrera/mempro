@@ -11,9 +11,11 @@
   only for a dirty tree ignores changes confined to `logs/` (ARCHITECTURE "Commit cadence",
   "Log-only changes").
 - The git backend keeps its `recovery.*` and `barrier.*` lines.
-- The SQLite backend emits `recovery.journal-recovered` and `recovery.unrepairable` where SPEC
-  §4.5.8 requires them, and the `archive.*`, `dedup.*`, `project.created` and `workset.warning`
-  lines the git backend emits for the same events.
+- The SQLite backend emits `recovery.journal-recovered` where SPEC §4.5.8 requires it, and the
+  `archive.*`, `dedup.*`, `project.created` and `workset.warning` lines the git backend emits for
+  the same events. It never emits `recovery.unrepairable`: SPEC §4.5.8 requires that line for an
+  archive entry that recovery cannot repair, and SQLite's archival is one transaction, so it
+  leaves none ("SQLite backend", "Recovery").
 
 **TEST:**
 - New, in the contract suite — the scripted sequence's `store.*` lines carry the adapter's backend

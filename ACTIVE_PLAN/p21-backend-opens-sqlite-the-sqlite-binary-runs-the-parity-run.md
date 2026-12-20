@@ -8,9 +8,15 @@
   - [Acceptance-run mechanics](../ACTIVE_DESIGN/code-delta/acceptance-run-mechanics.md): the parity
     run.
 - **Scope:**
-  - `backend` gains the `sqlite` name and the `mempro.db` marker. A directory holding
-    `mempro.db` and either git marker refuses.
-  - `backend.Open` opens `sqliteadapter`, and `init` creates the store with its `Init`.
+  - `backend` already has the `sqlite` name and the `backend.Open` branch (P20). It gains the
+    `mempro.db` marker and detection: a directory holding `mempro.db` and either git marker
+    refuses.
+  - `init` creates a SQLite store with its `Init`.
+  - A missing database (an empty store directory under the `sqlite` setting) is not an error for
+    `HomeFormat`. It reads as "no store yet" (`found == false`), as under git. So `mempro version`,
+    which never fails on a broken store (SPEC §4.1), and `mempro thread show` behave as they do
+    on a git home with no store. A case in the P6 binary tests runs `version` on an empty
+    directory under the `sqlite` setting and expects exit 0.
   - The SQLite cases are added to the binary tests from P6 and P11.
   - `cmd/thread_test.go`'s seeded-thread and unknown-id cases (P17a) also run under the SQLite
     backend. They fail on a verb that reads `spine.jsonl` directly.

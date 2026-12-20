@@ -12,8 +12,8 @@ repository**.
 **Becomes:**
 
 ```
-Policy: **a turn's writes reach a commit point together at turn close; each completed day is sealed
-once into permanent history**, the store's day-grain career record. How each backend commits:
+Policy: **a turn's writes reach a commit point together at turn close; each day rollover seals the
+day before it into permanent history at most once**, the store's day-grain career record. How each backend commits:
 ARCHITECTURE "Commit cadence" (git) and "SQLite backend".
 ```
 

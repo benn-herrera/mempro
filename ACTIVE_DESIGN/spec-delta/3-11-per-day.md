@@ -23,8 +23,10 @@ repository is written only at day rollover, apart from crash recovery ([§4.5.8]
 ```
 #### Per-day
 
-The day rollover seals each completed day into permanent history exactly once (an empty day is still
-sealed), together with the day's archival ([§3.8](../3.8-cold-storage/index.md)). Integrity checks run once a day: the
+The day rollover seals the day before the day it runs on into permanent history, at most once (an
+empty day is still sealed). When no rollover ran for several days, their content is folded into
+that one seal, so permanent history grows by at most one sealed day a day. The seal lands
+together with the day's archival ([§3.8](../3.8-cold-storage/index.md)). Integrity checks run once a day: the
 sealed day passes thread registry integrity validation, and the rollover leaves derived records fresh.
 
 **Checkpoint.** A mempro **checkpoint** is a commit point taken at a clean service-run stop and after a

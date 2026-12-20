@@ -33,7 +33,8 @@ the adapter.
 
 **Durability is the adapter's.** The port says what the memory logic needs: a turn's writes commit
 together (`JournalTurn`, `CommitTurn`, `ReleaseTurn`), an open recovers to the last commit point
-(`Reconcile`), completed days are sealed into permanent history once each (`MaybeDayBarrier`), and
+(`Reconcile`), each day rollover seals the day before it into permanent history at most once, a gap
+of days folded into that one seal (`MaybeDayBarrier`), and
 archived threads restore against an integrity hash (`ArchiveThreads`, `RecoverThread`). It never
 names the mechanism: git repositories, commits and trees are the git backend's, transactions the
 SQLite backend's.
