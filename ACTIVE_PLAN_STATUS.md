@@ -37,7 +37,7 @@
 | P17a | landed | expert | shipped | a9eaba4cdcfba157c a907ca73ec82e4b1e |  |
 | P30 | landed | expert | shipped | a264f1f053ebbce95 |  |
 | P31 | landed | mechanical | shipped | a64c2ef1a5292fa58 |  |
-| P32 | dispatchable | expert | shipped |  |  |
+| P32 | landed | expert | shipped | abc1c354a4ef3b01e |  |
 | P33 | dispatchable | mechanical | shipped |  |  |
 | P34 | dispatchable | expert | shipped |  |  |
 | P35 | dispatchable | expert | shipped |  |  |

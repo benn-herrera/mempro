@@ -87,7 +87,7 @@ func (a *Adapter) JournalTurn(ctx context.Context, turnID string, kind memops.Tu
 
 // CommitTurn records the turn as the last committed one inside its
 // transaction, commits it, then truncates the journal. A turn that wrote
-// nothing has nothing to commit; its journal is still released.
+// nothing commits the record alone.
 func (a *Adapter) CommitTurn(ctx context.Context, turnID, reason string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -98,9 +98,44 @@ func (a *Adapter) CommitTurn(ctx context.Context, turnID, reason string) error {
 	if err := a.checkTurnScope(turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: CommitTurn %s: %w", turnID, err)
 	}
-	if err := a.commitTx(ctx, turnID); err != nil {
+	a.mu.Lock()
+	err := a.commitTx(ctx, turnID)
+	a.mu.Unlock()
+	if err != nil {
 		return fmt.Errorf("sqliteadapter: CommitTurn %s: %w", turnID, err)
 	}
+	return a.finishCommit(turnID)
+}
+
+// commitTx commits the turn's transaction, opening one if the turn wrote
+// nothing, with turnID as the last committed turn, and disarms the turn.
+// The caller holds a.mu, so no write lands between the commit and the
+// disarm: a write after it commits on its own, and the journal truncate
+// that follows can drop no later turn's records, since JournalTurn refuses
+// a new turn until then.
+func (a *Adapter) commitTx(ctx context.Context, turnID string) error {
+	tx := a.tx
+	a.tx = nil
+	if tx == nil {
+		var err error
+		if tx, err = a.begin(ctx, "turn:"+turnID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE store_state SET last_turn = ?, commit_day = ?", turnID, today()); err != nil {
+		return errors.Join(fmt.Errorf("record turn: %w", err), rollback(tx))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if a.armed == turnID {
+		a.armed = ""
+	}
+	return nil
+}
+
+// finishCommit logs a committed turn and truncates its journal.
+func (a *Adapter) finishCommit(turnID string) error {
 	crashpoint.At(cpCommitPostCommit)
 	if err := a.logStore(memops.StoreTurnCommitted, "turn="+turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: CommitTurn %s: log: %w", turnID, err)
@@ -108,39 +143,17 @@ func (a *Adapter) CommitTurn(ctx context.Context, turnID, reason string) error {
 	return a.release(turnID, "CommitTurn")
 }
 
-// commitTx commits the open turn's transaction, if any, with turnID as the
-// last committed turn.
-func (a *Adapter) commitTx(ctx context.Context, turnID string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.tx == nil {
-		return nil
-	}
-	tx := a.tx
-	a.tx = nil
-	if _, err := tx.ExecContext(ctx, "UPDATE store_state SET last_turn = ?, commit_day = ?", turnID, today()); err != nil {
-		return errors.Join(fmt.Errorf("record turn: %w", err), rollback(tx))
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-	return nil
-}
-
-// release truncates the journal, ending the turn's scope.
+// release truncates the journal.
 func (a *Adapter) release(turnID, verb string) error {
 	if err := opstate.TruncateJournal(a.journal()); err != nil {
 		return fmt.Errorf("sqliteadapter: %s %s: truncate journal: %w", verb, turnID, err)
 	}
-	a.mu.Lock()
-	a.armed = ""
-	a.mu.Unlock()
 	return nil
 }
 
 // ReleaseTurn ends an aborted turn: a transaction holding writes is
-// committed through CommitTurn, as the git backend falls back to it;
-// otherwise the journal is truncated.
+// committed as CommitTurn commits it, as the git backend falls back to
+// CommitTurn; otherwise the turn is disarmed and the journal truncated.
 func (a *Adapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -153,9 +166,18 @@ func (a *Adapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	}
 	a.mu.Lock()
 	wrote := a.tx != nil
+	var err error
+	if wrote {
+		err = a.commitTx(ctx, turnID)
+	} else if a.armed == turnID {
+		a.armed = ""
+	}
 	a.mu.Unlock()
 	if wrote {
-		return a.CommitTurn(ctx, turnID, "aborted")
+		if err != nil {
+			return fmt.Errorf("sqliteadapter: CommitTurn %s: %w", turnID, err)
+		}
+		return a.finishCommit(turnID)
 	}
 	if err := a.logStore(memops.StoreTurnReleased, "turn="+turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: ReleaseTurn %s: log: %w", turnID, err)

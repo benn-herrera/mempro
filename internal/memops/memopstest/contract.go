@@ -43,6 +43,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("RestoreSealVerify", func(t *testing.T) { restoreSealVerify(t, b) })
 	t.Run("TornTurn", func(t *testing.T) { tornTurn(t, b) })
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
+	t.Run("TurnOutlivesWriteContext", func(t *testing.T) { turnOutlivesWriteContext(t, b) })
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
 	t.Run("SealAnchoredOnCommittedTurns", func(t *testing.T) { sealAnchoredOnCommittedTurns(t, b) })
@@ -491,6 +492,45 @@ func committedTurn(t *testing.T, b Backend) {
 	}
 	if !rep.Quiet() || rep.PreservedTurn != "" {
 		t.Errorf("Reconcile after a committed turn reported a repair: %+v", rep)
+	}
+}
+
+// turnOutlivesWriteContext: a turn whose first write's context is
+// cancelled once the write returns, then committed on another context,
+// keeps the write across a reopen. Fails on a turn transaction bound to
+// its first write's context, which the cancel rolls back.
+func turnOutlivesWriteContext(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	ops := openReady(t, b.Name, dir)
+	const turnID = "outliving-turn"
+	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte("prompt "+turnID)); err != nil {
+		t.Fatalf("JournalTurn: %v", err)
+	}
+	id, err := ops.NextThreadID(ctx)
+	if err != nil {
+		t.Fatalf("NextThreadID: %v", err)
+	}
+	writeCtx, cancel := context.WithCancel(ctx)
+	err = ops.CreateThread(writeCtx, threadWrite(id, projects[0], 1, "written in "+turnID))
+	cancel()
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	if err := ops.CommitTurn(context.Background(), turnID, "contract"); err != nil {
+		t.Fatalf("CommitTurn: %v", err)
+	}
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	if _, err := reopened.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if _, found, err := reopened.FindThread(ctx, id); err != nil || !found {
+		t.Errorf("committed turn's thread %s: found=%v err=%v, want present", id, found, err)
 	}
 }
 

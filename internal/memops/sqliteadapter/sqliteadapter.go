@@ -141,7 +141,11 @@ func (a *Adapter) write(ctx context.Context, op string, fn func(q querier) error
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.tx == nil && a.armed != "" {
-		tx, err := a.begin(ctx, "turn:"+a.armed)
+		// The turn's transaction lives until CommitTurn, ReleaseTurn or
+		// Reconcile ends the turn, not as long as this one write's call:
+		// database/sql rolls a transaction back when its BeginTx context
+		// is cancelled.
+		tx, err := a.begin(context.WithoutCancel(ctx), "turn:"+a.armed)
 		if err != nil {
 			return err
 		}
@@ -152,8 +156,10 @@ func (a *Adapter) write(ctx context.Context, op string, fn func(q querier) error
 			return fmt.Errorf("sqliteadapter: savepoint: %w", err)
 		}
 		if err := fn(a.tx); err != nil {
+			// The undo must run even when ctx's cancellation failed fn;
+			// otherwise the turn's transaction keeps fn's partial changes.
 			for _, undo := range []string{"ROLLBACK TO write", "RELEASE write"} {
-				if _, rerr := a.tx.ExecContext(ctx, undo); rerr != nil {
+				if _, rerr := a.tx.ExecContext(context.WithoutCancel(ctx), undo); rerr != nil {
 					return errors.Join(err, fmt.Errorf("sqliteadapter: roll back write: %w", rerr))
 				}
 			}
