@@ -1,3 +1,6 @@
+// Package verify holds the record-level structural checks of
+// `mempro verify`: pure functions over SpineRecord and ProjectMeta
+// values. Walking a store's files is the backend's job.
 package verify
 
 import (
@@ -43,7 +46,7 @@ func CheckSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 			report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "project",
 				Message: fmt.Sprintf("project %q does not match %s", rec.Project, memops.ProjectIDPattern.String())})
 		case !knownProjects[rec.Project]:
-			// Mirror index.Check policy: missing meta.json is a warning, not an error.
+			// Mirror index.BuildDigests policy: missing meta.json is a warning, not an error.
 			report.Warnings = append(report.Warnings, memops.VerifyFinding{Path: loc, Field: "project",
 				Message: fmt.Sprintf("missing meta.json for %s; using default display_name", rec.Project)})
 		}
@@ -117,7 +120,7 @@ func CheckProjectMeta(report *memops.VerifyReport, loc, dirName string, meta mem
 	switch {
 	case meta.ID == "":
 		report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "id", Message: "id is empty"})
-	case !isProjectDirName(meta.ID):
+	case !IsProjectDirName(meta.ID):
 		report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "id",
 			Message: fmt.Sprintf("id %q does not match %s and is not prj_default", meta.ID, memops.ProjectIDPattern.String())})
 	case meta.ID != dirName:
@@ -177,8 +180,8 @@ func validThreadState(s memops.ThreadState) bool {
 	return false
 }
 
-// isProjectDirName reports whether name is a recognized project id:
+// IsProjectDirName reports whether name is a recognized project id:
 // /^prj_\d+$/ or the reserved "prj_default" handle.
-func isProjectDirName(name string) bool {
+func IsProjectDirName(name string) bool {
 	return name == memops.DefaultProjectID || memops.ProjectIDPattern.MatchString(name)
 }

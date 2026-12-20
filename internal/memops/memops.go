@@ -258,7 +258,7 @@ type MemoryOps interface {
 	// adapter it might POST to a /derived/rebuild endpoint. The
 	// application doesn't distinguish — derived state is substrate-
 	// internal and the adapter decides how to materialize it.
-	// Folds in index.Rebuild.
+	// The git backend folds in derived.Rebuild.
 	//
 	// ALT: callers may want a fine-grained "rebuild only this
 	// project's digest" variant; v0.1 has no such caller, so the
@@ -267,7 +267,7 @@ type MemoryOps interface {
 
 	// CheckDerivedState computes what RegenerateDerivedState would
 	// write and compares it to what is currently materialized, reporting
-	// any drift. Never mutates. Folds in index.Check.
+	// any drift. Never mutates. The git backend folds in derived.Check.
 	CheckDerivedState(ctx context.Context, opts IndexBuildOptions) (CheckResult, error)
 
 	// ---------- Session working set ----------
@@ -518,7 +518,7 @@ type MemoryOps interface {
 	// against its integrity hash, and returns a report. Errors-or-drift in the
 	// report drive non-zero exit codes; the returned error itself
 	// signals an I/O or programming failure that prevented validation
-	// from completing. Folds in verify.Verify.
+	// from completing. The git backend folds in structcheck.Verify.
 	Verify(ctx context.Context) (VerifyReport, error)
 
 	// ResolveActiveProject resolves the active project from the

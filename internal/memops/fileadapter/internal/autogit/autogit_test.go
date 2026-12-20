@@ -10,7 +10,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // scaffoldHome stands up a fresh MEMPRO_HOME under t.TempDir() and

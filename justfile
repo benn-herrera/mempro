@@ -275,7 +275,8 @@ test-cache-why pkg run='.': build recall-madlibs
 #   internal/memops/fileadapter has real shared state but a 229s
 #     single-goroutine suite; it IS instrumented, as a linked dependency of
 #     the packages above under their concurrent tests.
-#   internal/turn, internal/store, internal/index, internal/crashpoint:
+#   internal/turn, internal/memops/fileadapter/internal/store, internal/index,
+#   internal/crashpoint:
 #     checked and rejected — no non-test goroutine, no concurrent test.
 RACEPKGS := "./internal/recall/measure/... ./internal/model/... \
              ./internal/eventlog/... ./internal/metrics/... ./internal/log/... \
@@ -407,7 +408,7 @@ bench pkg='./internal/memops/fileadapter' bench_re='BenchmarkProposeRecall': bui
 # repo root.
 PROFILE_DIR := env_var_or_default("PROFILE_DIR", BINDIR + "/profiles")
 
-#   just bench-profile ./internal/autogit 'BenchmarkTurnCommit/addpaths/N=16000$' commit16k 10s
+#   just bench-profile ./internal/memops/fileadapter/internal/autogit 'BenchmarkTurnCommit/addpaths/N=16000$' commit16k 10s
 #   just pprof -top bin/profiles/commit16k.cpu.pprof
 #
 # CPU-profile benchmarks into PROFILE_DIR/<name>.cpu.pprof.

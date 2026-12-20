@@ -9,17 +9,17 @@ import (
 	"slices"
 	"testing"
 
-	"mempro/internal/autogit"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
 )
 
 // Tests for the crash-stability port surface: JournalTurn's scope-open
 // side effect (the marker-into-journal fold), CommitTurn's
 // trailer/truncate ordering, and the Reconcile delegation. The recovery
-// state machine itself is covered in internal/recovery; these verify
+// state machine itself is covered in package recovery; these verify
 // the adapter's wiring and contracts.
 
 func TestJournalTurn_FirstAppendOpensScope(t *testing.T) {

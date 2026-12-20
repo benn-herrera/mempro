@@ -12,7 +12,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	gitindex "github.com/go-git/go-git/v5/plumbing/format/index"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // TestAddPaths_MatchesPerPathAdd stages one write set two ways over the

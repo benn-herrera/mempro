@@ -12,7 +12,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // This file holds the worktree-state observable, ResetHard (the single

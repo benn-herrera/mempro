@@ -21,8 +21,8 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/recall/scoring"
-	"mempro/internal/store"
 )
 
 // benchThreadCounts is the live-thread sweep. Production caps the live

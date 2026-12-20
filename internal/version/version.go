@@ -12,8 +12,8 @@
 //
 // # Leaf package
 //
-// This package imports only the standard library. internal/store,
-// internal/memops, internal/eventlog and cmd/ import it; it imports none
+// This package imports only the standard library.
+// internal/memops/fileadapter/internal/store, internal/memops, internal/eventlog and cmd/ import it; it imports none
 // of them. Keeping it a leaf is what lets the substrate stamp a version
 // without dragging the substrate into every consumer of the version.
 package version

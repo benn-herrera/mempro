@@ -1,9 +1,12 @@
-package index
-
+// Package derived reads and writes the git backend's derived files
+// (symbols.jsonl and projects/prj_<n>/digest.json), regenerating them
+// from canonical sources through internal/index.
+//
 // Top-level entry points for `mempro index rebuild` and
 // `mempro index check`. The two share the same build pipeline; check
 // is rebuild-with-no-writes plus a per-file comparison against what is
 // currently on disk.
+package derived
 
 import (
 	"bytes"
@@ -15,8 +18,9 @@ import (
 	"sort"
 	"sync"
 
+	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // rebuildFaultInjector, when installed, is applied to the symbol set every
@@ -30,14 +34,14 @@ import (
 // (not build-tagged) for the crashpoint seam's bit-rot reason.
 var (
 	faultMu              sync.Mutex
-	rebuildFaultInjector func([]SymbolRecord) []SymbolRecord
+	rebuildFaultInjector func([]index.SymbolRecord) []index.SymbolRecord
 )
 
 // SetRebuildFaultInjector installs fn as the test-only rebuild fault
 // injector and returns a restore closure a test should defer. Passing nil
 // clears it. Guarded so it is race-clean under -race even when other
 // packages' tests drive Rebuild concurrently.
-func SetRebuildFaultInjector(fn func([]SymbolRecord) []SymbolRecord) (restore func()) {
+func SetRebuildFaultInjector(fn func([]index.SymbolRecord) []index.SymbolRecord) (restore func()) {
 	faultMu.Lock()
 	prev := rebuildFaultInjector
 	rebuildFaultInjector = fn
@@ -49,7 +53,7 @@ func SetRebuildFaultInjector(fn func([]SymbolRecord) []SymbolRecord) (restore fu
 	}
 }
 
-func currentFaultInjector() func([]SymbolRecord) []SymbolRecord {
+func currentFaultInjector() func([]index.SymbolRecord) []index.SymbolRecord {
 	faultMu.Lock()
 	defer faultMu.Unlock()
 	return rebuildFaultInjector
@@ -184,7 +188,7 @@ func Check(paths store.MemproPaths, opts Options) (memops.CheckResult, error) {
 
 // plan holds the in-memory result of running the build pipeline.
 type plan struct {
-	symbols []SymbolRecord
+	symbols []index.SymbolRecord
 	digests map[string]memops.ProjectDigest
 }
 
@@ -197,8 +201,8 @@ func buildPlan(paths store.MemproPaths, warnf func(format string, args ...any)) 
 	if err != nil {
 		return plan{}, fmt.Errorf("load thread frontmatter: %w", err)
 	}
-	syms := BuildSymbols(spine, threads)
-	digs, err := BuildDigests(spine, loadSpineProjectMetas(paths, spine, warnf), warnf)
+	syms := index.BuildSymbols(spine, threads)
+	digs, err := index.BuildDigests(spine, loadSpineProjectMetas(paths, spine, warnf), warnf)
 	if err != nil {
 		return plan{}, fmt.Errorf("build digests: %w", err)
 	}
@@ -236,8 +240,8 @@ func loadSpineProjectMetas(paths store.MemproPaths, spine []memops.SpineRecord, 
 
 // ReadSymbols reads a symbols.jsonl file. A missing file is treated as an
 // empty index.
-func ReadSymbols(path string) ([]SymbolRecord, error) {
-	records, err := store.ReadJSONL[SymbolRecord](path)
+func ReadSymbols(path string) ([]index.SymbolRecord, error) {
+	records, err := store.ReadJSONL[index.SymbolRecord](path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -245,8 +249,8 @@ func ReadSymbols(path string) ([]SymbolRecord, error) {
 }
 
 // writeSymbols writes a symbols.jsonl file, sorted by symbol.
-func writeSymbols(path string, records []SymbolRecord) error {
-	return store.WriteJSONL(path, records, func(r SymbolRecord) string { return r.Symbol })
+func writeSymbols(path string, records []index.SymbolRecord) error {
+	return store.WriteJSONL(path, records, func(r index.SymbolRecord) string { return r.Symbol })
 }
 
 // WriteDigest writes a single digest atomically to
@@ -289,8 +293,8 @@ func encodeDigestJSON(d memops.ProjectDigest) ([]byte, error) {
 // `check` can compare without disk round-trips. Duplicate-symbol
 // detection happens here too — BuildSymbols guarantees uniqueness, but
 // being explicit keeps the layer contracted.
-func encodeSymbolsJSONL(records []SymbolRecord) ([]byte, error) {
-	sorted := make([]SymbolRecord, len(records))
+func encodeSymbolsJSONL(records []index.SymbolRecord) ([]byte, error) {
+	sorted := make([]index.SymbolRecord, len(records))
 	copy(sorted, records)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Symbol < sorted[j].Symbol })
 

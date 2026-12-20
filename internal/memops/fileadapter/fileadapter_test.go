@@ -17,10 +17,10 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
-	"mempro/internal/autogit"
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // pinClock freezes clock.Timeline at a fixed instant for the duration of the
@@ -54,7 +54,7 @@ func rfc3339Now() string {
 	return clock.Timeline().UTC().Format(time.RFC3339)
 }
 
-// validSpine returns a SpineRecord that satisfies verify.Verify's
+// validSpine returns a SpineRecord that satisfies structcheck.Verify's
 // minimum schema (4 anchors, RFC3339 timestamps, valid state, present
 // project). The adapter does not enforce these — but a few tests cross
 // into Verify, which does.

@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // Every state-machine cell is exercised against a synthetic on-disk

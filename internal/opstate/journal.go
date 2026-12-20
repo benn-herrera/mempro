@@ -217,7 +217,7 @@ func ScanJournal(path string) (records []JournalRecord, torn int, err error) {
 //     commit. If power loss resurrects the pre-truncate bytes, the
 //     journal's first record carries T and HEADTURN==T — exactly cell
 //     5's redundant-journal case: truncate again, zero loss (proof test:
-//     TestCell5_ResurrectedTruncatedJournal in internal/recovery).
+//     TestCell5_ResurrectedTruncatedJournal in internal/memops/fileadapter/internal/recovery).
 //   - The truncate cannot stay unsynced past the NEXT turn's first
 //     canonical write: turn T+1's prompt append (AppendJournal) fsyncs
 //     the file, which makes the truncate AND the new first record

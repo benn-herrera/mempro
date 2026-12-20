@@ -12,11 +12,11 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
-	"mempro/internal/store"
-	"mempro/internal/verify"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/store"
+	"mempro/internal/memops/fileadapter/internal/structcheck"
 )
 
 // Archival stamp repair (cell 9) and the cell-12 verify gate.
@@ -275,7 +275,7 @@ func treeHasPath(c *object.Commit, path string) (bool, error) {
 // derived Drift is expected on a legacy home and is rebuilt immediately
 // after the adopt.
 func verifyStructural(paths store.MemproPaths) (memops.VerifyReport, error) {
-	return verify.Verify(paths, verify.VerifyOptions{Quiet: true})
+	return structcheck.Verify(paths, structcheck.VerifyOptions{Quiet: true})
 }
 
 func plural(n int) string {

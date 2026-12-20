@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"mempro/internal/autogit"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // headHash is a test helper returning the current HEAD commit hash.

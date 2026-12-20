@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // sortMetas returns metas sorted by ID for order-independent comparison.

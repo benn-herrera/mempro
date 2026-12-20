@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 func TestIndexEntryCount(t *testing.T) {

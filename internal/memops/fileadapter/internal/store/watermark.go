@@ -17,7 +17,7 @@ import (
 // only meaningful when the worktree is clean — a dirty worktree means
 // canonical state has moved past every commit, so the reader (recovery)
 // must treat derived as stale regardless of the watermark. That rule
-// lives in internal/recovery; this file is the path-and-bytes primitive,
+// lives in package recovery; this file is the path-and-bytes primitive,
 // matching marker.go.
 
 // WriteDerivedWatermark atomically records commitHash as the commit the

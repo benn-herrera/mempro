@@ -12,7 +12,7 @@ import (
 // and verification result shapes. The domain data-model types
 // (SpineRecord, ThreadMeta, Thread, ProjectMeta, the symbol/state enums,
 // the sentinel errors) are real definitions in memops_model.go: the port owns its domain
-// types outright. internal/store and the adapters depend on memops for
+// types outright. The adapters and their storage packages depend on memops for
 // them — the dependency arrow runs substrate → port, the correct
 // direction for ports-and-adapters.
 
@@ -420,7 +420,7 @@ func BudgetForCeiling(tokenCeiling int) Budget {
 // ---------- Symbol index ----------
 
 // IndexBuildOptions configures RebuildSymbolIndex / CheckSymbolIndex.
-// Promoted from index.Options.
+// Promoted from the git backend's derived.Options.
 type IndexBuildOptions struct {
 	// Quiet suppresses progress logging regardless of Logger.
 	Quiet bool

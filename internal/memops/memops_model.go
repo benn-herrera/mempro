@@ -9,8 +9,8 @@ import (
 // owns outright: the spine/thread/project records, the symbol and
 // state enums, and the sentinel errors.
 //
-// These types are the port's contract. The substrate (internal/store)
-// and its adapters depend on memops for them — the abstraction owns its
+// These types are the port's contract. The substrate (the adapters'
+// storage packages) and its adapters depend on memops for them — the abstraction owns its
 // own data model, and the dependency arrow runs substrate → port.
 
 // ---------- Thread / symbol state enums ----------

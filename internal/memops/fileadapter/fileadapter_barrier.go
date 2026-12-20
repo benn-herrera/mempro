@@ -14,15 +14,15 @@ import (
 
 	"github.com/go-git/go-git/v5"
 
-	"mempro/internal/autogit"
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
-	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
-	"mempro/internal/verify"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
+	"mempro/internal/memops/fileadapter/internal/structcheck"
 )
 
 // The day barrier — homed HERE, in the adapter: it
@@ -52,7 +52,7 @@ import (
 //	B4  nuke .git-daily
 //	B5  re-init daily + Mempro-Turn-less baseline commit → H_d
 //	B6  stamp watermark = H_d; assert derived-fresh (the
-//	    once-a-day index.Check); clear marker
+//	    once-a-day derived.Check); clear marker
 //
 // Only B1/B2 mutate primary; B4/B5 are pure daily-DB lifecycle; B3/B6
 // touch derived + watermark (operational, disposable). The worktree is
@@ -312,7 +312,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	// near-no-op; it is load-bearing on the archival-skipped + overnight-
 	// hand-edit path. Re-stamps the watermark against the pre-nuke daily
 	// HEAD (or skips the stamp when daily is already gone — completion).
-	if err := recovery.RebuildDerived(ctx, a.paths, index.Options{Quiet: true}); err != nil {
+	if err := recovery.RebuildDerived(ctx, a.paths, derived.Options{Quiet: true}); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: rebuild derived: %w", err)
 	}
 	crashpoint.At(cpBarrierPostRebuild)
@@ -346,7 +346,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	// B6 — stamp watermark = baseline (cross-barrier continuity:
 	// without this every post-barrier open would see daily HEAD !=
 	// watermark and spuriously full-rebuild), then assert derived-fresh
-	// (the once-a-day index.Check).
+	// (the once-a-day derived.Check).
 	if err := store.WriteDerivedWatermark(a.paths, baseline); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: stamp watermark: %w", err)
 	}
@@ -446,7 +446,7 @@ func (a *FileAdapter) dayCommit(ctx context.Context, day int, res *memops.DayBar
 		// left. Re-assert; quarantine-and-proceed on failure — a pure
 		// WORKTREE repair (restore source == HEAD), so HEAD stays the
 		// day-commit and no primary commit is minted.
-		rep, verr := verify.Verify(a.paths, verify.VerifyOptions{Quiet: true})
+		rep, verr := structcheck.Verify(a.paths, structcheck.VerifyOptions{Quiet: true})
 		if verr != nil {
 			return fmt.Errorf("fileadapter: day barrier: re-verify spine: %w", verr)
 		}
@@ -463,7 +463,7 @@ func (a *FileAdapter) dayCommit(ctx context.Context, day int, res *memops.DayBar
 	if err := autogit.Add(ctx, a.paths, autogit.Primary, "."); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: stage day-commit: %w", err)
 	}
-	rep, verr := verify.Verify(a.paths, verify.VerifyOptions{Quiet: true})
+	rep, verr := structcheck.Verify(a.paths, structcheck.VerifyOptions{Quiet: true})
 	if verr != nil {
 		return fmt.Errorf("fileadapter: day barrier: verify spine: %w", verr)
 	}
@@ -557,7 +557,7 @@ func (a *FileAdapter) spineQuarantineRepair(ctx context.Context, findings []memo
 	// The single re-run: re-verify the repaired worktree —
 	// structural errors only, same rationale as dayCommit's gate
 	// (derived drift belongs to B3/B6).
-	rep, verr := verify.Verify(a.paths, verify.VerifyOptions{Quiet: true})
+	rep, verr := structcheck.Verify(a.paths, structcheck.VerifyOptions{Quiet: true})
 	if verr != nil {
 		return fmt.Errorf("fileadapter: day barrier: post-repair verify: %w", verr)
 	}
@@ -599,7 +599,7 @@ func trackedStoreThread(rel string) (string, bool) {
 // HEAD may hold stale — so the offending bytes are quarantined and removed
 // and the rebuild is what restores consistency.
 func (a *FileAdapter) assertDerivedFresh(ctx context.Context, recovering bool) error {
-	check, err := index.Check(a.paths, index.Options{Quiet: true})
+	check, err := derived.Check(a.paths, derived.Options{Quiet: true})
 	if err != nil {
 		return fmt.Errorf("fileadapter: day barrier: derived assert: %w", err)
 	}
@@ -622,10 +622,10 @@ func (a *FileAdapter) assertDerivedFresh(ctx context.Context, recovering bool) e
 		a.barrierQuarantineDir = q.relDir()
 		a.logBarrier("quarantined", fmt.Sprintf("paths=%d dir=%s", len(q.moved), q.relDir()))
 	}
-	if err := recovery.RebuildDerived(ctx, a.paths, index.Options{Quiet: true}); err != nil {
+	if err := recovery.RebuildDerived(ctx, a.paths, derived.Options{Quiet: true}); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: rebuild after quarantine: %w", err)
 	}
-	check, err = index.Check(a.paths, index.Options{Quiet: true})
+	check, err = derived.Check(a.paths, derived.Options{Quiet: true})
 	if err != nil {
 		return fmt.Errorf("fileadapter: day barrier: derived re-assert: %w", err)
 	}
@@ -644,8 +644,8 @@ func (a *FileAdapter) assertDerivedFresh(ctx context.Context, recovering bool) e
 // findingRel maps a verify/check finding path onto a home-relative,
 // slash-separated file path suitable for quarantineAndRemove / Checkout: a
 // "file[line]" location loses its bracket suffix, and an ABSOLUTE path (as
-// index.Check emits for symbols.jsonl — paths.Symbols is absolute, unlike
-// verify.Verify's already-relative findings) is made relative to the home.
+// derived.Check emits for symbols.jsonl — paths.Symbols is absolute, unlike
+// structcheck.Verify's already-relative findings) is made relative to the home.
 // A path that names no real file maps to "" (unquarantinable — the caller
 // skips it).
 func (a *FileAdapter) findingRel(p string) string {

@@ -550,7 +550,7 @@ long path fails the day-commit's thread registry integrity check.
 
 ### `digest.json` is tracked in both repositories.
 The managed gitignore block
-(`internal/store/init.go` `seedGitignoreBody`) ignores `symbols.jsonl` as derived but not
+(`internal/memops/fileadapter/internal/store/init.go` `seedGitignoreBody`) ignores `symbols.jsonl` as derived but not
 `projects/prj_<n>/digest.json`, so the day-commit step captures each digest before the
 derived-rebuild step refreshes it, and a history-repository commit can pair a `spine.jsonl` with
 a stale digest. Quarantine-and-proceed treats derived files as absent from history-repository
@@ -626,8 +626,8 @@ Accepted while the file adapter is the only one; revisit when a second adapter
 arrives. (ARCHITECTURE "Port-and-adapter at the memory store boundary".)
 
 ### "Six-month" phrasings in Go comments.
-Comments in `internal/memops`, `internal/autogit`,
-`internal/clock`, `internal/store` and `internal/scenarios/sim` still say six-month; the
+Comments in `internal/memops`, `internal/memops/fileadapter/internal/autogit`,
+`internal/clock`, `internal/memops/fileadapter/internal/store` and `internal/scenarios/sim` still say six-month; the
 acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
 
 ### `last_active` is never refreshed.
@@ -664,8 +664,8 @@ on the symbolic and embedding signals alone (ARCHITECTURE "The model drafts, det
 writes").
 
 ### Event-log rotation.
-`mempro init` creates `logs/archive/` (`internal/store/init.go`)
-and startup recovery leaves it alone (`internal/recovery/logs.go`), but nothing rotates logs
+`mempro init` creates `logs/archive/` (`internal/memops/fileadapter/internal/store/init.go`)
+and startup recovery leaves it alone (`internal/memops/fileadapter/internal/recovery/logs.go`), but nothing rotates logs
 into it. Intended layout: monthly gzipped tarballs of logs older than 90 days
 (`logs/archive/YYYY-MM.tar.gz`), which would be the store's only non-text file and needs a
 storage class.

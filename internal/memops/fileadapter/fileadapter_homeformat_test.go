@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/version"
 )
 

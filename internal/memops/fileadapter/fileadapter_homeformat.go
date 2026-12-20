@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // Home on-disk format stamp. The file substrate keeps it in

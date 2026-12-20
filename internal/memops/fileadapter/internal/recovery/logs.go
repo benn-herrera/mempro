@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"mempro/internal/autogit"
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // Filesystem phases of recovery: the log-tail heal, the unconditional

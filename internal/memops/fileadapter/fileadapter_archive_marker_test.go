@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"mempro/internal/crashpoint"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // Tests for the op=archival / op=sleep marker scopes: ArchiveThreads runs

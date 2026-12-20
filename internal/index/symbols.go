@@ -1,5 +1,6 @@
-// Package index regenerates the derived files (symbols.jsonl and
-// projects/prj_<n>/digest.json) from canonical sources.
+// Package index derives the symbol index (symbols.jsonl records) and
+// the per-project digests from canonical records. It is pure: reading
+// and writing the files is the git backend's derived package.
 //
 // Symbol-index build: for each normalized symbol, aggregate the threads
 // in which it appears, distinguishing the "anchor" relation (curator-

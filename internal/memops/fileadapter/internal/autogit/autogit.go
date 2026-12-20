@@ -19,10 +19,10 @@
 // isolation (no system git required), context-cancellation support,
 // and typed errors.
 //
-// The package sits above internal/store, internal/index, and
-// internal/verify in the layering: it composes substrate operations
+// The package sits above store, derived and structcheck in the
+// layering: it composes substrate operations
 // (paths only — no other store-state knowledge) with policy checks
-// (index.Check, verify.Verify). store/init.go uses go-git directly for
+// (derived.Check, structcheck.Verify). store/init.go uses go-git directly for
 // the initial commit because that path has no canonical state to
 // validate yet — adding a dependency from store to autogit would
 // introduce a layering cycle for no benefit.
@@ -47,11 +47,11 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
-	"mempro/internal/index"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/store"
-	"mempro/internal/verify"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
+	"mempro/internal/memops/fileadapter/internal/structcheck"
 )
 
 // GitCheckFlags is the bitmask of systemic validation checks runnable
@@ -61,10 +61,10 @@ type GitCheckFlags uint64
 
 const (
 	// CheckDerivedFresh verifies symbols.jsonl and per-project digest.json
-	// are up to date with canonical sources. Wraps index.Check.
+	// are up to date with canonical sources. Wraps derived.Check.
 	CheckDerivedFresh GitCheckFlags = 1 << iota
 
-	// CheckSpineIntegrity wraps verify.Verify in full structural-
+	// CheckSpineIntegrity wraps structcheck.Verify in full structural-
 	// validation mode: schema bounds, ID uniqueness, RFC3339 timestamps,
 	// anchor cardinality, project references resolve.
 	CheckSpineIntegrity
@@ -852,7 +852,7 @@ func applyFlags(ctx context.Context, paths store.MemproPaths, flags GitCheckFlag
 func runCheck(paths store.MemproPaths, flag GitCheckFlags) error {
 	switch flag {
 	case CheckDerivedFresh:
-		res, err := index.Check(paths, index.Options{Quiet: true})
+		res, err := derived.Check(paths, derived.Options{Quiet: true})
 		if err != nil {
 			return fmt.Errorf("CheckDerivedFresh: %w", err)
 		}
@@ -862,7 +862,7 @@ func runCheck(paths store.MemproPaths, flag GitCheckFlags) error {
 		}
 		return nil
 	case CheckSpineIntegrity:
-		report, err := verify.Verify(paths, verify.VerifyOptions{Quiet: true})
+		report, err := structcheck.Verify(paths, structcheck.VerifyOptions{Quiet: true})
 		if err != nil {
 			return fmt.Errorf("CheckSpineIntegrity: %w", err)
 		}

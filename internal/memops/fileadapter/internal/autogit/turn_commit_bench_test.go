@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // BenchmarkTurnCommit times the per-turn daily commit CommitTurn makes —

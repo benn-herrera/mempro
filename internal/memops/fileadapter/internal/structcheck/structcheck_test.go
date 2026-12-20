@@ -1,4 +1,4 @@
-package verify
+package structcheck
 
 import (
 	"encoding/json"
@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // hasGit skips the test if git isn't on PATH (store.Init's git step
@@ -87,12 +87,12 @@ func writeSpine(t *testing.T, paths store.MemproPaths, recs []memops.SpineRecord
 	}
 }
 
-// rebuild runs index.Rebuild quietly so the derived-files comparison
+// rebuild runs derived.Rebuild quietly so the derived-files comparison
 // in Verify starts clean.
 func rebuild(t *testing.T, paths store.MemproPaths) {
 	t.Helper()
-	if err := index.Rebuild(paths, index.Options{Quiet: true}); err != nil {
-		t.Fatalf("index.Rebuild: %v", err)
+	if err := derived.Rebuild(paths, derived.Options{Quiet: true}); err != nil {
+		t.Fatalf("derived.Rebuild: %v", err)
 	}
 }
 
@@ -295,7 +295,7 @@ func TestVerifyProjectReference(t *testing.T) {
 		rec := validRecord("thr_1")
 		rec.Project = "prj_5"
 		writeSpine(t, paths, []memops.SpineRecord{rec})
-		// index.Rebuild auto-creates projects/prj_5/digest.json (it
+		// derived.Rebuild auto-creates projects/prj_5/digest.json (it
 		// groups by project), but does not create a meta.json. That's
 		// the scenario this test targets.
 		rebuild(t, paths)

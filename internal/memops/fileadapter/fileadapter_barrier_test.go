@@ -16,15 +16,16 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
-	"mempro/internal/autogit"
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/dedup"
 	"mempro/internal/eventlog"
 	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // Barrier fixtures — mid-barrier on-disk states constructed on synthetic
@@ -147,7 +148,7 @@ func assertBarrierTerminal(t *testing.T, a *FileAdapter, day int) {
 	if err != nil || !present || wm != dailyHead {
 		t.Errorf("watermark = (%q,%v,%v), want daily HEAD %s", wm, present, err, dailyHead)
 	}
-	if check, err := index.Check(a.paths, index.Options{Quiet: true}); err != nil || !check.OK() {
+	if check, err := derived.Check(a.paths, derived.Options{Quiet: true}); err != nil || !check.OK() {
 		t.Errorf("derived not fresh after barrier: err=%v drifts=%+v (F5)", err, check.Drifts)
 	}
 	if _, present, err := store.ReadMarker(a.paths); err != nil || present {
@@ -1339,7 +1340,7 @@ func TestBarrier_PersistentSpineBreak(t *testing.T) {
 		t.Errorf("quarantined spine not byte-exact")
 	}
 	// The live spine is restored to a spine-good version.
-	if check, err := index.Check(b.paths, index.Options{Quiet: true}); err != nil || !check.OK() {
+	if check, err := derived.Check(b.paths, derived.Options{Quiet: true}); err != nil || !check.OK() {
 		t.Errorf("derived not fresh after quarantine-and-proceed: %v %+v", err, check.Drifts)
 	}
 	if n := dayCommitCount(t, b, day); n != 1 {
@@ -1371,7 +1372,7 @@ func TestBarrier_PersistentSpineBreak(t *testing.T) {
 }
 
 // TestBarrier_PersistentDerivedBreak pins the quarantine-and-proceed
-// posture for a PERSISTENT B6 CheckDerivedFresh failure. A rebuild fault (index.SetRebuildFaultInjector) makes every
+// posture for a PERSISTENT B6 CheckDerivedFresh failure. A rebuild fault (derived.SetRebuildFaultInjector) makes every
 // derived rebuild emit a bogus symbol Check never recomputes, so the drift
 // survives both B3's rebuild AND B6's post-quarantine rebuild — the only way
 // to reach the derived quarantine path, since ordinary derived corruption is
@@ -1386,7 +1387,7 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 	ctx := context.Background()
 
 	bogus := index.SymbolRecord{Symbol: "__crash_matrix_bogus__", Threads: []string{"thr_1"}}
-	corrupt := index.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
+	corrupt := derived.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
 		return append(append([]index.SymbolRecord{}, s...), bogus)
 	})
 
@@ -1439,7 +1440,7 @@ func TestBarrier_PersistentDerivedBreak(t *testing.T) {
 	// the barrier converges.
 	corrupt()
 	remaining := 1
-	oneShot := index.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
+	oneShot := derived.SetRebuildFaultInjector(func(s []index.SymbolRecord) []index.SymbolRecord {
 		if remaining > 0 {
 			remaining--
 			return append(append([]index.SymbolRecord{}, s...), bogus)

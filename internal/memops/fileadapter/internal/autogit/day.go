@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // DayIndexOf is the single-clock day derivation the barrier and the

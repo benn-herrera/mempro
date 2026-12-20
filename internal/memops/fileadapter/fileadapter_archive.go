@@ -11,14 +11,14 @@ import (
 
 	"github.com/go-git/go-git/v5"
 
-	"mempro/internal/autogit"
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // Crashpoints for the archival crash matrix: the op=archival marker scope
@@ -41,7 +41,7 @@ var (
 )
 
 // Recoverable git-based archival. This file holds the batch
-// ArchiveThreads and RecoverThread — the first callers of internal/autogit
+// ArchiveThreads and RecoverThread — the first callers of autogit
 // from the adapter.
 //
 // Archival event vocabulary on the substrate event log:
@@ -374,7 +374,7 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	}
 
 	// (1, cont.) Freshen derived state BEFORE the capture commit. The
-	// capture pre-flag CheckSpineIntegrity (verify.Verify) treats a stale
+	// capture pre-flag CheckSpineIntegrity (structcheck.Verify) treats a stale
 	// symbols.jsonl / missing digest.json as drift and would reject the
 	// commit; regenerating first makes the pre-mutation state genuinely
 	// consistent. In production this is a no-op (derived is kept fresh per

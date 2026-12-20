@@ -8,12 +8,12 @@ import (
 
 	"github.com/go-git/go-git/v5"
 
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
 )
 
 // Crash-stability port surface: Reconcile /

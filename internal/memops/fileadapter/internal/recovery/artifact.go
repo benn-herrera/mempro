@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // Preserve+surface of journaled turn content (SOLUTION principle 7).

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // looseObjectCount counts loose object files under .git/objects — every

@@ -54,7 +54,7 @@ type InitOptions struct {
 // Git is managed in-process via go-git: `git init` plus the bootstrap
 // "mempro init" commit run on the home tree. No git binary is
 // required on $PATH. Substrate validation for autonomic git operations
-// post-init runs through internal/autogit's GitCheckFlags bitmask —
+// post-init runs through autogit's GitCheckFlags bitmask —
 // not through a git pre-commit hook.
 func Init(paths MemproPaths, opts InitOptions) error {
 	logf := func(format string, args ...any) {
@@ -173,7 +173,7 @@ func Init(paths MemproPaths, opts InitOptions) error {
 	// cell-12's verify-gated adopt are the discriminators, and an
 	// Init-minted daily baseline would blind them — it commits un-adopted
 	// legacy content into a clean-looking daily, skipping the cell-12
-	// structural gate, and turns the benign-morning index.Check
+	// structural gate, and turns the benign-morning derived.Check
 	// stamp-only path into a spurious full rebuild. No code path observes
 	// a daily-less substrate either way: the open sequence is Init →
 	// Reconcile, and Reconcile's morning-init/adopt rows mint the daily
@@ -433,7 +433,7 @@ func initialCommitIfEmpty(repo *git.Repository, logf func(format string, args ..
 // kicks in so a freshly-initialized tempdir with no git config still
 // produces a valid commit.
 //
-// Used by store.Init for the bootstrap commit and by internal/autogit
+// Used by store.Init for the bootstrap commit and by autogit
 // for every subsequent commit; consolidating here keeps the default
 // identity defined in exactly one place.
 func CommitSignature(repo *git.Repository) *object.Signature {

@@ -11,8 +11,10 @@ package scenarios
 //     + 7 archiveBatch points; the archival + barrier fixtures;
 //     TestTurnCrash_ReconcileConverges names the cells a recovered turn
 //     must never re-enter),
-//     internal/recovery (the cell walks + the reentry arming loop),
-//     internal/store (the WriteFileAtomic torn-write/pre-rename arming).
+//     internal/memops/fileadapter/internal/recovery (the cell walks + the
+//     reentry arming loop),
+//     internal/memops/fileadapter/internal/store (the WriteFileAtomic
+//     torn-write/pre-rename arming).
 //   - INTEGRATION grade lives HERE: the W-TURN family driven through the
 //     real turn pipeline (turn.RunWithInfo), which is the only way to prove
 //     the turn/journal/commit crashpoints are correctly PLACED — that a real

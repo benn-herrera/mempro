@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 const recordAt = "2026-05-18T12:00:00Z"

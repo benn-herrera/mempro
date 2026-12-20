@@ -122,13 +122,13 @@ import (
 	"fmt"
 	"strings"
 
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
-	"mempro/internal/index"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // Cell names reported in RecoveryReport.CellsHit. Stable identifiers —
@@ -491,7 +491,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 				// home's derived state is untrusted by definition. (The
 				// watermark stamp happens inside morning-init below; the
 				// rebuild here cannot stamp a daily that does not exist yet.)
-				if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
+				if err := RebuildDerived(ctx, paths, derived.Options{Quiet: true}); err != nil {
 					return rep, nil, fmt.Errorf("recovery: legacy rebuild: %w", err)
 				}
 				rep.DerivedRebuilt = true
@@ -511,7 +511,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		}
 		// The one-time full rebuild — a never-reconciled home's derived
 		// state is untrusted by definition (see the daily-missing arm).
-		if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
+		if err := RebuildDerived(ctx, paths, derived.Options{Quiet: true}); err != nil {
 			return rep, nil, fmt.Errorf("recovery: legacy rebuild: %w", err)
 		}
 		rep.DerivedRebuilt = true
@@ -575,7 +575,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 			return rep, nil, fmt.Errorf("recovery: re-read watermark: %w", err)
 		}
 		if !wmNowPresent || wmNow != headNow {
-			if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
+			if err := RebuildDerived(ctx, paths, derived.Options{Quiet: true}); err != nil {
 				return rep, nil, fmt.Errorf("recovery: rebuild derived: %w", err)
 			}
 			rep.DerivedRebuilt = true

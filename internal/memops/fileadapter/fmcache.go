@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // frontmatterCache is an in-memory, write-through cache of parsed thread

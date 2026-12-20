@@ -1,19 +1,13 @@
 // Package fileadapter implements memops.MemoryOps against mempro's
 // canonical file substrate (JSONL + markdown + YAML frontmatter + TOML
-// providers + git on ~/.mempro/). Delegates to internal/store,
-// internal/index, internal/recall/scoring, internal/workset,
-// internal/verify, and internal/eventlog.
+// providers + git on ~/.mempro/). Delegates to its own storage packages
+// under internal/ (store, autogit, recovery, derived, structcheck),
+// internal/recall/scoring, internal/workset, and internal/eventlog.
 //
 // This is the v0.1 adapter. Future substrate adapters (SQLite,
 // network-backed, in-memory simulation) implement memops.MemoryOps from
 // scratch against their own storage; nothing here is intended to be
 // reusable by them.
-//
-// # Caller migration is out of scope here (Phase A.2)
-//
-// This package is added alongside the existing application packages
-// (internal/turn, internal/recall/measure, internal/workset) that still
-// call internal/store directly. Caller migration happens in A.3+.
 package fileadapter
 
 import (
@@ -29,13 +23,13 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/directive"
 	"mempro/internal/eventlog"
-	"mempro/internal/index"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
+	"mempro/internal/memops/fileadapter/internal/structcheck"
 	"mempro/internal/opstate"
 	"mempro/internal/recall/scoring"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
-	"mempro/internal/verify"
 )
 
 // FileAdapter is the file-backed implementation of memops.MemoryOps.
@@ -592,15 +586,15 @@ func (a *FileAdapter) CheckDerivedState(ctx context.Context, opts memops.IndexBu
 	if err := ctx.Err(); err != nil {
 		return memops.CheckResult{}, err
 	}
-	result, err := index.Check(a.paths, indexOptionsFromMemops(opts))
+	result, err := derived.Check(a.paths, indexOptionsFromMemops(opts))
 	if err != nil {
 		return memops.CheckResult{}, fmt.Errorf("fileadapter: check derived state: %w", err)
 	}
 	return result, nil
 }
 
-func indexOptionsFromMemops(o memops.IndexBuildOptions) index.Options {
-	return index.Options{
+func indexOptionsFromMemops(o memops.IndexBuildOptions) derived.Options {
+	return derived.Options{
 		Quiet:  o.Quiet,
 		Logger: o.Logger,
 		Warner: o.Warner,
@@ -723,7 +717,7 @@ func (a *FileAdapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 	if err := ctx.Err(); err != nil {
 		return memops.VerifyReport{}, err
 	}
-	report, err := verify.Verify(a.paths, verify.VerifyOptions{})
+	report, err := structcheck.Verify(a.paths, structcheck.VerifyOptions{})
 	if err != nil {
 		return memops.VerifyReport{}, fmt.Errorf("fileadapter: verify: %w", err)
 	}

@@ -17,11 +17,11 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/objfile"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"mempro/internal/autogit"
-	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/recovery"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // CorruptArchivedBytes rewrites, in place, the bytes of one file the
@@ -170,7 +170,7 @@ func CorruptSymbolIndex(dir string) error {
 // IndexedSymbols returns the symbols the store's derived symbol index
 // holds, in index order.
 func IndexedSymbols(dir string) ([]string, error) {
-	records, err := index.ReadSymbols(store.PathsForHome(dir).Symbols)
+	records, err := derived.ReadSymbols(store.PathsForHome(dir).Symbols)
 	if err != nil {
 		return nil, fmt.Errorf("fileadaptertest: read symbol index: %w", err)
 	}

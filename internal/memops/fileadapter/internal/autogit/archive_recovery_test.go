@@ -13,7 +13,7 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // pinClock freezes clock.Timeline at a fixed instant for the duration of

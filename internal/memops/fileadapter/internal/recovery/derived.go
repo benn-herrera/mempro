@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"mempro/internal/autogit"
-	"mempro/internal/index"
 	pnlog "mempro/internal/log"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // RebuildDerived is THE derived-state regeneration path: it rebuilds
@@ -37,11 +37,11 @@ import (
 // half-created — e.g. mid-morning-init, or the scenario harness's bare
 // homes) rebuilds and skips the stamp: no watermark is strictly slower
 // at next open, never wrong.
-func RebuildDerived(ctx context.Context, paths store.MemproPaths, opts index.Options) error {
+func RebuildDerived(ctx context.Context, paths store.MemproPaths, opts derived.Options) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := index.Rebuild(paths, opts); err != nil {
+	if err := derived.Rebuild(paths, opts); err != nil {
 		return err
 	}
 	head, err := autogit.HeadHash(ctx, paths, autogit.Daily)

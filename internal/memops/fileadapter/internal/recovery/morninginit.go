@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
-	"mempro/internal/index"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/autogit"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
 )
 
 // Morning-init: the daily-DB birth primitive — exactly the barrier's
@@ -33,7 +33,7 @@ var (
 //
 // Watermark honesty: the watermark claims "derived was built against
 // this daily commit", so MorningInit stamps directly only when derived
-// is genuinely fresh (index.Check clean); otherwise it runs
+// is genuinely fresh (derived.Check clean); otherwise it runs
 // RebuildDerived — which rebuilds and stamps the same baseline hash.
 // This is the "full rebuild runs iff derived is stale vs the reborn
 // baseline" rule, and the watermark migration path: a stale
@@ -63,7 +63,7 @@ func MorningInit(ctx context.Context, paths store.MemproPaths) (baselineHash str
 	}
 	crashpoint.At(cpMorningInitPostBaseline)
 
-	res, err := index.Check(paths, index.Options{Quiet: true})
+	res, err := derived.Check(paths, derived.Options{Quiet: true})
 	if err != nil {
 		return baselineHash, false, fmt.Errorf("check derived: %w", err)
 	}
@@ -76,7 +76,7 @@ func MorningInit(ctx context.Context, paths store.MemproPaths) (baselineHash str
 	// Stale (the benign-morning "iff stale" arm / R2→R3b transition):
 	// rebuild, which re-stamps the watermark against daily HEAD — the
 	// baseline just committed.
-	if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
+	if err := RebuildDerived(ctx, paths, derived.Options{Quiet: true}); err != nil {
 		return baselineHash, true, fmt.Errorf("rebuild derived: %w", err)
 	}
 	return baselineHash, true, nil

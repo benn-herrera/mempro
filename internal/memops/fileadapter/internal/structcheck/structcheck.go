@@ -1,15 +1,15 @@
-// Package verify implements `mempro verify` — a read-only structural
-// validation pass over the canonical state in $MEMPRO_HOME. It checks
-// SpineRecord and ProjectMeta hard limits (CheckSpine and
-// CheckProjectMeta, pure functions over records), cross-references
-// between them, and delegates derived-file drift detection to
-// internal/index.Check.
+// Package structcheck implements the git backend's `mempro verify` — a
+// read-only structural validation pass over the canonical state in
+// $MEMPRO_HOME. It checks SpineRecord and ProjectMeta hard limits
+// (verify.CheckSpine and verify.CheckProjectMeta, pure functions over
+// records), cross-references between them, and delegates derived-file
+// drift detection to derived.Check.
 //
 // Verify is non-mutating: it never writes a file, never invokes git,
 // and never touches the LLM. Findings are returned as a
 // memops.VerifyReport; the caller (cmd/verify.go) decides on exit code
 // and output formatting.
-package verify
+package structcheck
 
 import (
 	"bufio"
@@ -24,9 +24,10 @@ import (
 	"strings"
 
 	"mempro/internal/directive"
-	"mempro/internal/index"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/fileadapter/internal/derived"
+	"mempro/internal/memops/fileadapter/internal/store"
+	"mempro/internal/verify"
 )
 
 // VerifyOptions configures Verify. A nil Logger is silent; Quiet
@@ -68,7 +69,7 @@ func Verify(paths store.MemproPaths, opts VerifyOptions) (memops.VerifyReport, e
 	}
 
 	knownProjects := loadKnownProjects(paths.ProjectsDir)
-	CheckSpine(&report, spine, entryMax, knownProjects)
+	verify.CheckSpine(&report, spine, entryMax, knownProjects)
 
 	// Project meta: validate every projects/prj_<n>/meta.json that exists.
 	checkProjectMetas(&report, paths.ProjectsDir)
@@ -82,9 +83,9 @@ func Verify(paths store.MemproPaths, opts VerifyOptions) (memops.VerifyReport, e
 	checkFolios(&report, paths, spine)
 	checkTrackedFiles(&report, paths, spine)
 
-	// Index drift: delegate to internal/index.
-	idxOpts := index.Options{Quiet: true}
-	chk, ierr := index.Check(paths, idxOpts)
+	// Index drift: delegate to derived.
+	idxOpts := derived.Options{Quiet: true}
+	chk, ierr := derived.Check(paths, idxOpts)
 	if ierr != nil {
 		return memops.VerifyReport{}, fmt.Errorf("verify: index check: %w", ierr)
 	}
@@ -297,7 +298,7 @@ func loadKnownProjects(projectsDir string) map[string]bool {
 		if !e.IsDir() {
 			continue
 		}
-		if !isProjectDirName(e.Name()) {
+		if !verify.IsProjectDirName(e.Name()) {
 			continue
 		}
 		metaPath := filepath.Join(projectsDir, e.Name(), store.ProjectMetaFileName)
@@ -329,7 +330,7 @@ func checkProjectMetas(report *memops.VerifyReport, projectsDir string) {
 	sort.Strings(names)
 
 	for _, name := range names {
-		if !isProjectDirName(name) {
+		if !verify.IsProjectDirName(name) {
 			// Out-of-pattern directories under projects/ are unusual
 			// but not strictly fatal — surface as a warning.
 			report.Warnings = append(report.Warnings, memops.VerifyFinding{
@@ -363,7 +364,7 @@ func checkProjectMetas(report *memops.VerifyReport, projectsDir string) {
 			})
 			continue
 		}
-		CheckProjectMeta(report, loc, name, meta)
+		verify.CheckProjectMeta(report, loc, name, meta)
 	}
 }
 
