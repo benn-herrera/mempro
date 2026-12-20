@@ -67,7 +67,7 @@ const (
 
 // ---------- Spine / thread records ----------
 
-// SpineRecord is one line of spine.jsonl. The canonical record
+// SpineRecord is one thread registry record. The canonical record
 // of a thread's identity, recall surface, and engagement bookkeeping.
 type SpineRecord struct {
 	ID string `json:"id"`

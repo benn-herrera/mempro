@@ -82,8 +82,8 @@ type Delta struct {
 // (which mirrors the spine fields), and the new turn's excerpt.
 //
 // The three are kept distinct on the port surface because they map to
-// different substrate concerns in the file adapter (spine.jsonl vs
-// thread.md metadata vs one turns/ excerpt file), and callers in
+// different store records (the thread registry record, the thread's
+// metadata, one turn excerpt), and callers in
 // internal/turn build them up side-by-side during turn close. Bundling
 // them into one struct at the call site is what eliminates the
 // historical three-parameter signature; the adapter's job is to
@@ -93,20 +93,18 @@ type Delta struct {
 // this; callers are responsible for keeping the two in sync at
 // construction.
 type ThreadWrite struct {
-	// Spine is the canonical index entry for the thread. Always written
-	// to spine.jsonl by the adapter.
+	// Spine is the canonical thread registry record for the thread.
+	// Always written by the adapter.
 	Spine SpineRecord
 
 	// Meta is the thread metadata block. Always written to the
-	// thread's metadata slot by the adapter (thread.md frontmatter in
-	// the file adapter).
+	// thread's metadata record by the adapter.
 	Meta ThreadMeta
 
 	// TurnExcerpt is the terse operational excerpt for the turn this
-	// write records. The adapter appends it as a new turn-excerpt file
-	// numbered by Meta.TurnCount (the recency-windowed turns/
-	// directory; see store.AppendThreadTurn). An empty TurnExcerpt is a
-	// meta-only update — it appends no turn file. The closure path uses
+	// write records. The adapter appends it as a new turn excerpt
+	// numbered by Meta.TurnCount. An empty TurnExcerpt is a
+	// meta-only update — it appends no turn excerpt. The closure path uses
 	// the empty form to rewrite metadata without recording a turn.
 	TurnExcerpt string
 }
@@ -432,7 +430,6 @@ func BudgetForCeiling(tokenCeiling int) Budget {
 // ---------- Symbol index ----------
 
 // IndexBuildOptions configures RebuildSymbolIndex / CheckSymbolIndex.
-// Promoted from the git backend's derived.Options.
 type IndexBuildOptions struct {
 	// Quiet suppresses progress logging regardless of Logger.
 	Quiet bool
@@ -611,7 +608,7 @@ func (r VerifyReport) HasErrors() bool {
 
 // VerifyFinding is one schema/constraint violation.
 type VerifyFinding struct {
-	// Path locates the file or record (e.g. "spine.jsonl[42]" or
+	// Path locates the file or record (e.g. "registry[42]" or
 	// "projects/prj_3/meta.json").
 	Path string
 	// Field names the offending field, if any.

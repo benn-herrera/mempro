@@ -183,7 +183,6 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	sc.RungLabel = label
 	sc.RungSeed = cfg.Seed
 	sc.RungSpan = d
-	sc.StoreBackend = *simStoreBackend
 	sc.Recaller = recaller
 	// Inference-in-loop: when a live chat client is supplied the
 	// harness drives turns against it instead of the scripted mock, and
@@ -257,10 +256,6 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 			}
 			h.Metrics.Record(scenarios.MetricBarrierDurationMs, float64(res.BarrierDuration.Microseconds())/1000.0)
 			h.Metrics.Record(scenarios.MetricDayCommitDurationMs, float64(res.DayCommitDuration.Microseconds())/1000.0)
-			h.Metrics.Record(scenarios.MetricMorningInitDurationMs, float64(res.MorningInitDuration.Microseconds())/1000.0)
-			h.Metrics.Record(scenarios.MetricDayCommitBytes, float64(res.DayCommitBytes))
-			h.Metrics.Record(scenarios.MetricDailyLooseObjects, float64(res.DailyLooseObjects))
-			h.Metrics.Record(scenarios.MetricDailyIndexEntries, float64(res.DailyIndexEntries))
 		}
 		daily.onDayClose(h, day, simDate)
 	}

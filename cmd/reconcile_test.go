@@ -1,17 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/opstate"
 )
 
@@ -33,7 +35,7 @@ func TestVerifyReconcilesUncleanHome(t *testing.T) {
 	if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
 	}
-	journal := fileadaptertest.TurnJournal(home)
+	journal := opstate.JournalPath(home)
 	// Precondition: the unclean shape is on disk (in-flight journal).
 	if owner, inFlight, err := opstate.JournalOwner(journal); err != nil || !inFlight || owner != "t7" {
 		t.Fatalf("precondition scope: owner=%q inFlight=%v err=%v", owner, inFlight, err)
@@ -48,18 +50,28 @@ func TestVerifyReconcilesUncleanHome(t *testing.T) {
 		t.Fatalf("journal after verify: records=%d torn=%d err=%v (want truncated)", len(recs), torn, err)
 	}
 	// The journaled bytes were preserved, not dropped.
-	entries, err := os.ReadDir(fileadaptertest.RecoveryDir(home))
+	entries, err := os.ReadDir(opstate.RecoveryDir(home))
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("recovery artifacts after verify: entries=%d err=%v (want preserved content)", len(entries), err)
 	}
 }
 
-// TestVerbRefusesUnreconcilableHome: a corrupt in-flight marker cannot be
-// read as "no op running" — Reconcile errors and the verb refuses to
-// operate rather than reading possibly-torn state.
+// TestVerbRefusesUnreconcilableHome: a store whose database cannot be
+// opened is refused by every verb that reads the store, which leaves the
+// database's bytes as they were. Fails on a verb that recreates or
+// overwrites the database.
 func TestVerbRefusesUnreconcilableHome(t *testing.T) {
-	_, home := memopstest.Open(t, backend.Default)
-	if err := fileadaptertest.CorruptOpMarker(home); err != nil {
+	home := t.TempDir()
+	_, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	if err := closeOps(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := sqliteadaptertest.CorruptDatabase(home); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(home, sqliteadapter.DBFile)
+	want, err := os.ReadFile(dbPath)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,8 +81,11 @@ func TestVerbRefusesUnreconcilableHome(t *testing.T) {
 		{"index", "rebuild"},
 		{"archive", "list"},
 	} {
-		if err := execCLI(home, args...); err == nil || !strings.Contains(err.Error(), "reconcile") {
-			t.Errorf("%v on unreconcilable home = %v, want reconcile refusal", args, err)
+		if err := execCLI(home, args...); err == nil {
+			t.Errorf("%v on a store that cannot be opened exited 0", args)
+		}
+		if got, err := os.ReadFile(dbPath); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%v changed the database (read err %v)", args, err)
 		}
 	}
 }

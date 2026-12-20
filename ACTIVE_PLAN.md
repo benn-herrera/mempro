@@ -140,6 +140,29 @@ Concurrency cap: 4.
       `internal/scenarios/invariants_test.go:154`, `internal/compose/compose_test.go:31`,
       `internal/turn/turn_test.go:29`, `cmd/store_backend_test.go:140`,
       `internal/memops/backend/backend.go:88` (all at `7793199`).
+    - `internal/turn/rollback.go:78` and the `internal/turn/turn.go` `newTurnID` and `TurnInfo`
+      comments: they say "store handle" and "the store's last committed turn" where they named
+      git and the commit trailer.
+  - **Recovery-report terms only the git backend set.** `memops.RecoveryReport.CellsHit` is
+    deleted: after this package no adapter sets it. `git grep -n 'CellsHit' 7793199 -- '*.go' ':!internal/memops/fileadapter'`
+    → `cmd/main.go:193`, `internal/memops/memops_recovery.go:52`, `:55`,
+    `internal/scenarios/restart.go:161`, `:165`, `internal/turn/pipeline_test.go:250`, `:434`.
+    The two `pipeline_test.go` reads go with the tests the Port-and-adapter entry deletes or
+    changes. The prose "cells hit" in the `memops_recovery.go` file comment (the "recovery
+    outcomes (cells hit, preserved content)" line) goes too; `git grep` for the identifier does
+    not find it.
+    - `cmd/main.go`: the recovery stderr line drops its "(cells: …)" part.
+    - `internal/scenarios/restart.go` `AssertPostRecovery`: after the recovering open it runs two
+      further reconciles, each asserting `Quiet()`. Delete `maxPasses`, `prevCells`, `stable` and
+      the "did not reach a stable reconcile classification" error. The function's doc comments
+      that speak of a stable fixed point or "two identical consecutive passes" say instead that
+      further reconciles are quiet.
+    - The `memops.ErrConflictingMarker` comment names the refusals that remain. A turn verb is
+      refused because a different turn's journal owns the scope. `Checkpoint`, `Consolidate`,
+      `ArchiveThreads` and `MaybeDayBarrier` are refused while any turn's journal owns it (each
+      calls `sqliteadapter`'s `checkNoInFlightScope`). The comment drops the archival and sleep
+      markers. The `RecoveryReport.ClearedOp` and `ClearedOpTurn` comments give `ClearedOp` as
+      `ClearedOpTurn` or `""`.
   - **Tests that open `backend.Default`.** `command grep -n 'Default\s*=' internal/memops/backend/backend.go`
     → `31:const Default = Git`. This package sets it to `SQLite`, so every test that opens
     `backend.Default` now runs under SQLite: `git grep -l 'backend.Default' -- '*.go' ':!internal/memops/fileadapter'`
@@ -217,6 +240,31 @@ Concurrency cap: 4.
   - Deleted: every test the entries name as pinning the git mechanism or comparing two backends,
     `internal/memops/backend/crossbackend_test.go` and `internal/scenarios/sim/sim_barrier_test.go`
     included; and the git-evidence assertions under "Tests that open `backend.Default`".
+  - Deleted here rather than in P2: `cmd/version_test.go` `TestUnversionedHomeIsAdoptedForward`.
+    It pins the adopt-forward path P2 deletes, and under SQLite its setup cannot produce an
+    unstamped store that the stamp accepts. No `sqliteadaptertest` hook replaces
+    `fileadaptertest.RemoveHomeFormat`; if the working tree holds one (the hook P1 added to
+    `sqliteadaptertest`), delete it.
+  - `internal/turn/checkpoint_test.go`: `TestCheckpoint_ThreadCreateCommitsOnce`,
+    `TestCheckpoint_CloseCommitsOnce` and `TestCheckpoint_CloseAndCreateCoalesceToOneCommit`
+    count `store.turn-committed` event-log lines. `sqliteadapter`'s `finishCommit` writes that
+    line once per commit, and `memopstest` `storeLines` reads it. The tests keep their
+    expectation of exactly one per turn, and fail on a pipeline that commits a turn zero times or
+    twice. `TestCheckpoint_SessionCloseBackstopIsNoOp` is deleted: `sqliteadapter`'s
+    `Adapter.Checkpoint` only logs `store.checkpoint` and never commits a turn, so no
+    implementation in the tree can fail it.
+  - Test support in `sqliteadaptertest`: the unexported helpers `execRows` and `withDB` serve
+    the hooks above. `CorruptTrackedIndex` and `CorruptSymbolIndex` insert a malformed row,
+    because the tests' stores hold no row to overwrite. Each test that uses them asserts that it
+    observes the corruption before the heal or warning it tests:
+    - `internal/compose/compose_test.go` `TestComposeWorkingSet_CorruptIndexWarnsAndRendersThread`
+      already does: its `workset.warning … thr_1` assertion fires only if the corrupt index was
+      read.
+    - `internal/scenarios/invariants_test.go` `TestVerifyIndexFresh_RebuildHealsDrift` gains a
+      pre-heal assertion. After `CorruptSymbolIndex` and before `VerifyIndexFresh`, `h.Ops.CheckDerivedState`
+      must return an error or a result with `!OK()`. It fails on a hook that corrupts nothing.
+  - `crashScenarioCoverage`: the `fs.applyEvents.preIndex` row goes with its point, which only
+    the deleted adapter registered.
 - **Baseline check** (pending the user's approval of the re-record), after the re-record and
   before the done-line. The mock simulation is deterministic per seed, and
   `git show -s --format=%b 8c4d3c9` → "Parity gate: STORE_BACKEND=sqlite sim-fidelity at 1d and
@@ -285,7 +333,7 @@ Concurrency cap: 4.
   - Changed: `writeHomeFormat` calls `sqliteadaptertest.SetHomeFormat`; the three tests using it
     keep their expectations.
   - Deleted: `TestHomeFormatMigrationChainReachesCurrent`, `TestUnversionedHomeFormatIsPinned`,
-    `TestStampHomeFormatAddsArchivePositions`, `TestUnversionedHomeIsAdoptedForward`.
+    `TestStampHomeFormatAddsArchivePositions` (P1 deleted `TestUnversionedHomeIsAdoptedForward`).
     `TestHomeFormatOfUnfinishedInit` is kept as is.
 - **Done-line:** `just test` passes, and the facts' first search returns nothing.
 

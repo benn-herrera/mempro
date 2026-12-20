@@ -17,21 +17,21 @@ var (
 
 var indexCmd = &cobra.Command{
 	Use:   "index",
-	Short: "manage derived files (symbols.jsonl, project digests)",
-	Long: `Operate on mempro's derived files (spec §2.1): symbols.jsonl
-and projects/prj_<n>/digest.json. Subcommands rebuild from canonical
-sources or check for drift.`,
+	Short: "manage derived records (the symbol index, project digests)",
+	Long: `Operate on mempro's derived records (the symbol index and each
+project's digest). Subcommands rebuild them from the authoritative
+records or check for drift.`,
 }
 
 var indexRebuildCmd = &cobra.Command{
 	Use:   "rebuild",
-	Short: "regenerate derived files from canonical sources",
-	Long: `Read spine.jsonl and rewrite symbols.jsonl plus per-project
-digest.json files atomically. Idempotent: a rebuild after a clean
-rebuild produces no changes.`,
+	Short: "regenerate derived records from the authoritative records",
+	Long: `Regenerate the derived records (the symbol index and each
+project's digest) from the authoritative records, atomically.
+Idempotent: a rebuild after a clean rebuild produces no changes.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		// Reconcile-first: rebuilding derived files from a torn
-		// canonical tree would bake crash debris into symbols.jsonl.
+		// Reconcile-first: rebuilding derived records from a torn
+		// turn would bake crash debris into the symbol index.
 		ops, err := reconciledOps()
 		if err != nil {
 			return err
@@ -47,9 +47,9 @@ rebuild produces no changes.`,
 
 var indexCheckCmd = &cobra.Command{
 	Use:   "check",
-	Short: "report drift between derived files and what rebuild would produce",
-	Long: `Compute what rebuild would produce and compare to what is on
-disk. Prints any drift to stdout. Exits 0 when all derived files match
+	Short: "report drift between derived records and what rebuild would produce",
+	Long: `Compute what rebuild would produce and compare to what the
+store holds. Prints any drift to stdout. Exits 0 when all derived records match
 the rebuild output; exits 1 when drift is detected. Never writes
 anything.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {

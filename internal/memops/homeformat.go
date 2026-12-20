@@ -17,8 +17,8 @@ import (
 // and refuses to open the home on error.
 //
 // ORDERING INVARIANT (load-bearing): the gate runs BEFORE Reconcile.
-// Reconcile is crash recovery — it resets the worktree to a recovery
-// point. Running it against a home whose layout this binary does not
+// Reconcile is crash recovery — it rolls back a torn turn and rebuilds
+// derived records. Running it against a home whose layout this binary does not
 // understand is exactly the wrong move: recovery would rearrange bytes it
 // cannot interpret. Read the stamp, gate, then reconcile.
 
@@ -38,8 +38,7 @@ var (
 // HomeFormatMigration is one registered step: it reads a home at format
 // From and leaves it at format To. The 1→2, 2→3 and 3→4 steps are
 // restamps only; they change no bytes. 4→5 is the first step that does:
-// the SQLite backend's stamp adds the archive entries' capture positions,
-// and the git backend's stamp is a restamp.
+// the stamp adds the archive entries' capture positions.
 type HomeFormatMigration struct{ From, To int }
 
 // homeFormatMigrations is the registry of steps, ascending by From.

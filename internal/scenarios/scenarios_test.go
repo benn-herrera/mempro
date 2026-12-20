@@ -13,7 +13,7 @@ import (
 
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/turn"
 )
@@ -700,7 +700,7 @@ func assertThreadHistorySymbolsExclude(threadID string, symbols []string) Invari
 }
 
 // assertSymbolIndexExcludes regenerates the persistent derived state
-// (symbols.jsonl) and asserts that none of the given normalized
+// (the symbol index) and asserts that none of the given normalized
 // symbols appear as a record. The regeneration is required because
 // the harness does not rebuild the index between operations; the
 // invariant call is the synchronization point.
@@ -709,7 +709,7 @@ func assertSymbolIndexExcludes(symbols []string) InvariantCheck {
 		if err := h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
 			return fmt.Errorf("assertSymbolIndexExcludes: RegenerateDerivedState: %w", err)
 		}
-		indexed, err := fileadaptertest.IndexedSymbols(h.RunHome)
+		indexed, err := sqliteadaptertest.IndexedSymbols(h.RunHome)
 		if err != nil {
 			return fmt.Errorf("assertSymbolIndexExcludes: %w", err)
 		}

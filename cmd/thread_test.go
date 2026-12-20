@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -30,95 +28,53 @@ func decodeJSON(t *testing.T, what string, data []byte) any {
 	return v
 }
 
-// spineLine returns the line of the git store's spine.jsonl whose id is id.
-func spineLine(t *testing.T, home, id string) []byte {
-	t.Helper()
-	f, err := os.Open(filepath.Join(home, "spine.jsonl"))
-	if err != nil {
-		t.Fatalf("open spine.jsonl: %v", err)
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var rec struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
-			t.Fatalf("decode spine.jsonl line %q: %v", sc.Text(), err)
-		}
-		if rec.ID == id {
-			return append([]byte(nil), sc.Bytes()...)
-		}
-	}
-	if err := sc.Err(); err != nil {
-		t.Fatalf("read spine.jsonl: %v", err)
-	}
-	t.Fatalf("spine.jsonl has no line for %s", id)
-	return nil
-}
-
 // TestThreadShowPrintsRecord fails on a verb that reads another thread,
-// or prints a different shape or several lines, and, under SQLite, on one
-// that reads spine.jsonl directly.
+// or prints a different shape or several lines.
 func TestThreadShowPrintsRecord(t *testing.T) {
-	for _, name := range []string{backend.Git, backend.SQLite} {
-		t.Run(name, func(t *testing.T) {
-			ops, home := memopstest.Open(t, name)
-			id := memopstest.SeedThread(t, ops, "prj_1", "first").Spine.ID
-			memopstest.SeedThread(t, ops, "prj_1", "second")
+	ops, home := memopstest.Open(t, backend.SQLite)
+	id := memopstest.SeedThread(t, ops, "prj_1", "first").Spine.ID
+	memopstest.SeedThread(t, ops, "prj_1", "second")
 
-			stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(name), "--home", home, "thread", "show", id)
-			if err != nil {
-				t.Fatalf("thread show %s: %v\n%s", id, err, stderr)
-			}
-			lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-			if len(lines) != 1 {
-				t.Fatalf("thread show printed %d lines, want 1:\n%s", len(lines), stdout)
-			}
-			got := decodeJSON(t, "thread show output", []byte(lines[0]))
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "thread", "show", id)
+	if err != nil {
+		t.Fatalf("thread show %s: %v\n%s", id, err, stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("thread show printed %d lines, want 1:\n%s", len(lines), stdout)
+	}
+	got := decodeJSON(t, "thread show output", []byte(lines[0]))
 
-			rec, found, err := ops.FindThread(context.Background(), id)
-			if err != nil || !found {
-				t.Fatalf("FindThread %s: found=%v err=%v", id, found, err)
-			}
-			marshalled, err := json.Marshal(rec)
-			if err != nil {
-				t.Fatalf("marshal FindThread record: %v", err)
-			}
-			if want := decodeJSON(t, "FindThread record", marshalled); !reflect.DeepEqual(got, want) {
-				t.Errorf("thread show = %v, want FindThread's record %v", got, want)
-			}
-			if name != backend.Git {
-				return
-			}
-			if want := decodeJSON(t, "spine.jsonl line", spineLine(t, home, id)); !reflect.DeepEqual(got, want) {
-				t.Errorf("thread show = %v, want the spine.jsonl line %v", got, want)
-			}
-		})
+	rec, found, err := ops.FindThread(context.Background(), id)
+	if err != nil || !found {
+		t.Fatalf("FindThread %s: found=%v err=%v", id, found, err)
+	}
+	marshalled, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("marshal FindThread record: %v", err)
+	}
+	if want := decodeJSON(t, "FindThread record", marshalled); !reflect.DeepEqual(got, want) {
+		t.Errorf("thread show = %v, want FindThread's record %v", got, want)
 	}
 }
 
 // TestThreadShowUnknownID fails on a verb that prints an empty record and
 // exits 0, or that exits 1 like any other failure.
 func TestThreadShowUnknownID(t *testing.T) {
-	for _, name := range []string{backend.Git, backend.SQLite} {
-		t.Run(name, func(t *testing.T) {
-			ops, home := memopstest.Open(t, name)
-			memopstest.SeedThread(t, ops, "prj_1", "only")
-			const unknown = "thr_999"
+	ops, home := memopstest.Open(t, backend.SQLite)
+	memopstest.SeedThread(t, ops, "prj_1", "only")
+	const unknown = "thr_999"
 
-			stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(name), "--home", home, "thread", "show", unknown)
-			var exitErr *exec.ExitError
-			if !errors.As(err, &exitErr) || exitErr.ExitCode() != threadNotFoundExit {
-				t.Fatalf("thread show %s: err=%v, want exit status %d\n%s", unknown, err, threadNotFoundExit, stderr)
-			}
-			if !strings.Contains(stderr, unknown) {
-				t.Errorf("stderr does not name %s:\n%s", unknown, stderr)
-			}
-			if stdout != "" {
-				t.Errorf("stdout = %q, want nothing", stdout)
-			}
-		})
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "thread", "show", unknown)
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != threadNotFoundExit {
+		t.Fatalf("thread show %s: err=%v, want exit status %d\n%s", unknown, err, threadNotFoundExit, stderr)
+	}
+	if !strings.Contains(stderr, unknown) {
+		t.Errorf("stderr does not name %s:\n%s", unknown, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing", stdout)
 	}
 }
 
@@ -162,7 +118,7 @@ func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
 		{name: "torn turn journal", torn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ops, home := memopstest.Open(t, backend.Git)
+			ops, home := memopstest.Open(t, backend.SQLite)
 			id := memopstest.SeedThread(t, ops, "prj_1", "kept").Spine.ID
 			if tc.torn {
 				if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {

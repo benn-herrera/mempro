@@ -13,13 +13,6 @@ import (
 
 // DayBarrierResult reports what a MaybeDayBarrier poll did. A no-op
 // poll (no completed day pending) returns the zero value.
-//
-// Port concession: MorningInitDuration, DailyLooseObjects and
-// DailyIndexEntries are git-backend measures (the per-turn repository's
-// re-init time and accrual). They are sampled inside the day rollover,
-// where no caller-side probe reaches, so they ride on the result; other
-// backends leave them zero. Revisit when the per-turn repository's
-// re-baseline trigger is wired or dropped.
 type DayBarrierResult struct {
 	// DaysSealed are the day indices the poll sealed (one barrier each),
 	// in ascending order. Empty on the no-op poll.
@@ -29,19 +22,8 @@ type DayBarrierResult struct {
 	// them from any in-memory working set (the P2-1 phantom guard).
 	ArchivedThreads []string
 	// Duration gauges, summed across the sealed barriers.
-	BarrierDuration     time.Duration // B0→B6 wall time
-	DayCommitDuration   time.Duration // B2 portion
-	MorningInitDuration time.Duration // B5+B6 daily re-init portion
-	// DayCommitBytes is the primary object-store growth across the
-	// sealed barriers (the day_commit_bytes gauge).
-	DayCommitBytes int64
-	// DailyLooseObjects is the daily DB's loose-object count sampled
-	// just before the barrier nuked the day's accrual — the
-	// re-baseline-knob observable (daily_loose_object_count gauge).
-	DailyLooseObjects int
-	// DailyIndexEntries is the daily DB's index entry count (tracked
-	// files) sampled at the same point as DailyLooseObjects.
-	DailyIndexEntries int
+	BarrierDuration   time.Duration // B0→B6 wall time
+	DayCommitDuration time.Duration // B2 portion
 }
 
 // Archival cardinality-pressure watermarks. When the total spine

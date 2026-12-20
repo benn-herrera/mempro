@@ -27,7 +27,7 @@ var threadShowCmd = &cobra.Command{
 	Use:   "show <thr_id>",
 	Short: "print a thread's registry record as one JSONL line",
 	Long: `Print the thread's registry record as one line of JSON, with the
-field names and shape of a spine.jsonl line, under either backend.
+field names and shape of a thread registry record (SPEC §2.2).
 Exits 2 when no thread has the id; any other failure exits 1.
 
 A read: it never reconciles, stamps the format or writes the event log,

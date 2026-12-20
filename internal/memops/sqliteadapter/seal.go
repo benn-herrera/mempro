@@ -38,8 +38,7 @@ var (
 // MaybeDayBarrier seals the completed day before today, once: it runs the
 // seal when no day at or after it is sealed and, before the store's first
 // seal, when its creation or latest committed turn was on or before that
-// day, as the git backend anchors on its turn repository's latest commit.
-// Standalone writes do not move that anchor. The seal is one transaction; a crash before its commit leaves nothing of
+// day. Standalone writes do not move that anchor. The seal is one transaction; a crash before its commit leaves nothing of
 // it, and the next poll runs it again.
 func (a *Adapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierResult, error) {
 	var res memops.DayBarrierResult
@@ -744,8 +743,7 @@ func derivedPlan(ctx context.Context, q querier, warnf func(format string, args 
 
 // rebuildDerived rewrites the derived tables from the plan — a row changes
 // only when its record does — and records the write sequence reached.
-// A digest of a project the plan no longer covers stays, as under the git
-// backend.
+// A digest of a project the plan no longer covers stays.
 func rebuildDerived(ctx context.Context, q querier, warnf func(format string, args ...any)) error {
 	symbols, digests, err := derivedPlan(ctx, q, warnf)
 	if err != nil {

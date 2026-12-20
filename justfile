@@ -409,9 +409,6 @@ bench pkg='./internal/memops/fileadapter' bench_re='BenchmarkProposeRecall': bui
 # repo root.
 PROFILE_DIR := env_var_or_default("PROFILE_DIR", BINDIR + "/profiles")
 
-#   just bench-profile ./internal/memops/fileadapter/internal/autogit 'BenchmarkTurnCommit/addpaths/N=16000$' commit16k 10s
-#   just pprof -top bin/profiles/commit16k.cpu.pprof
-#
 # CPU-profile benchmarks into PROFILE_DIR/<name>.cpu.pprof.
 bench-profile pkg bench_re name='bench' benchtime='1s': build
     @mkdir -p {{ PROFILE_DIR }}
@@ -459,10 +456,6 @@ LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat $HOME/.api_keys/reaper.key)"' \
     + ' MEMPRO_LIVE_EMBEDDING_MODEL=' + quote(LIVE_EMBEDDING_MODEL) \
     + ' MEMPRO_LIVE_CHAT_MODEL=' + quote(LIVE_CHAT_MODEL)
 DURATION := env_var_or_default("DURATION", "1w")
-# The memory store's backend for the sim and the staged session, by its
-# internal/memops/backend name; empty selects the default backend. Every
-# recipe that runs TestSim passes it as -sim.store-backend.
-STORE_BACKEND := env_var_or_default("STORE_BACKEND", "")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
 SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/sim-" + DURATION + ".json"
@@ -490,14 +483,13 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 # Acceptance simulation rung walk (mock by default; see Sim Knobs above).
 sim: build recall-madlibs
     {{ if LIVE_EMBEDDING == "true" { LIVE_ENV } else if LIVE_INFERENCE == "true" { LIVE_ENV } else { "" } }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }} \
-      -sim.store-backend={{ quote(STORE_BACKEND) }}
+      -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
 
 # Shared body for sim-baseline and sim-fidelity: one test line, so the two cannot drift.
 _sim-baseline-run mode: build recall-madlibs
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
-      -sim.store-backend={{ quote(STORE_BACKEND) }} -sim.baseline-{{ mode }}={{ quote(SIM_BASELINE) }}
+      -sim.baseline-{{ mode }}={{ quote(SIM_BASELINE) }}
 
 # Runs TestSim alone, live toggles off, and writes its metrics blob to
 # SIM_BASELINE (internal/scenarios/testdata/baselines/sim-<DURATION>.json).
@@ -528,7 +520,6 @@ sim-profile: build recall-madlibs
     @mkdir -p {{ PROFILE_DIR }}
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
-      -sim.store-backend={{ quote(STORE_BACKEND) }} \
       -o {{ PROFILE_DIR }}/sim-{{ DURATION }}.test -cpuprofile {{ PROFILE_DIR }}/sim-{{ DURATION }}.cpu.pprof
 
 B1X4_COMPLETENESS_DURATION := env_var_or_default("B1X4_COMPLETENESS_DURATION", "4d")
@@ -543,8 +534,7 @@ B1X4_COMPLETENESS_DURATION := env_var_or_default("B1X4_COMPLETENESS_DURATION", "
 # B1: §3.4 recall-completeness floor rung (live embedder + mock inference).
 sim-completeness-rung: build recall-madlibs
     {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration={{ B1X4_COMPLETENESS_DURATION }} -sim.live-embedding=true -sim.live-inference=false \
-      -sim.store-backend={{ quote(STORE_BACKEND) }}
+      -sim.duration={{ B1X4_COMPLETENESS_DURATION }} -sim.live-embedding=true -sim.live-inference=false
 
 # X4/X4-PROD rung: the whole-request token CEILING. Live inference at the
 # 24h short cap, large-input workload injection ON. Asserts the fully
@@ -555,8 +545,7 @@ sim-completeness-rung: build recall-madlibs
 # X4/X4-PROD: whole-request token-ceiling rung (live inference, 1 sim-day cap).
 sim-tokenceiling-rung: build recall-madlibs
     {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true \
-      -sim.store-backend={{ quote(STORE_BACKEND) }}
+      -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true
 
 # Live-inference tests requiring the endpoint LIVE_ENV names reachable.
 # ALWAYS COMPILE (part of the normal `just test` compile); EXECUTION opts in
@@ -580,7 +569,7 @@ recall-returns-evicted-thread: build
 
 # Wipes and restages .devpro-temp/NAME/; fails, not skips, when the chat endpoint LIVE_ENV
 # names or the embedding endpoint LIVE_EMBEDDING_URL is unreachable, or the staged opencode
-# loads config from outside the stage. STORE_BACKEND, when set, is the staged store's backend.
+# loads config from outside the stage.
 # Not part of `just test`.
 [doc("Stage a contained opencode + mempro environment under .devpro-temp/NAME/ for a tmux-driven live session")]
 stage-integration-test NAME: build
@@ -588,7 +577,7 @@ stage-integration-test NAME: build
       {{ 'MEMPRO_LIVE_EMBEDDING_API_KEY="$(cat "$HOME/.api_keys/"' + quote(LIVE_EMBEDDING_PROVIDER + ".key") + ')"' }} \
       MEMPRO_LIVE_EMBEDDING_PROVIDER={{ quote(LIVE_EMBEDDING_PROVIDER) }} \
       MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
-      STORE_BACKEND={{ quote(STORE_BACKEND) }} tools/test/stage-integration-test.sh {{ quote(NAME) }}
+      tools/test/stage-integration-test.sh {{ quote(NAME) }}
 
 # The session-* recipes read a stage while a live session runs against it; each takes the
 # stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger

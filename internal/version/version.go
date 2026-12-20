@@ -13,8 +13,8 @@
 // # Leaf package
 //
 // This package imports only the standard library.
-// internal/memops/fileadapter/internal/store, internal/memops, internal/eventlog and cmd/ import it; it imports none
-// of them. Keeping it a leaf is what lets the substrate stamp a version
+// internal/memops, its adapter, internal/eventlog and cmd/ import it; it
+// imports none of them. Keeping it a leaf is what lets the substrate stamp a version
 // without dragging the substrate into every consumer of the version.
 package version
 
@@ -29,14 +29,12 @@ import (
 const Substrate = "0.2.11"
 
 // CurrentHomeFormat is the home on-disk format revision this binary
-// writes and understands. Format 2 adds optional per-thread folio.jsonl
-// files to format 1. Format 3 adds the per-thread tracked-file store
-// (files.jsonl, files/); a format-2 home's legacy files.json is removed by
-// its first day barrier. Format 4 drops `remote_urls`,
-// `historical_remote_urls` and `historical_root_paths` from `meta.json`;
-// an older `meta.json` keeps them and they are ignored. Format 5 adds, under
-// the SQLite backend, each archive entry's record of how far its archival's
-// history capture reached; the git backend's format 5 is a restamp.
+// writes and understands. Format 2 adds optional per-thread excerpt
+// bundles to format 1. Format 3 adds the per-thread tracked-file store.
+// Format 4 drops `remote_urls`, `historical_remote_urls` and
+// `historical_root_paths` from project metadata; an older record keeps
+// them and they are ignored. Format 5 adds each archive entry's record of
+// how far its archival's history capture reached.
 const CurrentHomeFormat = 5
 
 // UnversionedHomeFormat is the format a home is ASSUMED to be when it

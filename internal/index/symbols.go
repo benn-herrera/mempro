@@ -1,6 +1,6 @@
-// Package index derives the symbol index (symbols.jsonl records) and
-// the per-project digests from canonical records. It is pure: reading
-// and writing the files is the git backend's derived package.
+// Package index derives the symbol index records and the per-project
+// digests from canonical records. It is pure: reading and writing the
+// records is the store adapter's.
 //
 // Symbol-index build: for each normalized symbol, aggregate the threads
 // in which it appears, distinguishing the "anchor" relation (curator-
@@ -8,8 +8,8 @@
 // relation (any HistorySymbol in a thread's frontmatter). The two
 // canonical inputs:
 //
-//   - spine.jsonl       — SpineRecord.Anchors per thread (curator picks)
-//   - threads/thr_<n>.md — ThreadMeta.HistorySymbols per thread
+//   - thread registry records — SpineRecord.Anchors per thread (curator picks)
+//   - thread metadata         — ThreadMeta.HistorySymbols per thread
 //
 // For each emitted SymbolRecord:
 //

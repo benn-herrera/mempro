@@ -1,7 +1,7 @@
 // Package sqliteadapter implements memops.MemoryOps over one SQLite
 // database, mempro.db in the store directory, through modernc.org/sqlite.
 // The directive files, the event log and the operational files
-// internal/opstate keeps stay files beside it, as under the git backend.
+// internal/opstate keeps stay files beside it.
 //
 // One adapter mutex serializes every database access. While a turn's
 // transaction is open every read runs on it, so a read from any goroutine

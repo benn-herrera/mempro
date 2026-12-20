@@ -75,7 +75,7 @@ func snapshotSession(state *State) sessionState {
 }
 
 // restore puts the session back to the snapshot. Pure in-memory work: it
-// touches no file, no journal and no git handle, so it cannot perturb the
+// touches no file, no journal and no store handle, so it cannot perturb the
 // crash-stability ordering it runs alongside.
 func (s sessionState) restore(state *State) {
 	state.TurnNumber = s.turnNumber

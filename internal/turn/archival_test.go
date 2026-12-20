@@ -23,8 +23,7 @@ import (
 // end-to-end: seed pressure, advance the pinned clock past a day
 // boundary, run ONE turn, and assert the drain + working-set eviction.
 // The selection policy itself (coldest-retired, watermarks) is unit-
-// tested in internal/memops (SelectArchivalCandidates); the barrier's
-// crash windows are fixture-tested in internal/memops/fileadapter.
+// tested in internal/memops (SelectArchivalCandidates).
 
 // readArchivalEventLog returns the concatenated contents of every *.log
 // file in the home's event-log directory.
@@ -77,7 +76,7 @@ func monotonicTS(rank int) string {
 }
 
 // barrierDay0 / barrierDay1 pin the two sides of a day boundary for the
-// pre-turn poll: the home is Init'd (daily born) under day0, and the
+// pre-turn poll: the home is Init'd under day0, and the
 // turn runs under day1 — one completed day, one barrier.
 var (
 	barrierDay0 = time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
@@ -89,8 +88,7 @@ var (
 // The pre-turn MaybeDayBarrier must fire the barrier, whose B1 drains
 // the coldest retired threads to the low-water mark — proving the
 // trigger placement (before the turn's recovery scope opens) and the
-// barrier-homed drain end-to-end. Also asserts the day-commit evidence:
-// exactly one day-commit on primary and a reborn daily.
+// barrier-homed drain end-to-end.
 func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	pinClock(t, barrierDay0)
 	home, meta := newTestHome(t)
@@ -166,14 +164,6 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	if !check.OK() {
 		t.Errorf("derived index has drift after barrier: %+v", check.Drifts)
 	}
-
-	// Barrier evidence in the forensic log.
-	log := readArchivalEventLog(t, home)
-	for _, want := range []string{"barrier.begin", "barrier.day-committed", "barrier.reborn", "barrier.complete"} {
-		if !strings.Contains(log, want) {
-			t.Errorf("event log missing %s line", want)
-		}
-	}
 }
 
 // TestDayBarrier_EvictsFromWorkingSet is the P2-1 dead-zone guard under
@@ -242,8 +232,8 @@ func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 }
 
 // TestDayBarrier_NoOpSameDay: with no completed day pending, the
-// pre-turn poll is a no-op — over-pressure spine or not, no drain and
-// no primary commit happen mid-day (archival is barrier-only).
+// pre-turn poll is a no-op — over-pressure spine or not, no drain
+// happens mid-day (archival is barrier-only).
 func TestDayBarrier_NoOpSameDay(t *testing.T) {
 	pinClock(t, barrierDay0)
 	home, meta := newTestHome(t)
@@ -256,7 +246,7 @@ func TestDayBarrier_NoOpSameDay(t *testing.T) {
 		{Content: "A plain reply with no topic tag."},
 	}))
 
-	// SAME day as the daily's birth: nothing completed, no barrier.
+	// SAME day as the store's creation: nothing completed, no barrier.
 	if _, err := RunWithDeltas(context.Background(), state, nil, "hello", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
@@ -266,8 +256,5 @@ func TestDayBarrier_NoOpSameDay(t *testing.T) {
 	}
 	if len(recs) != total {
 		t.Errorf("spine count = %d, want %d (no drain without a day barrier)", len(recs), total)
-	}
-	if strings.Contains(readArchivalEventLog(t, home), "barrier.begin") {
-		t.Error("barrier fired on a same-day poll")
 	}
 }

@@ -17,7 +17,7 @@ import (
 func CheckSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMax int, knownProjects map[string]bool) {
 	seenIDs := make(map[string]int, len(spine)) // id → first line where seen
 	for i, rec := range spine {
-		loc := fmt.Sprintf("spine.jsonl[%d]", i+1)
+		loc := fmt.Sprintf("registry[%d]", i+1)
 
 		// id: regex + global uniqueness.
 		switch {
@@ -29,7 +29,7 @@ func CheckSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 		default:
 			if first, dup := seenIDs[rec.ID]; dup {
 				report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "id",
-					Message: fmt.Sprintf("duplicate id %q (also at spine.jsonl[%d])", rec.ID, first)})
+					Message: fmt.Sprintf("duplicate id %q (also at registry[%d])", rec.ID, first)})
 			} else {
 				seenIDs[rec.ID] = i + 1
 			}

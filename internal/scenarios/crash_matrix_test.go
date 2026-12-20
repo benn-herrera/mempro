@@ -1,27 +1,12 @@
 package scenarios
 
 // The crash-injection matrix's mechanical coverage gate and its
-// integration-grade W-TURN / morning-init arming scenarios.
-//
-// The matrix is split by grade, on purpose:
-//
-//   - UNIT grade (synthetic homes, adapter/recovery driven directly) lives
-//     in the OWNING packages, where the fine per-window assertions belong:
-//     internal/memops/fileadapter (TestBarrier_CrashWalk arms all 8 barrier
-//     + 7 archiveBatch points; the archival + barrier fixtures;
-//     TestTurnCrash_ReconcileConverges names the cells a recovered turn
-//     must never re-enter),
-//     internal/memops/fileadapter/internal/recovery (the cell walks + the
-//     reentry arming loop),
-//     internal/memops/fileadapter/internal/store (the WriteFileAtomic
-//     torn-write/pre-rename arming).
-//   - INTEGRATION grade lives HERE: the W-TURN family driven through the
-//     real turn pipeline (turn.RunWithInfo), which is the only way to prove
-//     the turn/journal/commit crashpoints are correctly PLACED — that a real
-//     kill at point X leaves the on-disk state the recovery cells assume —
-//     plus the ≤1-turn-loss-vs-oracle and recall-completeness dimensions the
-//     unit walks omit; the two morning-init points; and the SQLite
-//     backend's points, each walked under that backend.
+// integration-grade arming scenarios: the turn points driven through the
+// real turn pipeline (turn.RunWithInfo), which is the only way to prove
+// the turn/journal/commit crashpoints are correctly PLACED — that a real
+// kill at point X leaves the on-disk state recovery assumes — plus the
+// ≤1-turn-loss-vs-oracle dimension; and the adapter's transaction points,
+// driven through the port.
 //
 // crashScenarioCoverage below is the greppable registry the coverage gate
 // enforces: every crashpoint.Register'd name MUST map to the scenario that
@@ -34,11 +19,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +29,6 @@ import (
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/turn"
@@ -59,78 +41,12 @@ import (
 // grep them. This is the single source of truth the coverage gate enforces
 // for completeness; adding a crashpoint without an entry here fails the gate.
 var crashScenarioCoverage = map[string]string{
-	// W-TURN family — armed here through the real turn pipeline.
-	"turn.postJournalPreCanonical":                 "scenarios.TestCrashMatrix_WTurn, scenarios.TestCrashMatrix_SQLiteTurn",
-	"turn.betweenCanonicalRenames":                 "scenarios.TestCrashMatrix_WTurn (ArmOnHit k-sweep), scenarios.TestCrashMatrix_SQLiteTurn",
-	"fileadapter.JournalTurn.preAppend":            "scenarios.TestCrashMatrix_WTurn",
-	"fileadapter.CommitTurn.postAddPreCommit":      "scenarios.TestCrashMatrix_WTurn",
-	"fileadapter.CommitTurn.postCommitPreTruncate": "scenarios.TestCrashMatrix_WTurn",
+	// Turn points — armed here through the real turn pipeline.
+	"turn.postJournalPreCanonical": "scenarios.TestCrashMatrix_SQLiteTurn",
+	"turn.betweenCanonicalRenames": "scenarios.TestCrashMatrix_SQLiteTurn (ArmOnHit k-sweep)",
 
-	// store atomic-write torn windows — armed precisely in the owning
-	// package; also crossed by the W-TURN turn (torn canonical write).
-	"store.WriteFileAtomic.preRename": "store.TestWriteFileAtomicPreRenameCrash (also scenarios.TestCrashMatrix_WTurn)",
-	"store.WriteFileAtomic.tornWrite": "store.TestWriteFileAtomicTornWriteCrash (also scenarios.TestCrashMatrix_WTurn)",
-
-	// Excerpt-tier settle windows — armed inside a live barrier's B1b and
-	// in the owning package.
-	"folio.settle.midLooseWrite":                 "fileadapter.TestBarrier_CrashWalk (also store.TestFolioSettleCrashConverges)",
-	"folio.settle.postLooseWrite.preFolioWrite":  "fileadapter.TestBarrier_CrashWalk (also store.TestFolioSettleCrashConverges)",
-	"folio.settle.postFolioWrite.preLooseRemove": "fileadapter.TestBarrier_CrashWalk (also store.TestFolioSettleCrashConverges)",
-	"folio.settle.midLooseRemove":                "fileadapter.TestBarrier_CrashWalk (also store.TestFolioSettleCrashConverges)",
-
-	// Tracked-file prune (B1c) windows — armed inside a live barrier and,
-	// for the store's own point, in the owning package.
-	"barrier.prune.postIndex":        "fileadapter.TestBarrier_CrashWalk (also store.TestPruneTrackedFilesCrashAfterIndexConverges)",
-	"barrier.postPrune.preDayCommit": "fileadapter.TestBarrier_CrashWalk",
-
-	// Tracked-file turn write: between the store's blob and diff writes and
-	// its index write.
-	"fs.applyEvents.preIndex": "scenarios.TestCrashMatrix_WTurnFileEvents",
-
-	// morning-init — the two R4-deferred points, armed here on a greenfield
-	// home whose first Reconcile is where daily is born.
-	"morninginit.preBaseline":               "scenarios.TestCrashMatrix_MorningInit",
-	"morninginit.postBaseline.preWatermark": "scenarios.TestCrashMatrix_MorningInit",
-
-	// Barrier top-level + archiveBatch sub-windows — TestBarrier_CrashWalk
-	// arms every one and asserts the roll-forward terminal (F1, one
-	// day-commit per day).
-	"barrier.preArchival":                      "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postArchival.preDayCommit":        "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postSettle.preDayCommit":          "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postDayCommit.preRebuild":         "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postRebuild.preNuke":              "fileadapter.TestBarrier_CrashWalk",
-	"barrier.midNuke":                          "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postNuke.preInit":                 "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postInit.preWatermark":            "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postWatermark.preMarkerClear":     "fileadapter.TestBarrier_CrashWalk",
-	"barrier.postDayCommitPreTags":             "fileadapter.TestBarrier_CrashWalk (also TestBarrier_LifecycleTags)",
-	"archiveBatch.postCapture.preMembership":   "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.postMembership.preRemove":    "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.midRemove":                   "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.postRemove.preSpine":         "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.postSpine.preDeletionCommit": "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.postDeletionCommit.preStamp": "fileadapter.TestBarrier_CrashWalk",
-	"archiveBatch.postStamp":                   "fileadapter.TestBarrier_CrashWalk",
-
-	// Standalone archival marker windows.
-	"archival.postMarker": "fileadapter.TestArchiveMarkerCrash / TestArchiveThreads_StandaloneCrashRollsForward",
-	// archival.preMarker: a kill before the marker write leaves a clean,
-	// markerless home (cell 1); the standalone roll-forward test owns the
-	// mid-batch windows.
-	"archival.preMarker": "fileadapter.TestArchiveThreads_StandaloneCrashRollsForward (pre-marker ⇒ clean home / cell 1)",
-
-	// Recovery reentry points — armed by the recovery cell-11 reentry loop.
-	"recovery.resetDone.preSweep":      "recovery.TestCell11_CrashInsideRecoveryConverges",
-	"recovery.logsRestored.preCleanup": "recovery.TestCell11_CrashInsideRecoveryConverges",
-	"recovery.done.preMarkerClear":     "recovery.TestCell11_CrashInsideRecoveryConverges",
-	// stamp / adopt reentry: their crash re-detects the unstamped/greenfield
-	// state and re-completes idempotently, exercised by the cell fixtures.
-	"recovery.stampRepair.preCommit": "recovery.TestCell9_ReentryAbsorbsStampIntoDaily (idempotent stamp re-drive)",
-	"recovery.adopt.preCommit":       "recovery.TestCell12_VerifyGateRefusesThenRetryConverges (idempotent adopt re-drive)",
-
-	// SQLite backend — each walked under the SQLite backend: the turn points
-	// through the real turn pipeline, the transaction points through the port.
+	// The adapter's points: the turn points through the real turn
+	// pipeline, the transaction points through the port.
 	"sqliteadapter.JournalTurn.preAppend":            "scenarios.TestCrashMatrix_SQLiteTurn",
 	"sqliteadapter.CommitTurn.postCommitPreTruncate": "scenarios.TestCrashMatrix_SQLiteTurn",
 	"sqliteadapter.MaybeDayBarrier.preCommit":        "scenarios.TestCrashMatrix_SQLiteTransactions",
@@ -170,13 +86,7 @@ func TestCrashPointCoverageGate(t *testing.T) {
 	// vacuously-green gate is worse than a red one). One canonical point per
 	// registering package must be present.
 	for _, want := range []string{
-		"store.WriteFileAtomic.tornWrite",
 		"turn.betweenCanonicalRenames",
-		"fileadapter.CommitTurn.postAddPreCommit",
-		"barrier.midNuke",
-		"archiveBatch.postStamp",
-		"recovery.done.preMarkerClear",
-		"morninginit.preBaseline",
 		"sqliteadapter.CommitTurn.postCommitPreTruncate",
 	} {
 		if !regSet[want] {
@@ -186,15 +96,14 @@ func TestCrashPointCoverageGate(t *testing.T) {
 	}
 }
 
-// buildThreeThreadHome runs a fresh scenario on the named backend that
-// creates thr_1..thr_3 via *new-topic* turns and returns the settled
-// harness, ready for one more (crashing) turn. Each W-TURN case builds its
-// own so the crash always lands on the identical pre-crash baseline.
-func buildThreeThreadHome(t *testing.T, storeBackend string) *Harness {
+// buildThreeThreadHome runs a fresh scenario that creates thr_1..thr_3 via
+// *new-topic* turns and returns the settled harness, ready for one more
+// (crashing) turn. Each turn case builds its own so the crash always lands
+// on the identical pre-crash baseline.
+func buildThreeThreadHome(t *testing.T) *Harness {
 	t.Helper()
 	sc := Scenario{
-		Name:         "crash-matrix-wturn-base",
-		StoreBackend: storeBackend,
+		Name: "crash-matrix-wturn-base",
 		Steps: []Step{
 			{
 				UserInput: "first topic",
@@ -214,28 +123,24 @@ func buildThreeThreadHome(t *testing.T, storeBackend string) *Harness {
 		},
 	}
 	h := RunScenario(t, sc)
-	// Settle the home into a clean R3b state before injecting a crash: a
-	// full-sweep Checkpoint commits the setup-time project meta and every
-	// thread into daily (per-turn staging is scoped, so setup state is not
-	// otherwise in daily HEAD), and a Reconcile stamps the derived watermark
-	// against daily HEAD. Without this a torn-turn reset to daily HEAD would
-	// sweep the never-committed project meta as in-flight debris — a
-	// test-substrate artifact, not a recovery defect.
+	// Settle the home before injecting a crash: a Checkpoint, then a
+	// Reconcile that rebuilds the derived records, so the crash lands on a
+	// clean store.
 	ctx := context.Background()
 	if err := h.Ops.Checkpoint(ctx, "crash-matrix settle"); err != nil {
 		t.Fatalf("settle Checkpoint: %v", err)
 	}
-	if _, err := reconcileOnce(storeOpener(t, storeBackend, h.RunHome)); err != nil {
+	if _, err := reconcileOnce(storeOpener(t, h.RunHome)); err != nil {
 		t.Fatalf("settle Reconcile: %v", err)
 	}
 	return h
 }
 
-// storeOpener opens the named backend's store in dir afresh on each call;
-// the end of the test closes each store not already closed.
-func storeOpener(t *testing.T, storeBackend, dir string) StoreOpener {
+// storeOpener opens the store in dir afresh on each call; the end of the
+// test closes each store not already closed.
+func storeOpener(t *testing.T, dir string) StoreOpener {
 	return func() (memops.MemoryOps, func(context.Context) error) {
-		return memopstest.ReopenClosable(t, storeBackend, dir)
+		return memopstest.ReopenClosable(t, backend.Default, dir)
 	}
 }
 
@@ -251,162 +156,6 @@ func threeThreadResponse() model.Response {
 func oneThreadResponse() model.Response {
 	return NewMockResponseWithTag(
 		[]string{"thr_1"}, []string{"alpha", "probe"}, "engaging one thread.")
-}
-
-// TestCrashMatrix_WTurn is the integration-grade W-TURN matrix: it kills a
-// real turn (turn.RunWithInfo) at each turn/journal/commit/atomic-write
-// crashpoint, then models the restart (fresh store open, Reconcile) and runs the
-// full post-recovery assertion suite, including the ≤1-turn structural-loss
-// bound against a pre-crash oracle. turn.betweenCanonicalRenames is swept
-// with ArmOnHit(k) over a 3-thread engagement so every torn prefix of the
-// turn's canonical write set is exercised.
-func TestCrashMatrix_WTurn(t *testing.T) {
-	type wcase struct {
-		name  string
-		point string
-		hit   int // ArmOnHit(hit); 0 ⇒ fire on next crossing
-	}
-	cases := []wcase{
-		{"journalPreAppend", "fileadapter.JournalTurn.preAppend", 0},
-		{"postJournalPreCanonical", "turn.postJournalPreCanonical", 0},
-		{"atomicPreRename", "store.WriteFileAtomic.preRename", 0},
-		{"atomicTornWrite", "store.WriteFileAtomic.tornWrite", 0},
-		{"betweenRenames.k1", "turn.betweenCanonicalRenames", 1},
-		{"betweenRenames.k2", "turn.betweenCanonicalRenames", 2},
-		{"betweenRenames.k3", "turn.betweenCanonicalRenames", 3},
-		{"commitPostAddPreCommit", "fileadapter.CommitTurn.postAddPreCommit", 0},
-		{"commitPostCommitPreTruncate", "fileadapter.CommitTurn.postCommitPreTruncate", 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			h := buildThreeThreadHome(t, backend.Default)
-			// Engage all three threads so betweenCanonicalRenames is crossed
-			// three times; the single-fire points still fire at their spot.
-			h.Mock.SetResponse(threeThreadResponse())
-			oracle := SnapshotTurnOracle(t, h.Ops)
-
-			drive := func() {
-				_, _, _ = turn.RunWithInfo(context.Background(), h.State, nil, "crash-probe turn", io.Discard)
-			}
-			var opts []crashpoint.ArmOption
-			if c.hit > 0 {
-				opts = append(opts, crashpoint.ArmOnHit(c.hit))
-			}
-			open := storeOpener(t, backend.Default, h.RunHome)
-			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
-
-			// A fresh open of the recovered store; in-memory state is gone.
-			AssertPostRecovery(t, open, &oracle)
-		})
-	}
-}
-
-// TestCrashMatrix_WTurnFileEvents kills a turn that carries fs.read and
-// fs.write deltas. After recovery the owner's excerpts and tracked-file
-// store match daily HEAD byte for byte, and they agree with each other: the
-// turn's identifier line and its store entry are both present (committed)
-// or both absent (torn). AssertPostRecovery's verify pass covers the
-// tracked-file findings.
-func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
-	const path = "src/crash.go"
-	cases := []struct {
-		name      string
-		point     string
-		hit       int
-		committed bool
-	}{
-		{"applyEventsPreIndex", "fs.applyEvents.preIndex", 0, false},
-		{"postJournalPreCanonical", "turn.postJournalPreCanonical", 0, false},
-		{"betweenRenames.k1", "turn.betweenCanonicalRenames", 1, false},
-		{"commitPostAddPreCommit", "fileadapter.CommitTurn.postAddPreCommit", 0, false},
-		{"commitPostCommitPreTruncate", "fileadapter.CommitTurn.postCommitPreTruncate", 0, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			h := buildThreeThreadHome(t, backend.Default)
-			h.Mock.SetResponse(NewMockResponseWithTag(
-				[]string{"thr_1", "thr_2", "thr_3"},
-				[]string{"alpha", "beta", "gamma", "probe"},
-				"editing a file."))
-			oracle := SnapshotTurnOracle(t, h.Ops)
-			pre := []turn.Delta{
-				{Source: memops.SourceFSRead, Content: "v0\n", Meta: map[string]string{"path": path}},
-				{Source: memops.SourceFSWrite, Content: "v1\n", Meta: map[string]string{"path": path}},
-			}
-			drive := func() {
-				_, _, _ = turn.RunWithInfo(context.Background(), h.State, pre, "crash-probe file turn", io.Discard)
-			}
-			var opts []crashpoint.ArmOption
-			if c.hit > 0 {
-				opts = append(opts, crashpoint.ArmOnHit(c.hit))
-			}
-			open := storeOpener(t, backend.Default, h.RunHome)
-			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
-			AssertPostRecovery(t, open, &oracle)
-
-			worktree, daily, err := fileadaptertest.ThreadStoreAtDailyHead(h.RunHome, "thr_1")
-			if err != nil {
-				t.Fatalf("thr_1 store against daily HEAD: %v", err)
-			}
-			if !maps.Equal(worktree, daily) {
-				t.Errorf("thr_1 excerpts and store differ from daily HEAD:\nworktree %v\ndaily    %v", slices.Sorted(maps.Keys(worktree)), slices.Sorted(maps.Keys(daily)))
-			}
-			ops, _ := open()
-			ctx := context.Background()
-			entries, err := ops.LoadTrackedFiles(ctx, "thr_1")
-			if err != nil {
-				t.Fatalf("read thr_1 tracked files: %v", err)
-			}
-			excerpts, err := ops.LoadThreadExcerpts(ctx, "thr_1")
-			if err != nil {
-				t.Fatalf("read thr_1 excerpts: %v", err)
-			}
-			hasEntry := slices.ContainsFunc(entries, func(e memops.TrackedFileEntry) bool { return e.Path == path })
-			hasLine := slices.ContainsFunc(excerpts, func(e memops.ThreadExcerpt) bool {
-				return strings.Contains(e.TrimmedText()+"\n", "] "+path+"\n")
-			})
-			if hasEntry != c.committed || hasLine != c.committed {
-				t.Errorf("store entry %v, identifier line %v; want both %v", hasEntry, hasLine, c.committed)
-			}
-		})
-	}
-}
-
-// TestCrashMatrix_MorningInit arms the two R4-deferred morning-init points
-// on a greenfield home, whose FIRST Reconcile is where the daily DB is born
-// (B5+B6 in isolation). A kill mid-morning-init must roll forward on the
-// next open to a clean, daily-present, watermark-stamped home.
-func TestCrashMatrix_MorningInit(t *testing.T) {
-	for _, point := range []string{
-		"morninginit.preBaseline",
-		"morninginit.postBaseline.preWatermark",
-	} {
-		t.Run(point, func(t *testing.T) {
-			dir := t.TempDir()
-			ctx := context.Background()
-			// Init births daily alongside a fresh primary, so a first Reconcile
-			// is clean, not a morning-init. Settle (Init + Reconcile stamps the
-			// watermark), then delete daily: absent-marker + missing-daily +
-			// present-watermark is the benign-morning row, whose recovery
-			// action IS morning-init — the window we want to crash in.
-			_, closeSettled := memopstest.OpenInClosable(t, backend.Default, dir)
-			if err := closeSettled(ctx); err != nil {
-				t.Fatalf("Close settled store: %v", err)
-			}
-			if err := fileadaptertest.RemoveDaily(dir); err != nil {
-				t.Fatal(err)
-			}
-			// The crash lands inside the benign-morning Reconcile's morning-init;
-			// the restart's Reconcile completes it.
-			open := storeOpener(t, backend.Default, dir)
-			crashed, closeCrashed := open()
-			drive := func() {
-				_, _ = crashed.Reconcile(ctx)
-			}
-			RestartWithCrash(t, closeCrashed, open, point, drive)
-			AssertPostRecovery(t, open, nil)
-		})
-	}
 }
 
 // TestCrashMatrix_SQLiteTurn kills a real turn (turn.RunWithInfo) under the
@@ -440,7 +189,7 @@ func TestCrashMatrix_SQLiteTurn(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := buildThreeThreadHome(t, backend.SQLite)
+			h := buildThreeThreadHome(t)
 			h.Mock.SetResponse(c.response())
 			oracle := SnapshotTurnOracle(t, h.Ops)
 			drive := func() {
@@ -450,7 +199,7 @@ func TestCrashMatrix_SQLiteTurn(t *testing.T) {
 			if c.hit > 0 {
 				opts = append(opts, crashpoint.ArmOnHit(c.hit))
 			}
-			open := storeOpener(t, backend.SQLite, h.RunHome)
+			open := storeOpener(t, h.RunHome)
 			rep := RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
 			if got := rep.PreservedContentPath != ""; got != c.preserved {
 				t.Errorf("recovery preserved journaled content: %v, want %v (report %+v)", got, c.preserved, rep)
@@ -530,7 +279,7 @@ func TestCrashMatrix_SQLiteTransactions(t *testing.T) {
 			now = seeded.Add(21 * time.Hour)
 			recsBefore, entriesBefore := registryAndArchive(t, ops)
 			oracle := SnapshotTurnOracle(t, ops)
-			open := storeOpener(t, backend.SQLite, dir)
+			open := storeOpener(t, dir)
 			RestartWithCrash(t, closeOps, open, c.point, func() { _ = c.op(ops, id) })
 			AssertPostRecovery(t, open, &oracle)
 

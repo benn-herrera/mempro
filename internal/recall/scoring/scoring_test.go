@@ -294,11 +294,6 @@ func TestProposeFromIndex_ZeroIntersectionDropped(t *testing.T) {
 	}
 }
 
-// Integration coverage of the disk-loading path lives in
-// fileadapter.TestProposeRecall_PassThrough — substrate I/O is the
-// adapter's concern, not this package's, once the port migration (MAD
-// C3) landed.
-
 // makeFMLifecycle constructs a ThreadMeta whose history symbols carry an
 // explicit lifecycle (active/superseded). Used by the lifecycle-aware
 // scorer tests.

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +18,6 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/recall/measure"
 	"mempro/internal/scenarios"
 	"mempro/internal/turn"
@@ -197,11 +195,6 @@ var simBaselineWrite = flag.String("sim.baseline-write", "",
 var simBaselineCheck = flag.String("sim.baseline-check", "",
 	"compare the run's metrics blob against the blob at this path")
 
-// simStoreBackend is handed to the harness as Scenario.StoreBackend, whose
-// store open refuses a value that names no backend.
-var simStoreBackend = flag.String("sim.store-backend", "",
-	"the store's backend, by its internal/memops/backend name; empty selects the default")
-
 // parseSimDuration maps the -sim.duration flag value to a span. `1d` is
 // the smoke rung and `1w` is the mock default (the acceptance ladder
 // proper is the day-based 1d/7d smoke + 15d→30d→60d→120d). A bare `<N>d`
@@ -316,12 +309,6 @@ func TestSim(t *testing.T) {
 		t.Fatalf("invalid -sim.duration %q: %v (use 1d|1w, or `<N>d` calendar days like 30d, or a Go duration like 168h)",
 			*simDuration, err)
 	}
-	// Committed baselines are the default backend's, and the baseline path
-	// names no backend: a run on another backend would overwrite one.
-	if *simBaselineWrite != "" && *simStoreBackend != "" && *simStoreBackend != backend.Default {
-		t.Fatalf("baseline-write: refused for a %q run; committed baselines are the default backend's (%q)",
-			*simStoreBackend, backend.Default)
-	}
 
 	// Live-vs-stand-in selection. Both off → the mock acceptance gate
 	// below runs with a nil recaller, the scripted mock client, oracleBlind
@@ -398,7 +385,7 @@ func TestSim(t *testing.T) {
 // scenario's Name so each `go test` invocation gets its own rundata
 // directory. The harness's runDataHome RemoveAll's the per-scenario
 // home at run start; without a unique suffix, two sim runs in one test
-// invocation collide, and stragglers (working-set writer, autogit ops,
+// invocation collide, and stragglers (working-set writer, store writes,
 // log appenders) from the prior run race with the new RemoveAll —
 // surfacing as "directory not empty", "log shrank", or spurious
 // invariant failures.
@@ -415,25 +402,19 @@ func withRunTimestampSuffix(name string) string {
 // ≥1 consolidation.
 const sleepCycleDayOffPeriod = 7
 
-// reportSleepCycles logs the sleep-cycle summary — count fired and
-// the .git footprint reclaimed by substrate gc — and, when the run spanned
-// at least one day-off, hard-asserts that ≥1 cycle ran with, under the git
-// backend, its pre/post .git-size gauges populated. A run too short to reach a day-off records 0
-// and asserts nothing (the marker simply never fired).
+// reportSleepCycles logs the sleep-cycle count and, when the run spanned
+// at least one day-off, hard-asserts that ≥1 cycle ran. A run too short to
+// reach a day-off records 0 and asserts nothing (the marker simply never
+// fired).
 func reportSleepCycles(t *testing.T, m metricsBlob, d time.Duration) {
 	t.Helper()
 	// Metric keys come from the cross-seam registry in package scenarios
 	// (metric_keys.go) — one source of truth shared with the harness emitter,
 	// so a writer-side rename cannot silently zero these reads.
 	cycles := m.Counters[scenarios.MetricSleepCycles]
-	pre := m.Histograms[scenarios.MetricGitDirBytesPreGC]
-	post := m.Histograms[scenarios.MetricGitDirBytesPostGC]
-	reclaimed := m.Counters[scenarios.MetricGitDirBytesReclaimed]
 
 	t.Logf("=== sleep cycles ===")
 	t.Logf("sleep_cycles:     %d", cycles)
-	t.Logf("git_dir_bytes:    pre-gc mean=%.0f post-gc mean=%.0f reclaimed total=%d",
-		mean(pre), mean(post), reclaimed)
 
 	spannedDayOff := d >= sleepCycleDayOffPeriod*24*time.Hour
 	if !spannedDayOff {
@@ -442,10 +423,6 @@ func reportSleepCycles(t *testing.T, m metricsBlob, d time.Duration) {
 	if cycles < 1 {
 		t.Errorf("sleep_cycles = %d over a %s run that spans ≥1 day-off — the day-off "+
 			"consolidation hook is dead (expected ≥1)", cycles, d)
-	}
-	if m.Labels[scenarios.LabelStoreBackend] == backend.Git && (len(pre) == 0 || len(post) == 0) {
-		t.Errorf("sleep-cycle .git-size gauges missing: pre samples=%d post samples=%d "+
-			"(expected one per cycle, %d cycles)", len(pre), len(post), cycles)
 	}
 }
 
@@ -1273,48 +1250,21 @@ func writeMetricsBaseline(t *testing.T, src, dst string) {
 // baselineNoiseKeys are the metric keys whose values vary between runs of the
 // same tree, so the baseline comparison leaves them out entirely: value,
 // presence and histogram sample count. The
-// *_ms and recall_query_latency_* keys are wall-clock timings. The git byte
-// sizes vary because each turn id carries a wall-clock timestamp and is
-// committed in the Mempro-Turn trailer, which changes object content; the
-// store's byte size holds those objects.
+// *_ms and recall_query_latency_* keys are wall-clock timings. The store's
+// byte size varies because each turn id carries a wall-clock timestamp the
+// store records.
 var baselineNoiseKeys = map[string]struct{}{
-	metricRecallQueryLatencyP50:           {},
-	metricRecallQueryLatencyP95:           {},
-	metricRecallQueryLatencyP99:           {},
-	scenarios.MetricTurnCommitMs:          {},
-	scenarios.MetricVerifyMs:              {},
-	scenarios.MetricTurnDurationMs:        {},
-	scenarios.MetricTurnGCMs:              {},
-	scenarios.MetricTurnJournalMs:         {},
-	scenarios.MetricBarrierDurationMs:     {},
-	scenarios.MetricDayCommitDurationMs:   {},
-	scenarios.MetricMorningInitDurationMs: {},
-	scenarios.MetricGCRepackMs:            {},
-	scenarios.MetricDayCommitBytes:        {},
-	scenarios.MetricGitDirBytesPreGC:      {},
-	scenarios.MetricGitDirBytesPostGC:     {},
-	scenarios.MetricGitDirBytesReclaimed:  {},
-	scenarios.MetricGitPackedBytesPreGC:   {},
-	scenarios.MetricGitPackedBytesPostGC:  {},
-	scenarios.MetricStoreBytesFinal:       {},
-}
-
-// baselineSkipKeys returns the keys a baseline comparison leaves out:
-// baselineNoiseKeys always, and scenarios.BackendSpecificMetricKeys when the
-// baseline's and the run's store_backend labels differ. A blob without the
-// label is the default backend's.
-func baselineSkipKeys(wantLabels, gotLabels map[string]string) map[string]struct{} {
-	labeled := func(labels map[string]string) string {
-		if name := labels[scenarios.LabelStoreBackend]; name != "" {
-			return name
-		}
-		return backend.Default
-	}
-	skip := maps.Clone(baselineNoiseKeys)
-	if labeled(wantLabels) != labeled(gotLabels) {
-		maps.Copy(skip, scenarios.BackendSpecificMetricKeys)
-	}
-	return skip
+	metricRecallQueryLatencyP50:         {},
+	metricRecallQueryLatencyP95:         {},
+	metricRecallQueryLatencyP99:         {},
+	scenarios.MetricTurnCommitMs:        {},
+	scenarios.MetricVerifyMs:            {},
+	scenarios.MetricTurnDurationMs:      {},
+	scenarios.MetricTurnJournalMs:       {},
+	scenarios.MetricBarrierDurationMs:   {},
+	scenarios.MetricDayCommitDurationMs: {},
+	scenarios.MetricGCRepackMs:          {},
+	scenarios.MetricStoreBytesFinal:     {},
 }
 
 // diffBaselineKeys logs every key of want and got that differs and returns
@@ -1352,7 +1302,7 @@ func diffBaselineKeys[V any](t *testing.T, kind string, skip map[string]struct{}
 
 // checkMetricsBaseline compares the run's counters, gauges and histograms
 // against the blob at baselinePath, as diffBaselineKeys compares them,
-// leaving out the keys baselineSkipKeys names.
+// leaving out the keys baselineNoiseKeys names.
 func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 	t.Helper()
 	want, err := readMetrics(baselinePath)
@@ -1363,10 +1313,9 @@ func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 	if err != nil {
 		t.Fatalf("baseline-check: read run blob %s: %v", runPath, err)
 	}
-	skip := baselineSkipKeys(want.Labels, got.Labels)
-	n := diffBaselineKeys(t, "counter", skip, want.Counters, got.Counters) +
-		diffBaselineKeys(t, "gauge", skip, want.Gauges, got.Gauges) +
-		diffBaselineKeys(t, "histogram", skip, want.Histograms, got.Histograms)
+	n := diffBaselineKeys(t, "counter", baselineNoiseKeys, want.Counters, got.Counters) +
+		diffBaselineKeys(t, "gauge", baselineNoiseKeys, want.Gauges, got.Gauges) +
+		diffBaselineKeys(t, "histogram", baselineNoiseKeys, want.Histograms, got.Histograms)
 	if n > 0 {
 		t.Errorf("baseline-check: %d key(s) differ from %s", n, baselinePath)
 	}
@@ -1374,67 +1323,28 @@ func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 
 func TestDiffBaselineKeys(t *testing.T) {
 	tests := []struct {
-		name                  string
-		wantLabels, gotLabels map[string]string
-		want, got             map[string]any
-		diffs                 int
+		name      string
+		want, got map[string]any
+		diffs     int
 	}{
-		{"identical", nil, nil, map[string]any{"turns": 5, "recall_hits": 3}, map[string]any{"turns": 5, "recall_hits": 3}, 0},
-		{"compared key differs", nil, nil, map[string]any{"turns": 5}, map[string]any{"turns": 6}, 1},
-		{"key only in baseline", nil, nil, map[string]any{"turns": 5}, map[string]any{}, 1},
-		{"key only in run", nil, nil, map[string]any{}, map[string]any{"recall_hits": 3}, 1},
-		{"non-git byte size is compared", nil, nil, map[string]any{"store_bytes": 10}, map[string]any{"store_bytes": 11}, 1},
-		{"histogram order is compared", nil, nil, map[string]any{"slots": []float64{1, 2}}, map[string]any{"slots": []float64{2, 1}}, 1},
-		{
-			"wall-clock and git byte values are skipped",
-			nil, nil,
-			map[string]any{
-				scenarios.MetricTurnDurationMs: 1, metricRecallQueryLatencyP50: 1,
-				scenarios.MetricDayCommitBytes: 1, scenarios.MetricGitPackedBytesPreGC: 1,
-			},
-			map[string]any{
-				scenarios.MetricTurnDurationMs: 2, metricRecallQueryLatencyP50: 2,
-				scenarios.MetricDayCommitBytes: 2, scenarios.MetricGitPackedBytesPreGC: 2,
-			},
-			0,
-		},
-		{"skipped key present on one side only", nil, nil, map[string]any{scenarios.MetricTurnDurationMs: 1}, map[string]any{}, 0},
-		{"unlisted key matching a noise name is compared", nil, nil, map[string]any{"recall_latency_turns": 1}, map[string]any{"recall_latency_turns": 2}, 1},
+		{"identical", map[string]any{"turns": 5, "recall_hits": 3}, map[string]any{"turns": 5, "recall_hits": 3}, 0},
+		{"compared key differs", map[string]any{"turns": 5}, map[string]any{"turns": 6}, 1},
+		{"key only in baseline", map[string]any{"turns": 5}, map[string]any{}, 1},
+		{"key only in run", map[string]any{}, map[string]any{"recall_hits": 3}, 1},
+		{"unlisted byte size is compared", map[string]any{"store_bytes": 10}, map[string]any{"store_bytes": 11}, 1},
+		{"histogram order is compared", map[string]any{"slots": []float64{1, 2}}, map[string]any{"slots": []float64{2, 1}}, 1},
+		{"skipped key present on one side only", map[string]any{scenarios.MetricTurnDurationMs: 1}, map[string]any{}, 0},
+		{"unlisted key matching a noise name is compared", map[string]any{"recall_latency_turns": 1}, map[string]any{"recall_latency_turns": 2}, 1},
 		{
 			"each differing key counts once",
-			nil, nil,
 			map[string]any{"turns": 5, "recall_hits": 3, scenarios.MetricTurnDurationMs: 1},
 			map[string]any{"turns": 6, "recall_misses": 1, scenarios.MetricTurnDurationMs: 2},
 			3,
 		},
-		{
-			name:       "backend-specific key is skipped when the backends differ",
-			wantLabels: map[string]string{scenarios.LabelStoreBackend: "another-backend"},
-			gotLabels:  map[string]string{scenarios.LabelStoreBackend: backend.Default},
-			want:       map[string]any{scenarios.MetricPressureGCRuns: 1},
-			got:        map[string]any{scenarios.MetricPressureGCRuns: 2},
-			diffs:      0,
-		},
-		{
-			name:       "backend-specific key is compared when the backends match",
-			wantLabels: map[string]string{scenarios.LabelStoreBackend: backend.Default},
-			gotLabels:  map[string]string{scenarios.LabelStoreBackend: backend.Default},
-			want:       map[string]any{scenarios.MetricPressureGCRuns: 1},
-			got:        map[string]any{scenarios.MetricPressureGCRuns: 2},
-			diffs:      1,
-		},
-		{
-			name:      "unlabeled baseline compares as the default backend",
-			gotLabels: map[string]string{scenarios.LabelStoreBackend: backend.Default},
-			want:      map[string]any{scenarios.MetricPressureGCRuns: 1},
-			got:       map[string]any{scenarios.MetricPressureGCRuns: 2},
-			diffs:     1,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			skip := baselineSkipKeys(tt.wantLabels, tt.gotLabels)
-			if n := diffBaselineKeys(t, "test", skip, tt.want, tt.got); n != tt.diffs {
+			if n := diffBaselineKeys(t, "test", baselineNoiseKeys, tt.want, tt.got); n != tt.diffs {
 				t.Errorf("diffBaselineKeys = %d, want %d", n, tt.diffs)
 			}
 		})
@@ -2021,9 +1931,6 @@ func TestDailyStatsSeries(t *testing.T) {
 	// (e) the substrate-cost fields: day 1 follows a sealed barrier.
 	if d1.DayDelta.TurnCommitMsMeanThisDay <= 0 {
 		t.Errorf("day 1 turn_commit_ms_mean_this_day = %v, want > 0", d1.DayDelta.TurnCommitMsMeanThisDay)
-	}
-	if d1.DayDelta.DailyIndexEntriesAtSeal <= 0 {
-		t.Errorf("day 1 daily_index_entries_at_seal = %v, want > 0", d1.DayDelta.DailyIndexEntriesAtSeal)
 	}
 }
 

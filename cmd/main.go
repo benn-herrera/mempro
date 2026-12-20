@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -161,11 +160,11 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 // must open through here — except the diagnostics `version` and `thread
 // show`, which promise to write nothing: operating on an unreconciled home would read
 // torn canonical state back as truth (verify reporting phantom errors,
-// index rebuild baking crash debris into derived files). A Reconcile
-// failure refuses the verb; the recovery marker is left behind so a retry
-// converges. On a home that was never initialized Reconcile fails to
-// resolve HEAD — that refusal is honest too (nothing to operate on); verbs
-// do NOT scaffold (`mempro init` owns that).
+// index rebuild baking crash debris into derived records). A Reconcile
+// failure refuses the verb; the journal is left behind so a retry
+// converges. On a home that was never initialized Reconcile finds no
+// store database — that refusal is honest too (nothing to operate on);
+// verbs do NOT scaffold (`mempro init` owns that).
 //
 // A non-routine reconcile prints one terse stderr note; the full detail
 // is in the event log.
@@ -189,8 +188,7 @@ func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
 		return nil, errors.Join(err, ops.Close(context.Background()))
 	}
 	if !rep.Quiet() {
-		fmt.Fprintf(os.Stderr, "recovery: unclean shutdown repaired before opening (cells: %s); see event log\n",
-			strings.Join(rep.CellsHit, ", "))
+		fmt.Fprintln(os.Stderr, "recovery: unclean shutdown repaired before opening; see event log")
 	}
 	return ops, nil
 }

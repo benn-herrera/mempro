@@ -13,8 +13,8 @@ import (
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/metrics"
 )
 
@@ -150,8 +150,8 @@ func TestVerifyIndexFresh_PassAfterRebuild(t *testing.T) {
 }
 
 func TestVerifyIndexFresh_RebuildHealsDrift(t *testing.T) {
-	// VerifyIndexFresh rebuilds-then-checks; even if the on-disk
-	// derived files were stale, the rebuild restores them, so the
+	// VerifyIndexFresh rebuilds-then-checks; even if the stored
+	// derived records were stale, the rebuild restores them, so the
 	// check passes. This exercises the heal path; a separate test for
 	// "indices cannot be regenerated" would require a deliberately
 	// corrupted spine which is more naturally tested by the sub-checks.
@@ -159,8 +159,11 @@ func TestVerifyIndexFresh_RebuildHealsDrift(t *testing.T) {
 	seedThread(t, h, validRecord())
 	// Corrupt the derived symbol index; VerifyIndexFresh's rebuild step
 	// must overwrite it.
-	if err := fileadaptertest.CorruptSymbolIndex(h.RunHome); err != nil {
+	if err := sqliteadaptertest.CorruptSymbolIndex(h.RunHome); err != nil {
 		t.Fatalf("corrupt: %v", err)
+	}
+	if check, err := h.Ops.CheckDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err == nil && check.OK() {
+		t.Fatal("precondition: CheckDerivedState reports no drift after CorruptSymbolIndex")
 	}
 	if err := VerifyIndexFresh(h); err != nil {
 		t.Fatalf("expected pass after rebuild heal, got %v", err)

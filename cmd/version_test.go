@@ -10,8 +10,8 @@ import (
 
 	"mempro/internal/eventlog"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/version"
 )
 
@@ -76,15 +76,18 @@ func TestVersionSubcommandNeverGates(t *testing.T) {
 	}
 }
 
-// TestVersionSubcommandReportsUnreadableStamp: a corrupt stamp is text in
-// the report, not a failure.
+// TestVersionSubcommandReportsUnreadableStamp: a store that cannot be read
+// is text in the report, not a failure.
 func TestVersionSubcommandReportsUnreadableStamp(t *testing.T) {
 	home := t.TempDir()
 	runCLI(t, home, "init", "--quiet")
-	if err := fileadaptertest.CorruptHomeFormat(home); err != nil {
+	if err := sqliteadaptertest.CorruptDatabase(home); err != nil {
 		t.Fatal(err)
 	}
 	out := runCLI(t, home, "version")
+	if !strings.Contains(out, version.Long()) {
+		t.Errorf("version output missing the long form:\n%s", out)
+	}
 	if !strings.Contains(out, "unreadable:") {
 		t.Errorf("version did not report an unreadable stamp:\n%s", out)
 	}
@@ -137,30 +140,6 @@ func TestAllowNewerHomeOverrideLeavesATrace(t *testing.T) {
 	// against, not the constant this binary writes.
 	if !strings.Contains(logs, "home-format=99") {
 		t.Errorf("event log bootstrap line does not carry the effective format:\n%s", logs)
-	}
-}
-
-// TestUnversionedHomeIsAdoptedForward: a home written before versioning
-// existed is taken as format 1 and migrated forward to the current format on
-// the next open.
-func TestUnversionedHomeIsAdoptedForward(t *testing.T) {
-	home := t.TempDir()
-	runCLI(t, home, "init", "--quiet")
-	if err := fileadaptertest.RemoveHomeFormat(home); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := execCLI(home, "archive", "list"); err != nil {
-		t.Fatalf("archive list on an unversioned home: %v", err)
-	}
-
-	found, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background())
-	if err != nil || !found || format != version.CurrentHomeFormat {
-		t.Errorf("stamp after adopt-forward = (%v, %d, %v), want (true, %d, nil)",
-			found, format, err, version.CurrentHomeFormat)
-	}
-	if logs := readHomeLogs(t, home); !strings.Contains(logs, "system.home-format-migrated from=1") {
-		t.Errorf("event log missing the migration line:\n%s", logs)
 	}
 }
 

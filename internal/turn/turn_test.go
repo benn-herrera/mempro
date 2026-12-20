@@ -14,8 +14,8 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/model"
 )
 
@@ -26,7 +26,7 @@ type testHome struct {
 	dir string
 }
 
-// newTestHome opens a fresh git-backend store and creates its first
+// newTestHome opens a fresh store and creates its first
 // project, prj_1 named "alpha", as the directory resolution creates it.
 func newTestHome(t *testing.T) (testHome, memops.ProjectMeta) {
 	t.Helper()
@@ -1003,18 +1003,18 @@ func TestRunRePromptFiresForMissingThread(t *testing.T) {
 }
 
 // TestRunRePromptSkippedWhenFetchFails — when the missing thread has no
-// thread file on disk, fetch fails, no re-prompt is issued, and the
+// metadata in the store, fetch fails, no re-prompt is issued, and the
 // user sees the first stream's body.
 func TestRunRePromptSkippedWhenFetchFails(t *testing.T) {
 	home, meta := newTestHome(t)
-	// Spine record exists but no thread file — LoadThread returns
+	// Registry record exists but no thread metadata — LoadThread returns
 	// ErrThreadFileNotFound.
 	createThread(t, home.ops, memops.SpineRecord{
 		ID: "thr_99", Project: meta.ID,
 		Anchors: []string{"a", "b", "c", "d"},
 		Summary: "thr_99", State: memops.ThreadActive,
 	}, "")
-	if err := fileadaptertest.RemoveThreadDir(home.dir, "thr_99"); err != nil {
+	if err := sqliteadaptertest.RemoveThreadMeta(home.dir, "thr_99"); err != nil {
 		t.Fatal(err)
 	}
 

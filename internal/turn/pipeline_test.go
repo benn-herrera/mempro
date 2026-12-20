@@ -11,15 +11,23 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/opstate"
 )
 
 // Crash-stability turn-pipeline tests: journal-before-
 // model-call ordering, pre-canonical abort semantics, CommitTurn-failure
-// marker semantics + the first end-to-end crash→Reconcile→continue
-// cycle, the per-turn commit trailer, and the archival re-sequencing.
+// journal semantics + the first end-to-end crash→Reconcile→continue
+// cycle, and the archival re-sequencing.
+
+// assertNoTurnInFlight fails unless the store's turn journal holds no
+// turn: a committed or aborted turn leaves none.
+func assertNoTurnInFlight(t *testing.T, home testHome, when string) {
+	t.Helper()
+	if recs, torn, err := opstate.ScanJournal(opstate.JournalPath(home.dir)); err != nil || torn != 0 || len(recs) != 0 {
+		t.Fatalf("journal %s: records=%d torn=%d err=%v", when, len(recs), torn, err)
+	}
+}
 
 // opsRecorder wraps the real adapter, appending one token per observed
 // call to a shared sequence log so tests can assert cross-boundary
@@ -131,19 +139,14 @@ func TestPipeline_JournalModelCommitOrdering(t *testing.T) {
 	assertOrdered(t, calls,
 		"journal:prompt", "consult", "journal:response", "canonical:create", "commit-turn")
 
-	// Post-conditions of a committed turn: marker cleared, journal empty.
-	if present, err := fileadaptertest.OpMarkerPresent(home.dir); err != nil || present {
-		t.Fatalf("marker after committed turn: present=%v err=%v", present, err)
-	}
-	if recs, torn, err := opstate.ScanJournal(fileadaptertest.TurnJournal(home.dir)); err != nil || torn != 0 || len(recs) != 0 {
-		t.Fatalf("journal after committed turn: records=%d torn=%d err=%v", len(recs), torn, err)
-	}
+	// Post-condition of a committed turn: the journal is empty.
+	assertNoTurnInFlight(t, home, "after committed turn")
 }
 
 // TestPipeline_JournalFailureAbortsPreCanonical: a journal-append failure
 // (prompt or response) aborts the turn BEFORE any canonical write, with a
-// clean error to the caller and the turn scope released (no leftover
-// marker to wedge the next turn).
+// clean error to the caller and the turn scope released (no journal left
+// in flight to wedge the next turn).
 func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -168,11 +171,6 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 			})
 			state := NewState(rec, meta, mock)
 
-			headBefore, herr := fileadaptertest.DailyHead(context.Background(), home.dir)
-			if herr != nil {
-				t.Fatal(herr)
-			}
-
 			_, err := Run(context.Background(), state, "doomed prompt", io.Discard)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Run error = %v, want %q", err, tc.want)
@@ -189,29 +187,17 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 			if len(recs) != 0 {
 				t.Fatalf("spine has %d records after aborted turn, want 0", len(recs))
 			}
-			// The scope was released: no marker survives to wedge the next turn.
-			if present, merr := fileadaptertest.OpMarkerPresent(home.dir); merr != nil || present {
-				t.Fatalf("marker after pre-canonical abort: present=%v err=%v", present, merr)
-			}
-			// And released WITHOUT a commit (R3 review F3): the tree is at
-			// most logs-dirty, so a commit-per-abort would be pure churn
-			// under a provider-outage retry loop.
-			headAfter, herr := fileadaptertest.DailyHead(context.Background(), home.dir)
-			if herr != nil {
-				t.Fatal(herr)
-			}
-			if headAfter != headBefore {
-				t.Fatalf("aborted-turn release minted a commit: %s → %s", headBefore, headAfter)
-			}
+			// The scope was released: no journal survives to wedge the next turn.
+			assertNoTurnInFlight(t, home, "after pre-canonical abort")
 		})
 	}
 }
 
 // TestPipeline_CommitFailureLeavesMarkerThenRecovers is the first
 // end-to-end crash→recover→continue cycle: a CommitTurn failure leaves
-// the marker set (never half-clear) so the turn fails loudly into the
-// ≤1-loss recovery path; Reconcile then rolls the torn turn back
-// (cell 4), preserves the journaled bytes as a surfaced artifact, and a
+// the journal non-empty (never half-released) so the turn fails loudly
+// into the ≤1-loss recovery path; Reconcile then rolls the torn turn
+// back, preserves the journaled bytes as a surfaced artifact, and a
 // fresh session continues cleanly on the repaired substrate.
 func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	home, meta := newTestHome(t)
@@ -232,8 +218,8 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 
 	// The scope is LEFT OPEN (the journal is not truncated — never
 	// half-release) and the canonical writes sit uncommitted — exactly
-	// the cell-4 torn-turn shape.
-	owner, inFlight, jerr := opstate.JournalOwner(fileadaptertest.TurnJournal(home.dir))
+	// the torn-turn shape.
+	owner, inFlight, jerr := opstate.JournalOwner(opstate.JournalPath(home.dir))
 	if jerr != nil || !inFlight || owner == "" {
 		t.Fatalf("scope after commit failure: owner=%q inFlight=%v err=%v (want an in-flight turn)", owner, inFlight, jerr)
 	}
@@ -246,8 +232,8 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	if rerr != nil {
 		t.Fatalf("Reconcile: %v", rerr)
 	}
-	if !rep.ResetPerformed {
-		t.Fatalf("Reconcile did not reset a torn turn; cells=%v", rep.CellsHit)
+	if rep.PreservedTurn != owner {
+		t.Fatalf("Reconcile rolled back turn %q, want the torn turn %q; report=%+v", rep.PreservedTurn, owner, rep)
 	}
 	if rep.PreservedContentPath == "" {
 		t.Fatalf("Reconcile preserved no journal content; report=%+v", rep)
@@ -265,64 +251,27 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	if recs, serr := adapter.ListThreads(context.Background(), memops.ThreadFilter{}); serr != nil || len(recs) != 0 {
 		t.Fatalf("spine after recovery: %d records err=%v, want 0", len(recs), serr)
 	}
-	if _, inFlight, jerr := opstate.JournalOwner(fileadaptertest.TurnJournal(home.dir)); jerr != nil || inFlight {
-		t.Fatalf("scope after recovery: inFlight=%v err=%v", inFlight, jerr)
-	}
+	assertNoTurnInFlight(t, home, "after recovery")
 
 	// Continue: a fresh session on the repaired substrate runs a turn
-	// end-to-end and commits it with the trailer.
+	// end-to-end and commits it.
 	mock2 := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nBack in business."},
 	})
 	state2 := NewState(adapter, meta, mock2)
-	_, info, rerr2 := RunWithInfo(context.Background(), state2, nil, "post-recovery prompt", io.Discard)
-	if rerr2 != nil {
-		t.Fatalf("post-recovery Run: %v", rerr2)
+	if _, _, err := RunWithInfo(context.Background(), state2, nil, "post-recovery prompt", io.Discard); err != nil {
+		t.Fatalf("post-recovery Run: %v", err)
 	}
-	headTurn, herr := fileadaptertest.DailyHeadTurn(context.Background(), home.dir)
-	if herr != nil {
-		t.Fatal(herr)
-	}
-	if headTurn != info.TurnID || info.TurnID == "" {
-		t.Fatalf("post-recovery HEAD trailer %q != turn id %q", headTurn, info.TurnID)
-	}
-}
-
-// TestPipeline_TrailerAndInfo asserts the per-turn commit carries the
-// Mempro-Turn trailer matching TurnInfo.TurnID, and CommitDuration is
-// a real measurement.
-func TestPipeline_TrailerAndInfo(t *testing.T) {
-	home, meta := newTestHome(t)
-	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	mock := model.NewScriptedMock([]model.Response{
-		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
-	})
-	state := NewState(home.ops, meta, mock)
-
-	_, info, err := RunWithInfo(context.Background(), state, nil, "hi", io.Discard)
-	if err != nil {
-		t.Fatalf("RunWithInfo: %v", err)
-	}
-	if info.TurnID == "" {
-		t.Fatalf("TurnInfo.TurnID empty")
-	}
-	headTurn, herr := fileadaptertest.DailyHeadTurn(context.Background(), home.dir)
-	if herr != nil {
-		t.Fatal(herr)
-	}
-	if headTurn != info.TurnID {
-		t.Fatalf("HEAD trailer %q != TurnInfo.TurnID %q", headTurn, info.TurnID)
-	}
-	if info.CommitDuration <= 0 {
-		t.Errorf("CommitDuration = %v, want > 0 (a real commit was measured)", info.CommitDuration)
+	assertNoTurnInFlight(t, home, "after the post-recovery turn")
+	if recs, err := adapter.ListThreads(context.Background(), memops.ThreadFilter{}); err != nil || len(recs) != 1 {
+		t.Fatalf("registry after the post-recovery turn: %d records err=%v, want 1", len(recs), err)
 	}
 }
 
 // TestPipeline_BarrierRunsBeforeTurnScope asserts the sequencing
-// (barrier-only archival; primary is barrier-exclusive): the day barrier —
-// and the archival drain it homes — fires strictly BEFORE the turn's
-// recovery scope opens (the prompt journal append), and releases its
-// op=barrier scope by the time Run returns.
+// (barrier-only archival): the day barrier — and the archival drain it
+// homes — fires strictly BEFORE the turn's recovery scope opens (the
+// prompt journal append).
 func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	home, meta := newTestHome(t)
@@ -349,11 +298,9 @@ func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 
 	assertOrdered(t, calls, "day-barrier", "journal:prompt", "commit-turn")
 
-	// The barrier ran, drained, and released its op=barrier scope; no
-	// marker of any kind survives the turn.
-	if present, err := fileadaptertest.OpMarkerPresent(home.dir); err != nil || present {
-		t.Fatalf("marker after barrier turn: present=%v err=%v", present, err)
-	}
+	// The barrier ran and drained, and the turn committed: no journal
+	// survives the turn.
+	assertNoTurnInFlight(t, home, "after barrier turn")
 	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("ListThreads: %v", err)
@@ -366,8 +313,8 @@ func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 // TestTurnID_DistinctUnderPinnedTimeline (R3 review F2): turn-id
 // uniqueness must not depend on clock.Timeline — the sim pins Timeline,
 // and RestartSession resets TurnNumber, so a Timeline-suffixed id
-// repeated across sessions (t1-<pinned> == t1-<pinned>), defeating the
-// HEADTURN==T equality predicate. The suffix is minted from the real
+// repeated across sessions (t1-<pinned> == t1-<pinned>), defeating
+// recovery's journal-turn == last-committed-turn equality. The suffix is minted from the real
 // clock (clock.Profiling), so ids stay distinct even when Timeline is
 // frozen. The retry loop tolerates a coarse platform clock: with the
 // old Timeline suffix no number of retries could ever differ.
@@ -387,65 +334,5 @@ func TestTurnID_DistinctUnderPinnedTimeline(t *testing.T) {
 	}
 	if !distinct {
 		t.Fatalf("newTurnID(1) repeats under a pinned Timeline: %q", id1)
-	}
-}
-
-// TestTurnID_CrossSessionCrashLandsCell6NotCell5 is the reviewer's
-// collision scenario, post-fix: session 1 commits its turn 1; session 2
-// (fresh State, TurnNumber back at 1, Timeline still pinned) crashes
-// after journaling its own turn 1's prompt. The session-2 marker id must
-// NOT equal HEADTURN (session 1's trailer), so Reconcile classifies the
-// crash as cell 6 — nothing landed, journal preserved — never cell 5,
-// which would truncate the journal as redundant and lose the prompt.
-func TestTurnID_CrossSessionCrashLandsCell6NotCell5(t *testing.T) {
-	home, meta := newTestHome(t)
-	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	adapter := home.ops
-
-	// Session 1: one committed turn; HEADTURN = its id.
-	mock := model.NewScriptedMock([]model.Response{
-		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
-	})
-	state1 := NewState(adapter, meta, mock)
-	_, info, err := RunWithInfo(context.Background(), state1, nil, "session one prompt", io.Discard)
-	if err != nil {
-		t.Fatalf("session 1 Run: %v", err)
-	}
-
-	// Session 2 restart: TurnNumber resets to 1. Its first turn's id must
-	// not collide with session 1's committed trailer despite the pinned
-	// Timeline.
-	id2 := newTurnID(1)
-	if id2 == info.TurnID {
-		t.Fatalf("cross-session turn-id collision under pinned Timeline: %q", id2)
-	}
-
-	// Crash shape: journaled prompt for session 2's turn (the in-flight
-	// signal), clean tree (killed during the model call) — the cell-6
-	// observables.
-	if err := adapter.JournalTurn(context.Background(), id2, memops.TurnContentPrompt, []byte("session two prompt")); err != nil {
-		t.Fatalf("JournalTurn: %v", err)
-	}
-
-	rep, err := adapter.Reconcile(context.Background())
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	cells := strings.Join(rep.CellsHit, ",")
-	if !strings.Contains(cells, fileadaptertest.CellTurnNoWrites) {
-		t.Errorf("cells = %s, want %s", cells, fileadaptertest.CellTurnNoWrites)
-	}
-	if strings.Contains(cells, fileadaptertest.CellTurnCommitted) {
-		t.Errorf("cells = %s: cell-5 misclassification would truncate an unpreserved journal", cells)
-	}
-	if rep.PreservedContentPath == "" {
-		t.Fatal("session 2's journaled prompt was not preserved")
-	}
-	artifact, aerr := os.ReadFile(rep.PreservedContentPath)
-	if aerr != nil {
-		t.Fatalf("read preserved artifact: %v", aerr)
-	}
-	if !strings.Contains(string(artifact), "session two prompt") {
-		t.Errorf("preserved artifact missing the in-flight prompt: %q", artifact)
 	}
 }

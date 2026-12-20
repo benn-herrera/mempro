@@ -14,9 +14,9 @@ import (
 	"mempro/internal/opstate"
 )
 
-// The turn journal (internal/opstate) is the same file the git backend
-// keeps: a non-empty journal is the in-flight-turn signal, and its first
-// record names the turn.
+// The turn journal (internal/opstate) is a file beside the database: a
+// non-empty journal is the in-flight-turn signal, and its first record
+// names the turn.
 
 func (a *Adapter) journal() string { return opstate.JournalPath(a.dir) }
 
@@ -149,8 +149,7 @@ func (a *Adapter) release(turnID, verb string) error {
 }
 
 // ReleaseTurn ends an aborted turn: a transaction holding writes is
-// committed as CommitTurn commits it, as the git backend falls back to
-// CommitTurn; otherwise the turn is disarmed and the journal truncated.
+// committed as CommitTurn commits it; otherwise the turn is disarmed and the journal truncated.
 func (a *Adapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -318,6 +317,3 @@ func (a *Adapter) Consolidate(ctx context.Context, reason string) error {
 	}
 	return nil
 }
-
-// MaybeGC does nothing: the database needs no per-turn collection.
-func (a *Adapter) MaybeGC(ctx context.Context) {}

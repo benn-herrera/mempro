@@ -5,10 +5,8 @@
 //
 // The application layer (cmd, internal/turn, internal/compose,
 // internal/recall, internal/memservice) depends on MemoryOps, not on any
-// storage package. internal/memops/backend opens the configured backend:
-// internal/memops/fileadapter, the git backend, or
-// internal/memops/sqliteadapter, the SQLite backend. Each alone sees its
-// own storage details.
+// storage package. internal/memops/backend opens the store through
+// internal/memops/sqliteadapter, which alone sees its storage details.
 //
 // # Port abstraction policy
 //
@@ -19,9 +17,7 @@
 // Method names and types describe abstract operations and records (load
 // a thread's metadata, list spine records, engage a thread). Names tied
 // to a storage format — paths, file extensions, on-disk layout, a
-// backend's recovery tokens — stay on the adapter side. The one
-// concession to backend-specific terminology is DayBarrierResult's
-// git-backend measures, commented where they are declared.
+// backend's recovery tokens — stay on the adapter side.
 //
 // Every delta-emit operation carries a RetentionClass so the interface
 // is forward-compatible with the transient-data lifecycle work. No
@@ -344,19 +340,6 @@ type MemoryOps interface {
 	// inside. Production does not yet schedule this; only the sim triggers
 	// it, on its day-off idle window.
 	Consolidate(ctx context.Context, reason string) error
-
-	// MaybeGC is store maintenance on PRESSURE — the per-turn counterpart
-	// to Consolidate's CADENCE trigger: it runs a maintenance pass only
-	// when the store needs one, so a long session that never crosses a
-	// day-off consolidation still keeps its footprint bounded. The turn
-	// pipeline calls it once after each CommitTurn (outside the turn's
-	// recovery scope, which CommitTurn already released). Deliberately
-	// called from the pipeline rather than folded into CommitTurn so its
-	// cost never contaminates the CommitTurn latency measurement
-	// (turn_commit_ms). It runs synchronously and is strictly best-effort
-	// — every failure is swallowed, so there is nothing to return and it
-	// can never fail a turn.
-	MaybeGC(ctx context.Context)
 
 	// MaybeDayBarrier is the new-day poll: at a day rollover it seals the
 	// day before the poll's clock day into permanent history, when no day

@@ -8,7 +8,6 @@ package compose_test
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,13 +22,12 @@ import (
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/workset"
 )
 
-// fixture is a fresh git-backend store opened through memopstest, and its
-// directory.
+// fixture is a fresh store opened through memopstest, and its directory.
 type fixture struct {
 	ops memops.MemoryOps
 	dir string
@@ -37,7 +35,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	ops, dir := memopstest.Open(t, backend.Git)
+	ops, dir := memopstest.Open(t, backend.SQLite)
 	return fixture{ops: ops, dir: dir}
 }
 
@@ -447,7 +445,7 @@ func TestComposeWorkingSet_ShrunkFileDiffGate(t *testing.T) {
 func TestComposeWorkingSet_CorruptIndexWarnsAndRendersThread(t *testing.T) {
 	f := newFixture(t)
 	seedTurns(t, f, "thr_1", "STILL HERE")
-	if err := fileadaptertest.CorruptTrackedIndex(f.dir, "thr_1"); err != nil {
+	if err := sqliteadaptertest.CorruptTrackedIndex(f.dir, "thr_1"); err != nil {
 		t.Fatalf("corrupt index: %v", err)
 	}
 
@@ -458,30 +456,6 @@ func TestComposeWorkingSet_CorruptIndexWarnsAndRendersThread(t *testing.T) {
 		t.Errorf("thread not rendered:\n%s", out.LayerB)
 	}
 	assertReport(t, out, nil)
-}
-
-// TestComposeWorkingSet_LeavesExcerptsByteIdentical: compose rewrites no
-// excerpt and no folio.
-func TestComposeWorkingSet_LeavesExcerptsByteIdentical(t *testing.T) {
-	f := newFixture(t)
-	seedWalkFixture(t, f)
-	// Settling as retired binds the excerpts into the folio; turn 5,
-	// appended after, stays a loose file, so both tiers are under test.
-	if bound, err := fileadaptertest.SettleRetired(f.dir, "thr_1"); err != nil || bound == 0 {
-		t.Fatalf("SettleRetired: bound %d, %v", bound, err)
-	}
-	appendTurn(t, f, "thr_1", 5, "## Turn 5\n\nloose")
-	before := excerptFiles(t, f, "thr_1")
-	if len(before) == 0 {
-		t.Fatal("precondition: no excerpt files")
-	}
-
-	composeLayerB(t, f, "thr_1")
-
-	after := excerptFiles(t, f, "thr_1")
-	if !maps.Equal(before, after) {
-		t.Errorf("excerpt files changed:\nbefore %v\nafter  %v", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
-	}
 }
 
 // TestComposeWorkingSet_ReportListsRenderedOnly: of the three expansions
@@ -660,7 +634,7 @@ func seedWalkFixture(t *testing.T, f fixture) {
 
 func corruptBlob(t *testing.T, f fixture, id, content string) {
 	t.Helper()
-	if err := fileadaptertest.CorruptTrackedContent(f.dir, id, dedup.ContentID([]byte(content))); err != nil {
+	if err := sqliteadaptertest.CorruptTrackedContent(f.dir, id, dedup.ContentID([]byte(content))); err != nil {
 		t.Fatalf("corrupt blob: %v", err)
 	}
 }
@@ -738,15 +712,6 @@ func assertReport(t *testing.T, out memops.WorksetLayers, want []memops.FileExpa
 	if got, want := key(out.FileExpansions.Expansions), key(want); !slices.Equal(got, want) {
 		t.Errorf("report:\n got %v\nwant %v", got, want)
 	}
-}
-
-func excerptFiles(t *testing.T, f fixture, id string) map[string]string {
-	t.Helper()
-	files, err := fileadaptertest.ExcerptFiles(f.dir, id)
-	if err != nil {
-		t.Fatalf("ExcerptFiles: %v", err)
-	}
-	return files
 }
 
 // readEventLog returns every event-log file's lines, concatenated.

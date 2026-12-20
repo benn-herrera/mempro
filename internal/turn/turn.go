@@ -373,11 +373,11 @@ func ScopeWorkingSet(ctx context.Context, state *State) error {
 
 // newTurnID mints the per-turn transaction id carried
 // by the journal records (whose first record is the in-flight-turn
-// signal) and the commit trailer. Recovery
-// compares ids only for equality (journal turn vs HEADTURN), so the format
-// is free — but ids must not repeat across sessions: a fresh session's
-// turn colliding with a prior session's committed trailer would make a
-// cell-6 crash (nothing landed) read as cell 5 (committed), truncating a
+// signal) and the store's last committed turn. Recovery
+// compares ids only for equality (journal turn vs last committed turn), so
+// the format is free — but ids must not repeat across sessions: a fresh
+// session's turn colliding with a prior session's committed turn would
+// make a crash where nothing landed read as committed, truncating a
 // journal that still held unrecovered content. The session-scoped turn
 // number alone repeats after every relaunch, so a real-clock instant is
 // folded in — clock.Profiling, NOT clock.Timeline. This is a legitimate
@@ -474,8 +474,8 @@ var ErrMarkerRetained = errors.New("turn recovery marker retained")
 // system.context-ceiling-unenforceable when that happens with a ceiling
 // configured, and a consumer of this field must not read it as a count.
 //
-// TurnID is the per-turn transaction id stamped into the commit
-// trailer; CommitDuration is the measured wall-clock cost of the turn's
+// TurnID is the per-turn transaction id the commit records as the
+// store's last committed turn; CommitDuration is the measured wall-clock cost of the turn's
 // CommitTurn call — the per-turn-commit latency the crash-stability
 // design's measurement plan requires (the harness records it into the
 // turn_commit_ms histogram). JournalDuration is the summed wall-clock
@@ -483,18 +483,11 @@ var ErrMarkerRetained = errors.New("turn recovery marker retained")
 // response) — the other, previously un-instrumented half of the
 // measured ~160ms/turn crash-stability overhead (the harness records it
 // into the turn_journal_ms histogram beside turn_commit_ms).
-// GCDuration is the wall-clock cost of the post-commit loose-object
-// pressure gc (MemoryOps.MaybeGC) — measured
-// OUTSIDE the CommitDuration window so a repack never contaminates
-// turn_commit_ms (the harness records it into turn_gc_ms). On the common
-// turn the throttled check returns early and it is a few microseconds or
-// less.
 type TurnInfo struct {
 	PromptTokens    int
 	TurnID          string
 	CommitDuration  time.Duration
 	JournalDuration time.Duration
-	GCDuration      time.Duration
 	// Barrier is the pre-turn day-barrier poll's result.
 	// Zero on the common same-day turn; when the poll sealed a day the
 	// caller (the sim harness) records the duration gauges from it —

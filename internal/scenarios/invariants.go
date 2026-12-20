@@ -96,10 +96,8 @@ func VerifySpineIntegrity(h *Harness) error {
 	return nil
 }
 
-// VerifyIndexFresh runs RegenerateDerivedState (writing derived files)
-// followed by CheckDerivedState (which now must report no drift). Equivalent to the
-// derived-file freshness gate that autogit's CheckDerivedFresh enforces
-// inline at each state-changing git op in the home tree.
+// VerifyIndexFresh runs RegenerateDerivedState (writing derived records)
+// followed by CheckDerivedState (which now must report no drift).
 //
 // Rebuild-then-check is the right shape because turn.Run does not
 // regenerate derived indices on every turn; the runtime's contract is

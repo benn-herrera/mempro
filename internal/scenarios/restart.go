@@ -101,9 +101,9 @@ func SnapshotTurnOracle(t testing.TB, ops memops.MemoryOps) TurnOracle {
 //     turn_count/state agreement, the torn-turn signature the
 //     id/project-only check was blind to);
 //   - idempotence: further independent reconciles are routine
-//     (RecoveryReport.Quiet: no reset, no cleared in-flight operation, no
-//     repair) and settle to a stable fixed point — the load-bearing derived
-//     assertion for an intra-day recovery;
+//     (RecoveryReport.Quiet: no cleared in-flight turn, no healed log
+//     tail, no preserved content) — the load-bearing derived assertion
+//     for an intra-day recovery;
 //   - if oracle != nil, the ≤1-turn structural-loss bound: the registry
 //     grew or shrank by at most one record across the crash (a torn turn is
 //     rolled back whole; a committed turn survives whole).
@@ -112,8 +112,7 @@ func SnapshotTurnOracle(t testing.TB, ops memops.MemoryOps) TurnOracle {
 // per-turn commits do not rebuild derived state (that is the once-a-day
 // barrier's job), so intra-day derived state is legitimately stale, and
 // forcing a rebuild here would dirty the store and mis-read a
-// correctly-recovered store as a hand-edit. Post-barrier derived-freshness
-// is asserted by the git backend's barrier tests.
+// correctly-recovered store as a hand-edit.
 //
 // It reuses the invariant functions verbatim (single source of truth) via a
 // minimal validator Harness bound to the reopened store.
@@ -140,33 +139,16 @@ func AssertPostRecovery(t testing.TB, open StoreOpener, oracle *TurnOracle) {
 		}
 	}
 
-	// Idempotence / convergence: further independent reconciles must never
-	// re-run recovery of the crash, and must settle to a STABLE fixed point
-	// (two identical consecutive passes). A committed-turn restart may settle
-	// to a repeating classification that leaves an uncommitted derived
-	// rebuild for the next full sweep; that is a correct settled state, not a
-	// recovery failure, so stability is judged on what the passes report,
-	// not on the store being clean.
-	const maxPasses = 4
-	var prevCells []string
-	stable := false
-	for i := 0; i < maxPasses; i++ {
+	// Idempotence: two further independent reconciles must each be quiet —
+	// neither re-runs recovery of the crash.
+	for i := 0; i < 2; i++ {
 		rep, err := reconcileOnce(open)
 		if err != nil {
-			t.Fatalf("AssertPostRecovery: convergence Reconcile %d: %v", i+1, err)
+			t.Fatalf("AssertPostRecovery: further Reconcile %d: %v", i+1, err)
 		}
 		if !rep.Quiet() {
-			t.Errorf("AssertPostRecovery: convergence Reconcile %d recovered again — recovery not idempotent: %+v", i+1, rep)
+			t.Errorf("AssertPostRecovery: further Reconcile %d recovered again — recovery not idempotent: %+v", i+1, rep)
 		}
-		if i > 0 && equalStringSlices(prevCells, rep.CellsHit) {
-			stable = true
-			break
-		}
-		prevCells = rep.CellsHit
-	}
-	if !stable {
-		t.Errorf("AssertPostRecovery: store did not reach a stable reconcile classification within %d passes (last: %v)",
-			maxPasses, prevCells)
 	}
 
 	if oracle != nil {

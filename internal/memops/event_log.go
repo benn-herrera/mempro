@@ -12,29 +12,25 @@ import (
 // On-the-wire spellings are a documented contract with log readers: a
 // value never changes spelling.
 const (
-	LogCategoryArchive     = "archive"
-	LogCategoryBarrier     = "barrier"
-	LogCategoryConsolidate = "consolidate"
-	LogCategoryDedup       = "dedup"
-	LogCategoryFS          = "fs"
-	LogCategoryModel       = "model"
-	LogCategoryProject     = "project"
-	LogCategoryRecall      = "recall"
-	LogCategoryRecovery    = "recovery"
-	LogCategoryRetire      = "retire"
-	LogCategorySession     = "session"
-	LogCategorySpine       = "spine"
-	LogCategoryStaging     = "staging"
-	LogCategoryStore       = "store"
-	LogCategorySystem      = "system"
-	LogCategoryThread      = "thread"
-	LogCategoryTopic       = "topic"
-	LogCategoryWorkset     = "workset"
+	LogCategoryArchive  = "archive"
+	LogCategoryDedup    = "dedup"
+	LogCategoryFS       = "fs"
+	LogCategoryModel    = "model"
+	LogCategoryProject  = "project"
+	LogCategoryRecall   = "recall"
+	LogCategoryRecovery = "recovery"
+	LogCategoryRetire   = "retire"
+	LogCategorySession  = "session"
+	LogCategorySpine    = "spine"
+	LogCategoryStaging  = "staging"
+	LogCategoryStore    = "store"
+	LogCategorySystem   = "system"
+	LogCategoryThread   = "thread"
+	LogCategoryTopic    = "topic"
+	LogCategoryWorkset  = "workset"
 )
 
-// Actions of LogCategoryStore: the memory store's commit points. Every
-// backend emits them with the same fields, so runs on two backends
-// compare line for line.
+// Actions of LogCategoryStore: the memory store's commit points.
 const (
 	StoreReconciled    = "reconciled"
 	StoreTurnCommitted = "turn-committed"

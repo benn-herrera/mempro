@@ -16,8 +16,6 @@ import (
 	"mempro/internal/clock"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 	"mempro/internal/turn"
@@ -125,11 +123,6 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 		h.Metrics.Set("final_thread_count", float64(len(recs)))
 	}
 	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Ops)))
-	// End-of-run loose-object level — with per-turn commits this is
-	// the accrual since the last sleep-cycle gc, the gc-cadence watch metric.
-	if h.StoreBackend == backend.Git {
-		h.Metrics.Set(metricGitLooseObjectsFinal, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
-	}
 
 	// Recovery-fetch gauge: the honest "recoverable,
 	// measured" signal. Runs ONCE here — AFTER the measured run and AFTER the
@@ -336,12 +329,6 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	// runtime into TurnInfo.JournalDuration. Same one-sample-per-turn
 	// discipline as turn_commit_ms.
 	h.Metrics.Record(MetricTurnJournalMs, float64(info.JournalDuration.Microseconds())/1000.0)
-	// The post-commit loose-object pressure gc (MaybeGC), measured by the
-	// runtime OUTSIDE the CommitDuration window (TurnInfo.GCDuration) so it
-	// no longer inflates turn_commit_ms. Zero or a few microseconds on turns
-	// where the throttled check returns early, since the sample truncates to
-	// whole microseconds; a spike marks a turn that carried a repack.
-	h.Metrics.Record(MetricTurnGCMs, float64(info.GCDuration.Microseconds())/1000.0)
 	// Day-barrier gauges: the PRE-TURN poll inside
 	// turn.RunWithInfo is where a sim's day boundary usually seals (the
 	// first step past midnight runs before the harness's day-close
@@ -353,10 +340,6 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 		}
 		h.Metrics.Record(MetricBarrierDurationMs, float64(b.BarrierDuration.Microseconds())/1000.0)
 		h.Metrics.Record(MetricDayCommitDurationMs, float64(b.DayCommitDuration.Microseconds())/1000.0)
-		h.Metrics.Record(MetricMorningInitDurationMs, float64(b.MorningInitDuration.Microseconds())/1000.0)
-		h.Metrics.Record(MetricDayCommitBytes, float64(b.DayCommitBytes))
-		h.Metrics.Record(MetricDailyLooseObjects, float64(b.DailyLooseObjects))
-		h.Metrics.Record(MetricDailyIndexEntries, float64(b.DailyIndexEntries))
 	}
 	return body, elapsed
 }
@@ -770,9 +753,6 @@ func (h *Harness) foldEventLines(lines []string) {
 		if id, ok := eventThreadID(line, "thread.created ", ""); ok {
 			h.createdThreadIDs[id] = struct{}{}
 		}
-		if strings.Contains(line, "consolidate.sleep-cycle reason=loose-objects=") {
-			h.Metrics.Counter(MetricPressureGCRuns, 1)
-		}
 		if strings.Contains(line, "archive.archived ") ||
 			strings.Contains(line, "archive.recovered ") ||
 			strings.Contains(line, "archive.recovered-record ") {
@@ -842,33 +822,22 @@ func recordW1Class(h *Harness, class string) {
 	}
 }
 
-// runSleepCycle drives one consolidation: it measures
-// the substrate .git footprint, calls h.Ops.Consolidate (substrate gc), and
-// re-measures, recording the before/after sizes so the run proves gc
-// reclamation. Consolidate is non-fatal by contract (a gc failure is logged
-// and swallowed inside the adapter), so this never fails the test on gc
-// trouble — it asserts only that the port call itself returns without error.
-// The .git footprint is measured only when the run's backend is git.
+// runSleepCycle drives one consolidation: it calls h.Ops.Consolidate and
+// records its cost, then sweeps the recall cache and rebuilds the summary
+// trees. Consolidate is non-fatal by contract (a maintenance failure is
+// logged and swallowed inside the adapter), so this never fails the test
+// on maintenance trouble — it asserts only that the port call itself
+// returns without error.
 func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	t.Helper()
-	git := h.StoreBackend == backend.Git
-	var pre int64
-	if git {
-		pre = fileadaptertest.RepoBytes(h.RunHome)
-		h.Metrics.Record(metricGitLooseObjectsPre, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
-		h.Metrics.Record(MetricGitPackedBytesPreGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
-	}
 	gcStart := clock.Profiling()
 	if err := h.Ops.Consolidate(context.Background(), "sleep-cycle: day-off"); err != nil {
 		t.Fatalf("scenario step %d (%s): Consolidate: %v", idx+1, label, err)
 	}
-	// Repack duration (R3-addendum item 4): the wall-clock cost of the
-	// Consolidate pass (repack + prune + pack-refs) — the growth gauge's
-	// companion, so a rung shows what the reclaim COSTS as loose-object
-	// accrual scales with per-turn commits.
+	// The wall-clock cost of the Consolidate pass.
 	h.Metrics.Record(MetricGCRepackMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
 	// Recall-cache sweep: drop persisted .vec files for archived/absent
-	// threads, alongside the substrate gc. The cache is operational state the
+	// threads, alongside the store's consolidation. The cache is operational state the
 	// adapter's Consolidate cannot reach, so the seam is on the Service the
 	// harness already holds (measure.Service.SweepCache). A recaller that does
 	// not implement it (the symbolic-only default) is simply not swept.
@@ -897,17 +866,6 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	}
 
 	h.Metrics.Counter(MetricSleepCycles, 1)
-	if !git {
-		return
-	}
-	post := fileadaptertest.RepoBytes(h.RunHome)
-	h.Metrics.Record(metricGitLooseObjectsPost, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
-	h.Metrics.Record(MetricGitPackedBytesPostGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
-	h.Metrics.Record(MetricGitDirBytesPreGC, float64(pre))
-	h.Metrics.Record(MetricGitDirBytesPostGC, float64(post))
-	if pre > post {
-		h.Metrics.Counter(MetricGitDirBytesReclaimed, pre-post)
-	}
 }
 
 // foldEndedSessionFlushCost drains a NOW-ENDING session's OBSERVED flush
@@ -1059,9 +1017,8 @@ func writeRunManifest(h *Harness, sc Scenario, start, end string) {
 		Seed:     sc.RungSeed,
 		Start:    start,
 		End:      end,
-		// NB: resolve HEAD from the SOURCE repo root, never from h.RunHome —
-		// the run home contains the substrate's OWN autogit .git, whose HEAD
-		// is the memory tree's, not the code under test.
+		// NB: resolve HEAD from the SOURCE repo root, never from h.RunHome:
+		// the run home is the store directory, not the code under test.
 		GitHead: gitHead(repoRoot(h.T)),
 	}
 	if sc.RungSpan > 0 {

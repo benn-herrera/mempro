@@ -15,9 +15,7 @@ package scenarios
 // Owning the strings here, referenced by BOTH writer and reader, makes a
 // rename a single edit that either updates every reference or fails to compile.
 //
-// SCOPE: the cross-seam keys live here, and the harness-local keys
-// BackendSpecificMetricKeys names, so the sim's comparator reads them
-// through the set. Keys declared AND consumed
+// SCOPE: the cross-seam keys live here. Keys declared AND consumed
 // entirely within package sim (the perf-decay series — coarse_size /
 // fine_chunks / cosine_ops / latency / flush / hop / depth / coherence) are
 // already single-source within that package and are NOT mirrored here — moving
@@ -31,20 +29,11 @@ const (
 	// Day-barrier gauges. Written by the sim's OnSimDayClose
 	// barrier wrapper (sim_rung_test.go) from the MaybeDayBarrier result;
 	// read by the rung summary. MetricBarrierCount counts sealed days;
-	// the *_ms histograms carry per-barrier durations (whole B0→B6,
-	// the B2 day-commit portion, the B5+B6 daily-rebirth portion);
-	// MetricDayCommitBytes is the primary object-store growth per day;
-	// MetricDailyLooseObjects samples the daily DB's loose-object count
-	// at each day close (the re-baseline-knob observable), taken
-	// BEFORE the barrier nukes the day's accrual. MetricDailyIndexEntries
-	// samples the daily DB's index entry count at the same point.
-	MetricBarrierCount          = "barrier_count"
-	MetricBarrierDurationMs     = "barrier_duration_ms"
-	MetricDayCommitDurationMs   = "day_commit_duration_ms"
-	MetricMorningInitDurationMs = "morning_init_duration_ms"
-	MetricDayCommitBytes        = "day_commit_bytes"
-	MetricDailyLooseObjects     = "daily_loose_object_count"
-	MetricDailyIndexEntries     = "daily_index_entries"
+	// the *_ms histograms carry per-barrier durations (whole B0→B6 and
+	// the B2 portion).
+	MetricBarrierCount        = "barrier_count"
+	MetricBarrierDurationMs   = "barrier_duration_ms"
+	MetricDayCommitDurationMs = "day_commit_duration_ms"
 
 	// MetricTurnCommitMs is the per-turn CommitTurn latency histogram.
 	MetricTurnCommitMs = "turn_commit_ms"
@@ -53,39 +42,24 @@ const (
 	// call (VerifySpineIntegrity).
 	MetricVerifyMs = "verify_ms"
 
-	// Crash-stability cost histograms, one sample per turn:
-	// MetricTurnJournalMs is the turn's two fsynced journal appends;
-	// MetricTurnGCMs is the post-commit pressure-gc check (MaybeGC), timed
-	// outside turn_commit_ms; a sample is zero or a few microseconds on turns
-	// where the check returns early. MetricPressureGCRuns counts the
-	// pressure gcs that actually ran, one per
-	// `consolidate.sleep-cycle reason=loose-objects=` event line.
-	MetricTurnJournalMs  = "turn_journal_ms"
-	MetricTurnGCMs       = "turn_gc_ms"
-	MetricPressureGCRuns = "pressure_gc_runs"
+	// Crash-stability cost histogram, one sample per turn: the turn's two
+	// fsynced journal appends.
+	MetricTurnJournalMs = "turn_journal_ms"
 
-	// Day-off consolidation growth gauges: packed size before and after the
-	// gc, and the wall-clock cost of the Consolidate pass.
-	MetricGitPackedBytesPreGC  = "git_packed_bytes_pre_gc"
-	MetricGitPackedBytesPostGC = "git_packed_bytes_post_gc"
-	MetricGCRepackMs           = "gc_repack_ms"
+	// MetricGCRepackMs is the wall-clock cost of the day-off Consolidate
+	// pass.
+	MetricGCRepackMs = "gc_repack_ms"
 
 	// Working-set file-content dedup expansions, summed over every working set the
 	// per-step VerifyNoBudgetOverflow composes; read by the rung summary.
 	MetricDedupExpansionsLiteral = "dedup_expansions_literal"
 	MetricDedupExpansionsDiff    = "dedup_expansions_diff"
 
-	// Sleep-cycle keys. MetricSleepCycles counts sleep/consolidation
-	// passes (one per day-off); the GitDirBytes trio are the substrate .git
-	// footprint before/after the gc plus the total reclaimed across cycles —
-	// the gc-reclamation proof.
-	MetricSleepCycles          = "sleep_cycles"
-	MetricGitDirBytesPreGC     = "git_dir_bytes_pre_gc"
-	MetricGitDirBytesPostGC    = "git_dir_bytes_post_gc"
-	MetricGitDirBytesReclaimed = "git_dir_bytes_reclaimed"
+	// MetricSleepCycles counts sleep/consolidation passes (one per day-off).
+	MetricSleepCycles = "sleep_cycles"
 
 	// MetricStoreBytesFinal is the bytes under the store directory at run
-	// end, whatever the backend.
+	// end.
 	MetricStoreBytesFinal = "store_bytes_final"
 
 	// MetricRecallIntraTreeRebuildCalls counts within-thread summary-tree
@@ -216,34 +190,3 @@ const (
 	MetricTagFidelitySpuriousNewTopicRate = "tag_fidelity_spurious_new_topic_rate"
 	MetricTagFidelityAnchorOverlap        = "tag_fidelity_anchor_overlap"
 )
-
-// LabelStoreBackend is the metrics-blob label naming the backend, as
-// internal/memops/backend names it, that the run's store opened with.
-const LabelStoreBackend = "store_backend"
-
-// Harness-local loose-object keys: git_loose_objects_{pre,post}_gc gauge
-// loose-object accrual at each consolidation — the gc-interplay watch
-// metric (per-turn commits make loose-object growth ~turns/day, and the
-// consolidation gc is the stated hard dependency that bounds it).
-const (
-	metricGitLooseObjectsPre   = "git_loose_objects_pre_gc"
-	metricGitLooseObjectsPost  = "git_loose_objects_post_gc"
-	metricGitLooseObjectsFinal = "final_git_loose_objects"
-)
-
-// BackendSpecificMetricKeys are the keys whose values depend on the store's
-// backend: two runs' values are comparable only when their LabelStoreBackend
-// labels match.
-var BackendSpecificMetricKeys = map[string]struct{}{
-	MetricPressureGCRuns:       {},
-	MetricDailyLooseObjects:    {},
-	MetricDailyIndexEntries:    {},
-	MetricGitPackedBytesPreGC:  {},
-	MetricGitPackedBytesPostGC: {},
-	MetricGitDirBytesPreGC:     {},
-	MetricGitDirBytesPostGC:    {},
-	MetricGitDirBytesReclaimed: {},
-	metricGitLooseObjectsPre:   {},
-	metricGitLooseObjectsPost:  {},
-	metricGitLooseObjectsFinal: {},
-}

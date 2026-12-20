@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Stages a contained opencode + mempro environment under .devpro-temp/<name>/ for a
 # model-in-the-loop session driven through tmux, then preflights it. Run it through
-# `just stage-integration-test <name>`, which supplies the MEMPRO_LIVE_* settings and
-# STORE_BACKEND, the staged store's backend (empty: the default).
+# `just stage-integration-test <name>`, which supplies the MEMPRO_LIVE_* settings.
 #
 # Contained: opencode's config, data (database, logs), state and cache, and the memory
 # store, live under the stage. HOME is left alone so provider setups that read it keep
@@ -23,7 +22,6 @@ readonly CHAT_OUTPUT="${MEMPRO_LIVE_CHAT_OUTPUT:-16384}"
 readonly OPENCODE_TIMEOUT=90
 readonly CAPTURE_RELAY="${REPO}/tools/test/capture_relay.py"
 readonly STAGE_RELAY_ADDR="127.0.0.1:${MEMPRO_CAPTURE_RELAY_PORT:-47830}"
-readonly STORE_BACKEND="${STORE_BACKEND:-}"
 
 function die() {
   printf 'stage-integration-test: %s\n' "$*" >&2
@@ -58,7 +56,6 @@ function check_inputs() {
   check_identifier MEMPRO_LIVE_CHAT_MODEL "${MEMPRO_LIVE_CHAT_MODEL}"
   check_identifier MEMPRO_LIVE_EMBEDDING_MODEL "${MEMPRO_LIVE_EMBEDDING_MODEL}"
   check_identifier MEMPRO_LIVE_EMBEDDING_PROVIDER "${MEMPRO_LIVE_EMBEDDING_PROVIDER}"
-  [[ -z "${STORE_BACKEND}" ]] || check_identifier STORE_BACKEND "${STORE_BACKEND}"
   [[ "${CHAT_CONTEXT}" =~ ^[0-9]+$ && "${CHAT_OUTPUT}" =~ ^[0-9]+$ ]] || die "MEMPRO_LIVE_CHAT_CONTEXT and MEMPRO_LIVE_CHAT_OUTPUT must be integers"
   [[ "${STAGE_RELAY_ADDR}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || die "MEMPRO_CAPTURE_RELAY_PORT must be a port number"
   check_url MEMPRO_LIVE_URL "${MEMPRO_LIVE_URL}"
@@ -340,12 +337,8 @@ function main() {
   stage_tree "${stage}"
   declare_embedding_provider "${stage}/user-home/.config/opencode/opencode.jsonc"
   write_opencode_overlay "${stage}/user-home/opencode-overlay.json"
-  {
-    printf '[embedding]\nmodel = "%s/%s"\n' "${MEMPRO_LIVE_EMBEDDING_PROVIDER}" "${MEMPRO_LIVE_EMBEDDING_MODEL}"
-    if [[ -n "${STORE_BACKEND}" ]]; then
-      printf '\n[store]\nbackend = "%s"\n' "${STORE_BACKEND}"
-    fi
-  } > "${stage}/user-home/.config/mempro/config.toml"
+  printf '[embedding]\nmodel = "%s/%s"\n' "${MEMPRO_LIVE_EMBEDDING_PROVIDER}" "${MEMPRO_LIVE_EMBEDDING_MODEL}" \
+    > "${stage}/user-home/.config/mempro/config.toml"
   write_env_sh "${stage}" "${stage}/env.sh"
   write_tmux_up "${stage}" "${stage}/tmux-up.command"
 

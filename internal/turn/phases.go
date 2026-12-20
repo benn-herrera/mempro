@@ -336,12 +336,6 @@ func closeTurn(ctx context.Context, t *Turn) (string, TurnInfo, error) {
 	}
 	commitDur := clock.Since(commitStart)
 
-	// gc is timed apart from the commit so a repack never contaminates
-	// turn_commit_ms; CommitTurn already released the turn's scope.
-	gcStart := clock.Profiling()
-	state.Ops.MaybeGC(ctx)
-	gcDur := clock.Since(gcStart)
-
 	// The save follows the closure scan, which can evict threads even on a
 	// turn that engaged none. A save failure is logged and non-fatal.
 	if err := state.Ops.SaveWorkingSet(ctx, state.ActiveThreads, state.DormantThreads); err != nil {
@@ -364,7 +358,6 @@ func closeTurn(ctx context.Context, t *Turn) (string, TurnInfo, error) {
 		TurnID:          t.turnID,
 		CommitDuration:  commitDur,
 		JournalDuration: t.journalDur,
-		GCDuration:      gcDur,
 		Barrier:         t.barrier,
 		Telemetry:       t.usage.Telemetry,
 	}, nil

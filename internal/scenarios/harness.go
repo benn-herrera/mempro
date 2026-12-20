@@ -512,10 +512,6 @@ type Scenario struct {
 	// persistent test/rundata/<name>/ run home.
 	MetricsPath string
 
-	// StoreBackend names the backend the run's store opens with, as
-	// internal/memops/backend names it; empty selects backend.Default.
-	StoreBackend string
-
 	// HeavyInvariantCadence relaxes per-step invariant firing for long
 	// simulations: when > 0, the heavy invariants (substrate-scale checks —
 	// VerifySpineIntegrity, VerifyIndexFresh, VerifyProjectReferences,
@@ -709,10 +705,6 @@ type Harness struct {
 	// on the harness so post-run inspection code does not have to
 	// reconstruct it from MetricsPath topology.
 	RunHome string
-
-	// StoreBackend names the backend Ops opened RunHome with:
-	// Scenario.StoreBackend, or backend.Default where that is empty.
-	StoreBackend string
 
 	// closeOps closes Ops; the end of the test closes Ops unless it has
 	// been called.
