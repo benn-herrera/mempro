@@ -16,19 +16,19 @@ and §8.3's validation. Two git repositories track the one store working tree at
   the history repository, and recreating it costs in proportion to the live store, not to the
   length of career history (see "Day rollover").
 - **Checkpoint:** a commit of the whole store working tree, hand-edits included, to the turn
-  repository, at a clean service-run stop and after a project is created. A hand-edit is committed
+  repository, at a clean service-run stop and after a project is created (not built, ROADMAP B26). A hand-edit is committed
   at the next checkpoint or day rollover, not with the next turn.
 - **Log-only changes:** the event log under `logs/` is tracked, and a `store.*` line is written
   after the commit point it records, so a line records only what happened. A change confined to
   `logs/` does not make the store working tree dirty: a checkpoint, or any commit that a dirty tree
   gates, sees a clean tree and stays a no-op. The log bytes ride in the next real commit or the day
   commit. A torn turn's reset re-appends them (recovery case 4), so they survive a rollback.
-- **Tracked-file content** is held in the store working tree and the turn repository only; the
-  history repository never holds it.
+- **Tracked-file content** is meant to stay in the store working tree and the turn repository. Not
+  built (ROADMAP "Tracked-file content in the history repository."): the day commit and archival
+  capture still put it in the history repository.
 - **Packing:** both repositories are packed automatically as they grow (see "Mechanism names").
-- **Validation:** every day-commit and archival write to `.git/` is validated first
-  (history-writer rule, see "Repository invariants"); turn-repository commits are checked neither
-  by `mempro verify`'s checks nor by the derived-freshness check.
+- **Validation:** SPEC §8.3; the checks run as `GitCheckFlags` on history-repository writes only
+  (history-writer rule, see "Repository invariants"; "Automatic vs model-controlled").
 - **Ownership:** `mempro init` runs `git init`, and the memory service commits with no user ack and
   no model. No git pre-commit hook is installed: a human who runs `git commit` inside the store
   directory is operating outside the memory service and owns the consequences.

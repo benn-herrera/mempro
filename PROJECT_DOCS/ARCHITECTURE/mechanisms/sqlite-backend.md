@@ -91,7 +91,7 @@ same `store.day-sealed` lines.
 The seal is anchored the way the git backend's is, on its turn repository's latest commit:
 - the store records a commit day, read from `internal/clock`, at `Init` and at each
   `CommitTurn`. A standalone write outside a turn (a project created by `ResolveActiveProject`,
-  for one) does not move it, just as such a write never lands in the git turn repository;
+  for one) does not move it;
 - before the store's first seal, a day is sealable once the commit day is on or before it;
 - after the first seal, the seal follows the last sealed day and no longer consults the commit
   day, as the git backend follows its last sealed day. A write after midnight never holds back
@@ -115,7 +115,7 @@ A store created under one clock and used under another seals by the clock of its
 7. insert the day row with the sequence number reached; its uniqueness seals each day at most once.
 
 A crash before the commit leaves nothing of the seal, and the next poll runs it again. A failed
-integrity check rolls the seal back and refuses the open, naming the check (SPEC §4.5.8 (5)).
+record check rolls the seal back and refuses the open, naming the check (SPEC §4.5.8 (5)).
 
 **Cold storage.** Archival, inside the day seal's transaction:
 1. inserts into history the thread's current rows whose sequence number exceeds the last seal's,
@@ -142,6 +142,12 @@ called: timestamps come from `internal/clock`.
 
 **Maintenance.**
 - `Consolidate` runs a WAL checkpoint, and `MaybeGC` is best-effort and may do nothing.
+- SPEC §3.11 "gc cadence" under SQLite: the history tables only grow, as permanent history does
+  under git. Nothing accumulates beside the content for compaction to remove. Rows are stored in
+  place, and later writes reuse the pages that rewrites and deletes in the current tables free.
+  With no `auto_vacuum` and no `VACUUM`, the file never shrinks. SQLite's automatic checkpoint
+  folds the write-ahead log into the database as it grows. `Consolidate` truncates the log only
+  when a caller asks; under SQLite, production never does.
 - `Checkpoint` has nothing uncommitted to capture outside a turn.
 - `Verify` runs `PRAGMA integrity_check` and the shared record checks (`internal/verify`), and
   recomputes every archive entry's integrity hash.

@@ -500,10 +500,9 @@ The event log format defines `session.started` (a service run started, with `act
 
 ### B26. No checkpoint is taken after a project is created.
 SPEC §3.11 requires a checkpoint after a project is created; the memory service takes none then.
-(ARCHITECTURE "Turn transaction and journal".)
+(ARCHITECTURE "Turn transaction and journal", "Commit cadence".)
 
 ### B27. Compare the store backends; decide whether the git backend retires.
-Taken up once the SQLite backend passes the live recall session (`tools/test/recall-session.md`).
 Compare the git and SQLite backends on wall time and store size at 28 days, `verify_ms`, the code
 each needs, inspection and control (history browsing, hand-edits and quarantine against the
 `sqlite3` shell, triggers and tombstones), and the recall session's result on each. Retiring the
@@ -530,8 +529,7 @@ model is stale and rebuilt on load. Wanted before the embedding model changes.
 A multimodal embedding model, served on the inference host and confirmed there to embed text and
 images. Its vector space is incompatible with the current model's, so the switch is one-way: every
 existing vector is re-embedded. Taken up after "The recall cache does not record its embedding
-model." lands and after the SQLite plan's live recall session, which runs on the current model so
-that only the backend differs from the git run. The switch re-runs the live recall session
+model." lands. The switch re-runs the live recall session
 (`tools/test/recall-session.md`) on the new model to recalibrate recall's acceptance thresholds,
 and measures query-embedding latency against chat generation on the shared host, where query
 embeds already time out. Text recall only: matching on images needs image parts captured from
@@ -542,15 +540,14 @@ paths (four, ordered by cost)".)
 The day commit puts each thread's
 tracked-file store (`files.jsonl`, `files/`) in the history repository, and archival's capture
 commit pins it there too, so the content of every file the assistant read or wrote is kept
-permanently. SPEC §3.9.1 requires the store to live only
-in the store working tree and the turn repository. Day-rollover completion's restore of the store
+permanently. SPEC §3.9.1 requires that permanent history never hold it. Day-rollover completion's restore of the store
 from history repository HEAD depends on the current behavior (ARCHITECTURE "Tracked-file store").
 
 ### Anchor projection can emit an anchor `mempro verify` rejects.
 `turn.ProjectAnchors`
 ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
 paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
-anchor outside 3–50 characters (`internal/verify/verify.go`), so a thread whose top symbol is a
+anchor outside 3–50 characters (`internal/verify/records.go`), so a thread whose top symbol is a
 long path fails the day-commit's thread registry integrity check.
 
 ### `digest.json` is tracked in both repositories.
@@ -563,14 +560,14 @@ HEAD (`internal/memops/fileadapter/fileadapter_barrier.go`).
 
 ### `meta.json` `thread_count` is never written.
 `memops.ProjectMeta.ThreadCount` is
-decoded and `mempro verify` checks it is non-negative (`internal/verify/verify.go`), but no
+decoded and `mempro verify` checks it is non-negative (`internal/verify/records.go`), but no
 code assigns it, so every project reads 0; the live count is `digest.json`'s
 (`internal/index/digests.go`).
 
 ### Closing summaries are not length-bounded before they are written.
 `curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
 `applyClosureResolution` (`internal/turn/closure.go`) writes it to `spine.jsonl` as is. The only
-check is `mempro verify`'s `spine.entry-max-chars` bound (`internal/verify/verify.go`), which
+check is `mempro verify`'s `spine.entry-max-chars` bound (`internal/verify/records.go`), which
 `CheckSpineIntegrity` runs at the day-commit, so an over-long draft fails the day rollover's
 thread registry integrity check (SPEC §2.2).
 
@@ -625,10 +622,6 @@ where content arrives via tool deltas and the prompt stays generic. The variant 
 user-dictated content: the prompt carries the literal lines. It exercises user-prompt symbol
 extraction, transient-data classification (`RetentionDecision` vs `RetentionTask`) and
 §3.9.2/§3.9.4 live-window handling of one literal appearing in prompt and file. (SPEC §3.9, §9.1.)
-
-### `store.ThreadTurnWindow` imported directly by `internal/turn/engage.go`, bypassing the `MemoryOps` port.
-Accepted while the file adapter is the only one; revisit when a second adapter
-arrives. (ARCHITECTURE "Port-and-adapter at the memory store boundary".)
 
 ### "Six-month" phrasings in Go comments.
 Comments in `internal/memops`, `internal/memops/fileadapter/internal/autogit`,
