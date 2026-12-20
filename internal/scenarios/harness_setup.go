@@ -8,7 +8,8 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/metrics"
 	"mempro/internal/store"
 	"mempro/internal/turn"
@@ -35,27 +36,19 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 
 	tmp := runDataHome(t, sc.Name)
 	paths := store.PathsForHome(tmp)
+	ops := memopstest.OpenIn(t, backend.Default, tmp)
 
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("scenario %s: store.Init: %v", sc.Name, err)
+	// The project is created as a session in <run home>/harness-default
+	// would create it, at the instant its record carries; the sim clock is
+	// pinned below.
+	restoreClock := clock.SetTimeline(func() time.Time { return time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC) })
+	created, err := ops.ResolveActiveProject(context.Background(), memops.BootstrapHints{Dir: filepath.Join(tmp, "harness-default")})
+	restoreClock()
+	if err != nil {
+		t.Fatalf("scenario %s: ResolveActiveProject: %v", sc.Name, err)
 	}
+	project := created.Project
 
-	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
-	project := memops.ProjectMeta{
-		ID:               "prj_1",
-		Name:             "harness-default",
-		CurrentRootPath:  tmp,
-		Created:          now,
-		LastActive:       now,
-		ConventionsPaths: []string{},
-		SymbolPatterns:   []memops.ProjectPattern{},
-		IgnoreSymbols:    []string{},
-	}
-	if err := store.SaveProjectMeta(paths, project); err != nil {
-		t.Fatalf("scenario %s: SaveProjectMeta: %v", sc.Name, err)
-	}
-
-	ops := fileadapter.NewFileAdapter(paths)
 	state := turn.NewState(ops, project, nil)
 	// The model name rides on State, never on the provider: a pool entry
 	// names no models. A live-inference run overwrites this with
