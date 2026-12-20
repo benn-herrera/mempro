@@ -6,7 +6,13 @@
   [Acceptance-run mechanics](../ACTIVE_DESIGN/code-delta/acceptance-run-mechanics.md).
 - **Precondition:**
   - P26a landed.
-  - The inference endpoint is reachable.
+  - The chat endpoint (`MEMPRO_LIVE_URL`, reaper) is reachable and lists the chat model, and the
+    embedding endpoint (`MEMPRO_LIVE_EMBEDDING_URL`, imp) is reachable and lists the embedding
+    model `Qwen3-Embedding-8B`. The staging preflight checks both.
+  - The embedding provider (`MEMPRO_LIVE_EMBEDDING_PROVIDER`) differs from the chat provider
+    (`MEMPRO_LIVE_PROVIDER`). The
+    staging script does not refuse equal providers, and equal providers would put the same JSON
+    key in the opencode overlay twice. Otherwise stop: a setup failure.
 - **Steps:**
   1. Drive [tools/test/recall-session.md](../tools/test/recall-session.md) end to end, with its step
      1.1 command run with `STORE_BACKEND=sqlite` added.
