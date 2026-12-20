@@ -27,18 +27,31 @@ which live in `tools/test/recall_session.py` and are named here by ID.
   A permission request in the TUI during a problem turn: allow it. During the control or recall
   turn: reject it, and write down the turn and the request.
 - A stalled turn (exit 1 from `session-wait-turn`): save a pane capture under
-  `.devpro-temp/recall-test/evidence/`, then go to step 6. This is a **setup** failure.
+  `.devpro-temp/recall-test/evidence/`, then go to section 6. This is a **setup** failure.
 
 ## Run
 
 ### 1. Stage and start
 
 1. Run `MEMPRO_LIVE_CHAT_MODEL=Ornith-1.5-122B just stage-integration-test recall-test < /dev/null > .devpro-temp/recall-session-stage.log 2>&1`.
-   If it exits non-zero, quote the failing `stage-integration-test:` line and stop.
-2. Run `open .devpro-temp/recall-test/tmux-up.command`. Confirm that tmux session `recall-test`
-   exists.
+   Put `STORE_BACKEND=sqlite` before `just` to stage a SQLite store; unset stages the default git
+   store. If it exits non-zero, quote the failing `stage-integration-test:` line and stop. Staging
+   fails when one of these is missing:
+   - The chat endpoint's key is at `~/.api_keys/reaper.key`.
+   - The embedding endpoint (`MEMPRO_LIVE_EMBEDDING_URL`, default `http://imp.local:4000/v1`) is
+     reachable, and its key is at `~/.api_keys/<provider>.key`, where `<provider>` is
+     `MEMPRO_LIVE_EMBEDDING_PROVIDER` (default `imp`).
+   - `~/.config/opencode/opencode.jsonc` declares that provider, or holds its block in one comment
+     whose `/*` is alone on the line directly above `"<provider>": {` and whose `*/` is alone on a
+     later line. The stage uncomments it in its own copy.
+
+   Staging checks all three. Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
+2. Run `open .devpro-temp/recall-test/tmux-up.command`. It starts a tmux server on its own socket,
+   `recall-test`. Every tmux tool call takes socket name `recall-test` (the shell form is
+   `tmux -L recall-test`); the default socket is a different server. Confirm that tmux session
+   `recall-test` exists on that socket.
 3. Name the session's first window `relay`. Run `. ../env.sh`, then `capture-relay`, and wait for
-   `capture-relay listening on`. Keep the relay running until step 6 is done. A new relay process
+   `capture-relay listening on`. Keep the relay running until section 6 (Grade) is done. A new relay process
    renumbers the captures from `0001` and overwrites the earlier ones.
 4. Create a window `serve` in the stage's `project/`. Run `. ../env.sh`, then `mempro-serve`. Run the
    service only in this window, and stop it only with `C-c` there. Killing the pid of a
@@ -59,18 +72,18 @@ Each problem is its work prompt or prompts, then `retire-<problem>`. P1 is `1a`,
    verdict. For the other problems, write the result down and carry on.
 3. After 1a, the turn must have created `thr_1`; after 1b, it must have engaged `thr_1`. Read this
    with `just session-turn recall-test`. If either does not hold, the run is a **setup** failure:
-   go to step 6.
+   go to section 6.
 4. **Rollover** is the first turn whose `session-wait-turn` output has `active_threads` without
    `thr_1`. Note its ledger index `k`. If `thr_1` is still active after P5's retire turn, run the
    next spare in order (S1, then S2, and so on) until rollover. Twelve work prompts is the cap:
    `1a`, `1b`, P2 to P5, S1 to S6. If `thr_1` is still active after S6, the run is a **rollover**
-   failure: go to step 6.
+   failure: go to section 6.
 
 ### 3. `thr_1` embedded
 
 Run `just session-wait-embedded recall-test thr_1 --entry <k>` backgrounded, with `k` from step 2's
 rollover. It exits 0 once `thr_1`'s vectors are on disk with a write time at or after that turn's
-close. A non-zero exit is an **embedding** failure (check C2): go to step 6. Do not restart the
+close. A non-zero exit is an **embedding** failure (check C2): go to section 6. Do not restart the
 service before this exits 0.
 
 ### 4. Restart the service
@@ -81,7 +94,7 @@ holds only while in-run history does not survive a restart (SPEC §1.6, U9).
 1. In window `serve`, send `C-c` and wait for the shell prompt. Then run `mempro-serve` again.
    Leave the relay and opencode running; the plugin reconnects by itself.
 2. Run `just session-wait-ready recall-test --run 2` backgrounded. A non-zero exit is a **setup**
-   failure: go to step 6.
+   failure: go to section 6.
 
 ### 5. Control and recall in a new session
 
@@ -148,6 +161,12 @@ a turn's composed requests: its chat captures whose merged system message contai
 The first composed request decides "yes" and the history slot. "No" requires that none of the
 turn's composed requests contains the text. A turn with no composed request is undetermined, and
 undetermined fails. The topic tag is the first tag-form line in the scan window (SPEC §5.1.2).
+
+To read a thread's registry record by hand, in any window after `. ../env.sh`, run
+`HOME="$STAGE/user-home" <absolute repository root>/bin/mempro thread show thr_1`. `env.sh` sets
+`MEMPRO_HOME` but not `HOME`, and the staged `config.toml` is under the stage's `HOME`. It works
+under either backend; do not read `spine.jsonl` or the git history directly, which exist only
+under the git backend. It exits 2 for an unknown id.
 
 Use `just session-carries recall-test --text T [--regex] [--entry K]` and
 `just session-history recall-test [--entry K]` to inspect any turn by hand.

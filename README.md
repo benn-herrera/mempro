@@ -216,9 +216,11 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
   model) and its `mempro: setup` line. opencode's log is in `$XDG_DATA_HOME/opencode/log/`, by
   default `~/.local/share/opencode/log/` (`opencode.log`); `opencode debug paths` prints the
   location.
-- Each recorded turn is a commit in the day's turn repository:
+- Git backend only: each recorded turn is a commit in the day's turn repository:
   `git --git-dir="$MEMPRO_HOME/.git-daily" log --oneline`
-  ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout").
+  ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"). Under either backend,
+  `bin/mempro thread show <thr_id>` prints a thread's registry record
+  ([Other Commands](#other-commands)).
 
 ### What the demo does not do
 
@@ -257,6 +259,17 @@ provider-config edit and after re-running `mempro init`.
 `bin/mempro` also carries the store-maintenance commands (`index`, `verify`, `archive`,
 `version`); the full command surface: [`SPEC.md`](SPEC.md) §4.1.
 
+`bin/mempro thread show <thr_id>` prints the thread's registry record as one JSONL line, the same
+under either store backend. For an unknown id it exits 2 and names the id:
+
+```console
+$ bin/mempro thread show thr_nope; echo $?
+[ERROR] no thread thr_nope
+2
+```
+
+It only reads: it changes nothing and runs no startup recovery, so it is safe while `serve` runs.
+
 ## How an opencode Session Relates to Memory
 
 An opencode session is a window into one continuous memory, not a container for it. The
@@ -270,7 +283,7 @@ log shows `withheldRemaining: "none"` once all of them are. Contract and open it
 |---|---|---|
 | `$MEMPRO_HOME` (default `~/.mempro/`) | the memory store; no settings file | `mempro init` creates it; the service writes it |
 | `plugins/mempro/index.ts` under opencode's global config directory | the plugin | `mempro init` |
-| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` | you; `init` does not write it yet |
+| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` and `[store]` | you; `init` does not write it yet |
 | opencode config (global or a project's `opencode.json`) | providers, models, `limit` and `capabilities` | you |
 
 Contract: [`SPEC.md`](SPEC.md) §8.1, §8.2.2 and §2.1; [`ARCHITECTURE.md`](ARCHITECTURE.md) "One
@@ -305,6 +318,7 @@ just sim-fidelity         # mock sim compared against the committed baseline (se
 just sim-baseline         # mock sim recorded as the committed baseline
 just sim-completeness-rung  # live-embedder recall-completeness rung
 just sim-tokenceiling-rung  # live-inference whole-request token-ceiling rung
+just stage-integration-test NAME  # stage a contained opencode + mempro under .devpro-temp/NAME/ (see below)
 just sim-shadow-slow-test # opt-in slow sim rungs
 just integration-test     # live reaper endpoint tests (opt-in)
 just recall-madlibs       # regenerate derived query fixtures from committed templates
@@ -331,6 +345,10 @@ The table is not exhaustive: `just` alone lists every recipe with its descriptio
 - **Diagnostic:** `just test-changed` runs only the packages the working tree could affect;
   `just LIST=1 test-changed` prints the selection without running it.
 
+`just stage-integration-test NAME` wipes and restages `.devpro-temp/NAME/` for a live,
+tmux-driven opencode session. Its variables, key files and tmux socket:
+[`tools/test/recall-session.md`](tools/test/recall-session.md).
+
 ### Sim Knobs
 
 `just sim` runs `TestSim` in `internal/scenarios/sim/`. By default it is the mock, deterministic
@@ -354,6 +372,11 @@ just sim-tokenceiling-rung                        # live inference, 1 sim-day
 | `LIVE_EMBEDDING` | `true` / `false` (default `false`) | use the real embedder |
 | `LIVE_INFERENCE` | `true` / `false` (default `false`) | use real inference; refused past 1 sim-day |
 | `B1X4_COMPLETENESS_DURATION` | same forms as `DURATION`; default `4d` | span of `sim-completeness-rung` |
+| `STORE_BACKEND` | `git` / `sqlite`; empty (default) selects the default backend | the memory store's backend for the run |
+
+`STORE_BACKEND` is honored by `sim`, `sim-profile`, `sim-baseline`, `sim-fidelity`,
+`sim-completeness-rung`, `sim-tokenceiling-rung` and `stage-integration-test` (where it sets the
+staged store's backend), for example `just STORE_BACKEND=sqlite DURATION=1d sim-fidelity`.
 
 Knobs are `just` variables (`just DURATION=1d sim`; overrides go before the recipe name) or environment variables (`DURATION=1d just
 sim`). Both live toggles use the `reaper` endpoint from `internal/testsupport` (override with
@@ -385,10 +408,27 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) "Module map".
 
 ## Storage Layout
 
-Memory is plain text in git under `~/.mempro/`. Override it with `$MEMPRO_HOME`, set for `init`,
-`serve` and the plugin's service alike so all use one store; `--home` is a per-invocation testing
-override, not a setting to rely on.
+Under the default git backend, memory is plain text in git under `~/.mempro/`. A `sqlite` store is
+one database file, `mempro.db`, in the same directory. Override the directory with `$MEMPRO_HOME`,
+set for `init`, `serve` and the plugin's service alike so all use one store; `--home` is a
+per-invocation testing override, not a setting to rely on.
 The tree: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"; outcomes: [`SPEC.md`](SPEC.md) §2.
+
+### Backend
+
+`[store] backend` in `~/.config/mempro/config.toml` selects the backend: `"git"` (the default) or
+`"sqlite"` ([`SPEC.md`](SPEC.md) §8.2.2).
+
+```toml
+[store]
+backend = "sqlite"
+```
+
+- The setting takes effect when the store is created (`mempro init`).
+- A store keeps the backend it was created with. With the setting absent, `serve` and every verb
+  open the store's own backend.
+- A setting that names the other backend makes `serve` and every verb refuse to open the store,
+  naming both backends. Nothing converts a store from one backend to the other.
 
 ## Crash Recovery
 
@@ -418,6 +458,6 @@ writes" and "Storage non-negotiables".
 | `github.com/BurntSushi/toml` | BurntSushi | MIT | `version.toml` parsing |
 | `github.com/go-git/go-git/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit` — automatic git operations on `~/.mempro/` |
 | `github.com/go-git/go-billy/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit`, `internal/memops/fileadapter/internal/store` — filesystem layer under go-git |
-| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver (v1.64.0) for `internal/memops/sqliteadapter`, the store backend selected by `[store] backend = "sqlite"` |
+| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver for `internal/memops/sqliteadapter`, the store backend selected by `[store] backend = "sqlite"` |
 | `github.com/spf13/cobra` | Steve Francia | Apache 2.0 | CLI subcommand dispatch (`cmd/`) |
 | `gopkg.in/yaml.v3` | Canonical Ltd. | MIT / Apache 2.0 | Thread frontmatter read/write |
