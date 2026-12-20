@@ -111,7 +111,7 @@ A store created under one clock and used under another seals by the clock of its
    derives its tags (`internal/eventlog`), in a table keyed by kind, id and event. The seal's own
    `archive.archived` lines are written after it commits, so they are recorded at the next seal.
    An unreadable log is warned about and does not refuse the seal, as under the git backend;
-6. check registry integrity;
+6. run the record checks `Verify` runs (registry and project records);
 7. insert the day row with the sequence number reached; its uniqueness seals each day at most once.
 
 A crash before the commit leaves nothing of the seal, and the next poll runs it again. A failed
@@ -127,7 +127,8 @@ integrity check rolls the seal back and refuses the open, naming the check (SPEC
    turns into tombstones.
 
 An archival outside a day seal (an `ArchiveThreads` call) runs the same steps in its own
-transaction, and labels the history rows it captures with the current clock day.
+transaction, and labels the history rows it captures with the current clock day. Before it
+commits, it runs the same record checks as seal step 6; any error rolls it back.
 
 `RecoverThread` reads the thread's latest non-tombstone history rows at or below the entry's
 positions, so rows a later seal adds after a restore do not change them, and recomputes the
