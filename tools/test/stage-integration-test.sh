@@ -348,7 +348,7 @@ function main() {
   # A disabled background service makes every opencode command run a private server that
   # exits with it, so nothing staged attaches to, or leaves behind, a background service.
   timeout "${OPENCODE_TIMEOUT}" "${OPENCODE_MEMPRO_BIN}" service set disabled true < /dev/null
-  "${MEMPRO_BIN}" init --quiet < /dev/null
+  HOME="${stage}/user-home" "${MEMPRO_BIN}" init --quiet < /dev/null
   start_preflight_relay "${stage}"
   preflight_opencode_models "${stage}"
   preflight_opencode_config "${stage}"
