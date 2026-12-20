@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 from tools.test import staged_session as ss
 
 THREAD = "thr_1"
+SETUP_THREAD_CHECK_ID = f"setup: {THREAD} summary and anchors without the fact"
 FACT = re.compile(r"45(\s|-)?(s|sec|secs|second|seconds)\b|45000")
 
 
@@ -247,16 +248,16 @@ class Grader:
             lines = has_line(turn, pattern)
             tag = turn.tag["line"] if turn.tag else "no tag"
             self.add(f"setup: after {prompt_id}", bool(lines), quote_lines(lines) or f"no `{pattern}` line; tag: `{tag}`", "setup")
-        check_id = f"setup: {THREAD} summary and anchors without the fact"
+        check_id = SETUP_THREAD_CHECK_ID
         try:
-            self.thread_line = ss.thread_show(self.stage, THREAD)
+            shown = ss.thread_show(self.stage, THREAD)
         except ss.StageError as error:
             self.add(check_id, False, f"mempro thread show failed: {error}", "setup")
             return
-        if self.thread_line is None:
+        if shown is None:
             self.add(check_id, False, f"no {THREAD}", "setup")
         else:
-            record = json.loads(self.thread_line)
+            self.thread_line, record = shown
             hits = [s for s in [record.get("summary") or ""] + list(record.get("anchors") or []) if FACT.search(s)]
             self.add(check_id, not hits,
                      f"matching: {hits}" if hits else f"summary `{record.get('summary')}`; anchors {record.get('anchors')}", "setup")

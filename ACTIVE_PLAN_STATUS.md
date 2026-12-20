@@ -44,7 +44,7 @@
 | P36 | dispatchable | mechanical | shipped |  |  |
 | P37 | dispatchable | expert | shipped |  |  |
 | P38 | dispatchable | mechanical | shipped |  |  |
-| P39 | in progress | mechanical | persistent | ae58a8f33722c7f51 |  |
+| P39 | landed | mechanical | persistent | ae58a8f33722c7f51 |  |
 | P40 | in progress | expert | persistent | a58f5b0c48edf337e |  |
 | P41 | landed | mechanical | persistent | a0351cc7bc6bb7ce9 |  |
 | P42 | dispatchable | expert | shipped |  |  |

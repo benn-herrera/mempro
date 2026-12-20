@@ -247,7 +247,7 @@ class GradeTest(unittest.TestCase):
         write_stub_mempro(stub_mempro(self.stage), stdout=json.dumps({"id": "thr_1", "summary": "timeout 45-second", "anchors": []}) + "\n")
         grader = rs.Grader(self.stage)
         grader.grade()
-        self.assertEqual(self.verdict(grader), f"setup: {rs.THREAD} summary and anchors without the fact: setup")
+        self.assertEqual(self.verdict(grader), f"{rs.SETUP_THREAD_CHECK_ID}: setup")
 
     # The grader through `mempro thread show`: the stub's output is the oracle. Each case fails
     # on a grader that reads the store's files itself, since the stage holds none.
@@ -257,7 +257,25 @@ class GradeTest(unittest.TestCase):
         write_stub_mempro(stub_mempro(self.stage), stdout=stdout, stderr=stderr, status=status)
         grader = rs.Grader(self.stage)
         grader.grade()
-        return self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+        return self.check(grader, rs.SETUP_THREAD_CHECK_ID)
+
+    def assert_unusable_output_fails_setup_and_reports(self, output: str) -> None:
+        check = self.setup_check(stdout=output + "\n")
+        self.assertFalse(check.passed)
+        self.assertIn(output, check.evidence)
+        _, passed = rs.grade(self.stage)
+        self.assertFalse(passed)
+        self.assertTrue((self.stage.root / "report.md").is_file())
+
+    def test_output_that_is_not_json_fails_setup_and_still_reports(self) -> None:
+        # Fails on a grader that json-decodes the verb's output itself: JSONDecodeError escapes
+        # before report.md is written.
+        self.assert_unusable_output_fails_setup_and_reports("not json")
+
+    def test_output_that_is_not_an_object_fails_setup_and_still_reports(self) -> None:
+        # Fails on a grader that json-decodes the verb's output itself: `[]` decodes, then
+        # AttributeError escapes on `.get` before report.md is written.
+        self.assert_unusable_output_fails_setup_and_reports("[]")
 
     def test_record_free_of_the_fact_passes_setup(self) -> None:
         self.assertTrue(self.setup_check(stdout=json.dumps(CLEAN_RECORD) + "\n").passed)
@@ -296,7 +314,7 @@ class GradeTest(unittest.TestCase):
             encoding="utf-8")
         grader = rs.Grader(self.stage)
         grader.grade()
-        check = self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+        check = self.check(grader, rs.SETUP_THREAD_CHECK_ID)
         self.assertTrue(check.passed, check.evidence)
 
     def test_missing_binary_is_a_setup_failure_naming_the_path(self) -> None:
@@ -306,7 +324,7 @@ class GradeTest(unittest.TestCase):
         with mock.patch.object(ss, "MEMPRO_BIN", missing):
             grader = rs.Grader(self.stage)
             grader.grade()
-        check = self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+        check = self.check(grader, rs.SETUP_THREAD_CHECK_ID)
         self.assertFalse(check.passed)
         self.assertIn(str(missing), check.evidence)
         self.assertNotEqual(check.evidence, f"no {rs.THREAD}")

@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
 MEMPRO_BIN = REPO / "bin" / "mempro"
@@ -146,9 +146,10 @@ def read_active_threads(stage: Stage) -> Optional[List[str]]:
     return json.loads(stage.working_set.read_text(encoding="utf-8")).get("active_threads") or []
 
 
-def thread_show(stage: Stage, thread: str) -> Optional[str]:
+def thread_show(stage: Stage, thread: str) -> Optional[Tuple[str, dict]]:
     """`mempro thread show THREAD` against the stage, as env.sh runs mempro: the verb's
-    output line, or None when no thread has the id. Any other failure raises StageError."""
+    output line with its parsed record, or None when no thread has the id. Any other failure,
+    including output that is not one JSON object, raises StageError."""
     env = dict(os.environ, HOME=str(stage.user_home), MEMPRO_HOME=str(stage.mempro_home))
     try:
         result = subprocess.run(
@@ -162,7 +163,14 @@ def thread_show(stage: Stage, thread: str) -> Optional[str]:
         return None
     if result.returncode != 0:
         raise StageError(f"{MEMPRO_BIN} thread show {thread} exited {result.returncode}: {result.stderr.strip()}")
-    return result.stdout.strip()
+    line = result.stdout.strip()
+    try:
+        record = json.loads(line)
+    except json.JSONDecodeError as error:
+        raise StageError(f"{MEMPRO_BIN} thread show {thread} printed output that is not JSON: {line!r}") from error
+    if not isinstance(record, dict):
+        raise StageError(f"{MEMPRO_BIN} thread show {thread} printed output that is not a JSON object: {line!r}")
+    return line, record
 
 
 # ---- captures ----
