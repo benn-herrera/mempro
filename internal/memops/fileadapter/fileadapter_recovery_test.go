@@ -12,6 +12,7 @@ import (
 	"mempro/internal/autogit"
 	"mempro/internal/memops"
 	"mempro/internal/opstate"
+	"mempro/internal/recovery"
 	"mempro/internal/store"
 )
 
@@ -373,5 +374,79 @@ func TestCommitTurn_ScopedStagingLeavesHandEditsDirty(t *testing.T) {
 	}
 	if got, err := os.ReadFile(userMD); err != nil || string(got) != sentinel {
 		t.Fatalf("hand-edit bytes after backstop: %q err=%v", got, err)
+	}
+}
+
+// unrecoveredCells are the recovery cells that find an in-flight operation
+// or a repair to make: a reconcile after a completed recovery that hits one
+// ran recovery again.
+var unrecoveredCells = []string{
+	recovery.Cell4TornTurn, recovery.Cell5TurnCommitted,
+	recovery.Cell6TurnNoWrites, recovery.Cell8Archival,
+	recovery.Cell9StampRepair, recovery.Cell11Reentry,
+	recovery.Cell12LegacyAdopt, recovery.CellBarrier,
+}
+
+// TestTurnCrash_ReconcileConverges kills a turn at each of the adapter's
+// turn-window crash points. After the restart's Reconcile, further
+// reconciles by fresh adapters never re-enter an unrecovered cell, never
+// reset, and settle to a stable classification (two identical consecutive
+// passes) — cell 1 for a torn turn rolled back, a repeating cell 3 where a
+// committed turn's restart leaves its derived rebuild uncommitted.
+func TestTurnCrash_ReconcileConverges(t *testing.T) {
+	for _, point := range []string{
+		"fileadapter.JournalTurn.preAppend",
+		"store.WriteFileAtomic.preRename",
+		"store.WriteFileAtomic.tornWrite",
+		"fileadapter.CommitTurn.postAddPreCommit",
+		"fileadapter.CommitTurn.postCommitPreTruncate",
+	} {
+		t.Run(point, func(t *testing.T) {
+			a := newAdapter(t)
+			ctx := context.Background()
+			if _, err := a.Reconcile(ctx); err != nil {
+				t.Fatalf("settle Reconcile: %v", err)
+			}
+			rec := validSpine("thr_1", "prj_default")
+			crashRun(t, point, func() {
+				if err := a.JournalTurn(ctx, "t1", memops.TurnContentPrompt, []byte("prompt")); err != nil {
+					t.Errorf("JournalTurn: %v", err)
+					return
+				}
+				w := memops.ThreadWrite{Spine: rec, Meta: validFrontmatter(rec), TurnExcerpt: "## Turn 1\nhello\n"}
+				if err := a.CreateThread(ctx, w); err != nil {
+					t.Errorf("CreateThread: %v", err)
+					return
+				}
+				if err := a.CommitTurn(ctx, "t1", "1 thread created"); err != nil {
+					t.Errorf("CommitTurn: %v", err)
+				}
+			})
+			if _, err := NewFileAdapter(a.paths).Reconcile(ctx); err != nil {
+				t.Fatalf("Reconcile after crash: %v", err)
+			}
+
+			const maxPasses = 4
+			var prev []string
+			for i := 1; i <= maxPasses; i++ {
+				rep, err := NewFileAdapter(a.paths).Reconcile(ctx)
+				if err != nil {
+					t.Fatalf("convergence Reconcile %d: %v", i, err)
+				}
+				if rep.ResetPerformed {
+					t.Errorf("convergence Reconcile %d reset %v", i, rep.RevertedPaths)
+				}
+				for _, c := range rep.CellsHit {
+					if slices.Contains(unrecoveredCells, c) {
+						t.Errorf("convergence Reconcile %d re-entered unrecovered cell %q", i, c)
+					}
+				}
+				if prev != nil && slices.Equal(prev, rep.CellsHit) {
+					return
+				}
+				prev = rep.CellsHit
+			}
+			t.Errorf("no stable reconcile classification within %d passes (last: %v)", maxPasses, prev)
+		})
 	}
 }

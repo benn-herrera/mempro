@@ -82,6 +82,10 @@ const (
 	MetricGitDirBytesPostGC    = "git_dir_bytes_post_gc"
 	MetricGitDirBytesReclaimed = "git_dir_bytes_reclaimed"
 
+	// MetricStoreBytesFinal is the bytes under the store directory at run
+	// end, whatever the backend.
+	MetricStoreBytesFinal = "store_bytes_final"
+
 	// MetricRecallIntraTreeRebuildCalls counts within-thread summary-tree
 	// (re)builds across the run — the fork-F-B trip-wire.
 	MetricRecallIntraTreeRebuildCalls = "recall_intra_tree_rebuild_calls"

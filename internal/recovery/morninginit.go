@@ -57,7 +57,7 @@ func MorningInit(ctx context.Context, paths store.MemproPaths) (baselineHash str
 		return "", false, fmt.Errorf("stage baseline: %w", err)
 	}
 	crashpoint.At(cpMorningInitPreBaseline)
-	baselineHash, err = autogit.CommitAllowEmpty(ctx, paths, autogit.Daily, "daily baseline", 0, 0)
+	baselineHash, err = autogit.CommitAllowEmpty(ctx, paths, autogit.Daily, autogit.DailyBaselineMessage, 0, 0)
 	if err != nil {
 		return "", false, fmt.Errorf("baseline commit: %w", err)
 	}

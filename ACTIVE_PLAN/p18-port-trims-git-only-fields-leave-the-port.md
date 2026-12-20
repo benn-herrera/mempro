@@ -12,7 +12,7 @@
     returns no use of these fields. `turn/chain.go:162` matches, but it is `isCommitHash`.
   - `PendingCompletion` and `RecoveryReport.Pending` (`memops_recovery.go:49-75`) are used in
     `fileadapter_barrier.go`, `fileadapter_recovery.go`, `internal/recovery/recovery.go` and
-    `fileadapter_barrier_test.go`.
+    `fileadapter_barrier_test.go`. The harness read at `restart.go:154` left in P15.
   - `DayBarrierResult`'s git-only fields are at `memops_barrier.go:27-37`.
 - **Scope:**
   - The four hash fields move to a git-backend archive record. `archive/index.jsonl` keeps its

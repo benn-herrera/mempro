@@ -8,7 +8,9 @@ package scenarios
 //   - UNIT grade (synthetic homes, adapter/recovery driven directly) lives
 //     in the OWNING packages, where the fine per-window assertions belong:
 //     internal/memops/fileadapter (TestBarrier_CrashWalk arms all 8 barrier
-//     + 7 archiveBatch points; the archival + barrier fixtures),
+//     + 7 archiveBatch points; the archival + barrier fixtures;
+//     TestTurnCrash_ReconcileConverges names the cells a recovered turn
+//     must never re-enter),
 //     internal/recovery (the cell walks + the reentry arming loop),
 //     internal/store (the WriteFileAtomic torn-write/pre-rename arming).
 //   - INTEGRATION grade lives HERE: the W-TURN family driven through the
@@ -28,19 +30,15 @@ import (
 	"context"
 	"io"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/go-git/go-git/v5/plumbing/object"
-
-	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/turn"
 )
 
@@ -126,8 +124,9 @@ var crashScenarioCoverage = map[string]string{
 // registered crashpoint lacks a crash scenario, or if the coverage map
 // names a point that is not registered (a stale entry that would silently
 // stop protecting anything). Enumeration is complete because the scenarios
-// package imports the whole substrate stack (store, turn, memops/fileadapter,
-// recovery), so every package-var Register call has run by test time.
+// package links the whole substrate stack (turn, and through
+// memops/backend every adapter and the packages beneath it), so every
+// package-var Register call has run by test time.
 func TestCrashPointCoverageGate(t *testing.T) {
 	registered := crashpoint.RegisteredNames()
 	regSet := make(map[string]bool, len(registered))
@@ -206,15 +205,23 @@ func buildThreeThreadHome(t *testing.T) *Harness {
 	if err := h.Ops.Checkpoint(ctx, "crash-matrix settle"); err != nil {
 		t.Fatalf("settle Checkpoint: %v", err)
 	}
-	if _, err := fileadapter.NewFileAdapter(h.Paths).Reconcile(ctx); err != nil {
+	if _, err := reconcileOnce(storeOpener(t, h.RunHome)); err != nil {
 		t.Fatalf("settle Reconcile: %v", err)
 	}
 	return h
 }
 
+// storeOpener opens the default backend's store in dir afresh on each
+// call; the end of the test closes each store not already closed.
+func storeOpener(t *testing.T, dir string) StoreOpener {
+	return func() (memops.MemoryOps, func(context.Context) error) {
+		return memopstest.ReopenClosable(t, backend.Default, dir)
+	}
+}
+
 // TestCrashMatrix_WTurn is the integration-grade W-TURN matrix: it kills a
 // real turn (turn.RunWithInfo) at each turn/journal/commit/atomic-write
-// crashpoint, then models the restart (fresh adapter Reconcile) and runs the
+// crashpoint, then models the restart (fresh store open, Reconcile) and runs the
 // full post-recovery assertion suite, including the ≤1-turn structural-loss
 // bound against a pre-crash oracle. turn.betweenCanonicalRenames is swept
 // with ArmOnHit(k) over a 3-thread engagement so every torn prefix of the
@@ -245,7 +252,7 @@ func TestCrashMatrix_WTurn(t *testing.T) {
 				[]string{"thr_1", "thr_2", "thr_3"},
 				[]string{"alpha", "beta", "gamma", "probe"},
 				"engaging three threads at once."))
-			oracle := SnapshotTurnOracle(t, h.Paths)
+			oracle := SnapshotTurnOracle(t, h.Ops)
 
 			drive := func() {
 				_, _, _ = turn.RunWithInfo(context.Background(), h.State, nil, "crash-probe turn", io.Discard)
@@ -254,10 +261,11 @@ func TestCrashMatrix_WTurn(t *testing.T) {
 			if c.hit > 0 {
 				opts = append(opts, crashpoint.ArmOnHit(c.hit))
 			}
-			RestartWithCrash(t, h.Paths, c.point, drive, opts...)
+			open := storeOpener(t, h.RunHome)
+			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
 
-			// A fresh adapter over the recovered home; in-memory state is gone.
-			AssertPostRecovery(t, h.Paths, fileadapter.NewFileAdapter(h.Paths), &oracle)
+			// A fresh open of the recovered store; in-memory state is gone.
+			AssertPostRecovery(t, open, &oracle)
 		})
 	}
 }
@@ -289,7 +297,7 @@ func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
 				[]string{"thr_1", "thr_2", "thr_3"},
 				[]string{"alpha", "beta", "gamma", "probe"},
 				"editing a file."))
-			oracle := SnapshotTurnOracle(t, h.Paths)
+			oracle := SnapshotTurnOracle(t, h.Ops)
 			pre := []turn.Delta{
 				{Source: memops.SourceFSRead, Content: "v0\n", Meta: map[string]string{"path": path}},
 				{Source: memops.SourceFSWrite, Content: "v1\n", Meta: map[string]string{"path": path}},
@@ -301,115 +309,36 @@ func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
 			if c.hit > 0 {
 				opts = append(opts, crashpoint.ArmOnHit(c.hit))
 			}
-			RestartWithCrash(t, h.Paths, c.point, drive, opts...)
-			AssertPostRecovery(t, h.Paths, fileadapter.NewFileAdapter(h.Paths), &oracle)
+			open := storeOpener(t, h.RunHome)
+			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
+			AssertPostRecovery(t, open, &oracle)
 
-			if got, want := threadStoreAndExcerpts(t, h.Paths, "thr_1", worktreeFile(h.Paths)), threadStoreAndExcerpts(t, h.Paths, "thr_1", dailyHeadFile(t, h.Paths)); !maps.Equal(got, want) {
-				t.Errorf("thr_1 excerpts and store differ from daily HEAD:\nworktree %v\ndaily    %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
-			}
-			entries, err := store.ReadTrackedIndex(h.Paths, "thr_1")
+			worktree, daily, err := fileadaptertest.ThreadStoreAtDailyHead(h.RunHome, "thr_1")
 			if err != nil {
-				t.Fatalf("read thr_1 index: %v", err)
+				t.Fatalf("thr_1 store against daily HEAD: %v", err)
 			}
-			body, err := store.ReadThreadBody(h.Paths, "thr_1", 1<<20)
+			if !maps.Equal(worktree, daily) {
+				t.Errorf("thr_1 excerpts and store differ from daily HEAD:\nworktree %v\ndaily    %v", slices.Sorted(maps.Keys(worktree)), slices.Sorted(maps.Keys(daily)))
+			}
+			ops, _ := open()
+			ctx := context.Background()
+			entries, err := ops.LoadTrackedFiles(ctx, "thr_1")
 			if err != nil {
-				t.Fatalf("read thr_1 body: %v", err)
+				t.Fatalf("read thr_1 tracked files: %v", err)
+			}
+			excerpts, err := ops.LoadThreadExcerpts(ctx, "thr_1")
+			if err != nil {
+				t.Fatalf("read thr_1 excerpts: %v", err)
 			}
 			hasEntry := slices.ContainsFunc(entries, func(e memops.TrackedFileEntry) bool { return e.Path == path })
-			hasLine := strings.Contains(body, "] "+path+"\n")
+			hasLine := slices.ContainsFunc(excerpts, func(e memops.ThreadExcerpt) bool {
+				return strings.Contains(e.TrimmedText()+"\n", "] "+path+"\n")
+			})
 			if hasEntry != c.committed || hasLine != c.committed {
 				t.Errorf("store entry %v, identifier line %v; want both %v", hasEntry, hasLine, c.committed)
 			}
 		})
 	}
-}
-
-// threadStoreAndExcerpts returns the bytes of a thread's tracked-file
-// index, files under files/, and loose excerpts, keyed by home-relative
-// path, as read returns them. Candidates come from both the worktree and
-// daily HEAD; a path read reports absent is left out.
-func threadStoreAndExcerpts(t *testing.T, paths store.MemproPaths, id string, read func(rel string) (string, bool)) map[string]string {
-	t.Helper()
-	rels := map[string]bool{store.TrackedIndexRel(id): true}
-	dir := store.ThreadDir(paths, id)
-	for _, sub := range []string{"files", "turns"} {
-		des, _ := os.ReadDir(filepath.Join(dir, sub))
-		for _, d := range des {
-			rels["threads/"+id+"/"+sub+"/"+d.Name()] = true
-		}
-	}
-	for _, rel := range dailyHeadPaths(t, paths, "threads/"+id+"/") {
-		if strings.HasPrefix(rel, "threads/"+id+"/files") || strings.HasPrefix(rel, "threads/"+id+"/turns/") {
-			rels[rel] = true
-		}
-	}
-	out := map[string]string{}
-	for rel := range rels {
-		if data, ok := read(rel); ok {
-			out[rel] = data
-		}
-	}
-	return out
-}
-
-func worktreeFile(paths store.MemproPaths) func(string) (string, bool) {
-	return func(rel string) (string, bool) {
-		data, err := os.ReadFile(filepath.Join(paths.Home, filepath.FromSlash(rel)))
-		return string(data), err == nil
-	}
-}
-
-func dailyHeadTree(t *testing.T, paths store.MemproPaths) *object.Tree {
-	t.Helper()
-	repo, err := autogit.Open(paths, autogit.Daily)
-	if err != nil {
-		t.Fatalf("open daily: %v", err)
-	}
-	head, err := repo.Head()
-	if err != nil {
-		t.Fatalf("daily HEAD: %v", err)
-	}
-	commit, err := repo.CommitObject(head.Hash())
-	if err != nil {
-		t.Fatalf("daily HEAD commit: %v", err)
-	}
-	tree, err := commit.Tree()
-	if err != nil {
-		t.Fatalf("daily HEAD tree: %v", err)
-	}
-	return tree
-}
-
-func dailyHeadFile(t *testing.T, paths store.MemproPaths) func(string) (string, bool) {
-	tree := dailyHeadTree(t, paths)
-	return func(rel string) (string, bool) {
-		f, err := tree.File(rel)
-		if err != nil {
-			return "", false
-		}
-		data, err := f.Contents()
-		if err != nil {
-			t.Fatalf("daily HEAD %s: %v", rel, err)
-		}
-		return data, true
-	}
-}
-
-// dailyHeadPaths lists the files of daily HEAD whose path starts with
-// prefix.
-func dailyHeadPaths(t *testing.T, paths store.MemproPaths, prefix string) []string {
-	t.Helper()
-	var out []string
-	err := dailyHeadTree(t, paths).Files().ForEach(func(f *object.File) error {
-		if strings.HasPrefix(f.Name, prefix) {
-			out = append(out, f.Name)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk daily HEAD: %v", err)
-	}
-	return out
 }
 
 // TestCrashMatrix_MorningInit arms the two R4-deferred morning-init points
@@ -422,29 +351,29 @@ func TestCrashMatrix_MorningInit(t *testing.T) {
 		"morninginit.postBaseline.preWatermark",
 	} {
 		t.Run(point, func(t *testing.T) {
-			paths := store.PathsForHome(t.TempDir())
+			dir := t.TempDir()
 			ctx := context.Background()
 			// Init births daily alongside a fresh primary, so a first Reconcile
 			// is clean, not a morning-init. Settle (Init + Reconcile stamps the
 			// watermark), then delete daily: absent-marker + missing-daily +
 			// present-watermark is the benign-morning row, whose recovery
 			// action IS morning-init — the window we want to crash in.
-			if err := fileadapter.NewFileAdapter(paths).Init(ctx, memops.InitOptions{Quiet: true}); err != nil {
-				t.Fatalf("Init greenfield home: %v", err)
+			_, closeSettled := memopstest.OpenInClosable(t, backend.Default, dir)
+			if err := closeSettled(ctx); err != nil {
+				t.Fatalf("Close settled store: %v", err)
 			}
-			if _, err := fileadapter.NewFileAdapter(paths).Reconcile(ctx); err != nil {
-				t.Fatalf("settle Reconcile: %v", err)
-			}
-			if err := os.RemoveAll(paths.GitDaily); err != nil {
-				t.Fatalf("remove daily: %v", err)
+			if err := fileadaptertest.RemoveDaily(dir); err != nil {
+				t.Fatal(err)
 			}
 			// The crash lands inside the benign-morning Reconcile's morning-init;
 			// the restart's Reconcile completes it.
+			open := storeOpener(t, dir)
+			crashed, closeCrashed := open()
 			drive := func() {
-				_, _ = fileadapter.NewFileAdapter(paths).Reconcile(ctx)
+				_, _ = crashed.Reconcile(ctx)
 			}
-			RestartWithCrash(t, paths, point, drive)
-			AssertPostRecovery(t, paths, fileadapter.NewFileAdapter(paths), nil)
+			RestartWithCrash(t, closeCrashed, open, point, drive)
+			AssertPostRecovery(t, open, nil)
 		})
 	}
 }

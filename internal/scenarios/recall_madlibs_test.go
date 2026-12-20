@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/store"
 )
 
 // handcraftedQueriesPath is the derived query artifact for the
@@ -268,25 +267,8 @@ func seedMadlibsThreads(doc madlibsDoc) func(*Harness) error {
 				StateChanged: ts,
 				TurnCount:    1,
 			}
-			if err := store.AppendSpineRecord(h.Paths, rec); err != nil {
-				return fmt.Errorf("seedMadlibsThreads: AppendSpineRecord %s: %w", rec.ID, err)
-			}
-			thr := memops.Thread{
-				Meta: memops.ThreadMeta{
-					ID:           rec.ID,
-					Project:      rec.Project,
-					Anchors:      append([]string(nil), rec.Anchors...),
-					Summary:      rec.Summary,
-					State:        rec.State,
-					Created:      rec.Created,
-					LastEngaged:  rec.LastEngaged,
-					StateChanged: rec.StateChanged,
-					TurnCount:    rec.TurnCount,
-				},
-				Body: "# seed\n",
-			}
-			if err := store.SeedThread(h.Paths, thr); err != nil {
-				return fmt.Errorf("seedMadlibsThreads: SaveThread %s: %w", rec.ID, err)
+			if err := h.Ops.CreateThread(context.Background(), seedWrite(rec, "")); err != nil {
+				return fmt.Errorf("seedMadlibsThreads: CreateThread %s: %w", rec.ID, err)
 			}
 		}
 		return h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true})

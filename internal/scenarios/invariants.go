@@ -328,9 +328,9 @@ func VerifyClosedThreadConsistency(h *Harness) error {
 // pre-seeded fixtures. The seed-vs-create boundary is the thread's Created
 // timestamp: the runtime stamps every thread it creates with the simulated
 // clock (clock.Timeline(), pinned by the harness to a value never preceding
-// SimClockStart within a run), whereas fixtures written straight to the spine
-// by store.SeedThread to represent pre-existing history carry an earlier
-// historical timestamp and never emit a marker (see threadCreatedDuringRun).
+// SimClockStart within a run), whereas fixtures a test's setup writes to
+// represent pre-existing history carry an earlier historical timestamp and
+// never emit a marker (see threadCreatedDuringRun).
 //
 // All violations are collected, sorted, and reported in one error.
 func VerifyThreadAccounting(h *Harness) error {

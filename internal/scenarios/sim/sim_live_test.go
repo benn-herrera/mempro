@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/log"
 	"mempro/internal/memops"
 	"mempro/internal/model"
@@ -221,7 +222,7 @@ func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadCo
 	ctx := context.Background()
 
 	plan := buildPlanTurns(cfg)
-	observed, joinDegraded := buildObservedTurns(h.Paths.LogsDir)
+	observed, joinDegraded := buildObservedTurns(eventlog.Dir(h.RunHome))
 	live := buildLiveThreads(h.Ops)
 
 	// Observed turns that join no plan turn (execution-time refinement/

@@ -2,18 +2,12 @@ package sim
 
 import (
 	"context"
-	"strings"
 	"testing"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-
-	"mempro/internal/autogit"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
 	"mempro/internal/memops/fileadapter/fileadaptertest"
-	"mempro/internal/recovery"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 )
 
 // TestSimBarrier2Day is the barrier-crossing rung: a 2-simulated-day
@@ -58,137 +52,81 @@ func TestSimBarrier2Day(t *testing.T) {
 		}
 	}
 
+	hist, err := fileadaptertest.ReadDayHistory(ctx, h.RunHome)
+	if err != nil {
+		t.Fatalf("read day history: %v", err)
+	}
+
 	// Primary evidence: HEADDAY defined; exactly one day-commit for the
 	// sealed day (day 0 of the sim grid = the epoch-day of SimClockStart).
-	day, ok, err := autogit.HeadDay(ctx, h.Paths, autogit.Primary)
-	if err != nil || !ok {
-		t.Fatalf("HEADDAY after barrier: ok=%v err=%v, want defined (F3)", ok, err)
+	if !hist.HeadDayFound {
+		t.Fatalf("HEADDAY after barrier undefined, want defined (F3)")
 	}
-	wantDay := autogit.DayIndexOf(scenarios.SimClockStart)
-	if day != wantDay {
-		t.Errorf("HEADDAY = %d, want sealed sim day 0 = %d", day, wantDay)
+	if wantDay := fileadaptertest.DayIndex(scenarios.SimClockStart); hist.HeadDay != wantDay {
+		t.Errorf("HEADDAY = %d, want sealed sim day 0 = %d", hist.HeadDay, wantDay)
 	}
-	pri, err := autogit.Open(h.Paths, autogit.Primary)
-	if err != nil {
-		t.Fatalf("open primary: %v", err)
-	}
-	priHead, err := pri.Head()
-	if err != nil {
-		t.Fatalf("primary HEAD: %v", err)
-	}
-	iter, err := pri.Log(&git.LogOptions{From: priHead.Hash()})
-	if err != nil {
-		t.Fatalf("primary log: %v", err)
-	}
-	dayCommits, priCommits := 0, 0
-	for {
-		c, cerr := iter.Next()
-		if cerr != nil {
-			break
-		}
-		priCommits++
-		first, _, _ := strings.Cut(c.Message, "\n")
-		if strings.HasPrefix(strings.TrimSpace(first), "day ") {
-			dayCommits++
-		}
-	}
-	iter.Close()
-	if dayCommits != int(barriers) {
-		t.Errorf("primary day-commit count = %d, want %d (one per sealed day)", dayCommits, barriers)
+	if hist.DayCommits != int(barriers) {
+		t.Errorf("primary day-commit count = %d, want %d (one per sealed day)", hist.DayCommits, barriers)
 	}
 
 	// Lifecycle tags: the sim creates threads on day 0, so the barrier
 	// mints thread/*/created_* tags at the sealed day-0 day-commit, with
 	// round-trippable stamps. A thread archived that day (if pressure
 	// fired) carries the archival-commit target, never the day-commit.
-	dayCommitHash := priHead.Hash().String()
-	archTargets, err := fileadaptertest.ArchiveCommits(h.Paths.Home)
+	archTargets, err := fileadaptertest.ArchiveCommits(h.RunHome)
 	if err != nil {
 		t.Fatalf("archive commits: %v", err)
 	}
-	tagIter, err := pri.Tags()
-	if err != nil {
-		t.Fatalf("primary tags: %v", err)
-	}
 	createdTags, archivedTags := 0, 0
-	_ = tagIter.ForEach(func(ref *plumbing.Reference) error {
-		name := ref.Name().Short()
-		target := ref.Hash().String()
-		parts := strings.SplitN(name, "/", 3)
-		if len(parts) != 3 {
-			return nil
+	for _, tag := range hist.Tags {
+		if tag.Kind != "thread" {
+			continue
 		}
-		switch {
-		case parts[0] == "thread" && strings.HasPrefix(parts[2], "created_"):
+		switch tag.Event {
+		case "created":
 			createdTags++
-			if target != dayCommitHash {
-				t.Errorf("created tag %s → %s, want day-commit %s", name, target, dayCommitHash)
+			if tag.Target != hist.PrimaryHead {
+				t.Errorf("created tag %s → %s, want day-commit %s", tag.Name, tag.Target, hist.PrimaryHead)
 			}
-			if _, perr := autogit.ParseTagStamp(strings.TrimPrefix(parts[2], "created_")); perr != nil {
-				t.Errorf("created tag %s stamp does not round-trip: %v", name, perr)
+			if tag.StampErr != nil {
+				t.Errorf("created tag %s stamp does not round-trip: %v", tag.Name, tag.StampErr)
 			}
-		case parts[0] == "thread" && strings.HasPrefix(parts[2], "archived_"):
+		case "archived":
 			archivedTags++
-			if want := archTargets[parts[1]]; target != want || want == dayCommitHash {
-				t.Errorf("archived tag %s → %s, want archival commit %s (!= day-commit)", name, target, want)
+			if want := archTargets[tag.ID]; tag.Target != want || want == hist.PrimaryHead {
+				t.Errorf("archived tag %s → %s, want archival commit %s (!= day-commit)", tag.Name, tag.Target, want)
 			}
 		}
-		return nil
-	})
+	}
 	if createdTags == 0 {
 		t.Error("no thread/*/created_* lifecycle tags after barrier — the day's created events went untagged")
 	}
 	t.Logf("lifecycle tags: created=%d archived=%d", createdTags, archivedTags)
 
 	// Daily evidence: present, reborn (shallow — only day-1 turns + the
-	// baseline, NOT the whole run), watermark anchored to its HEAD.
-	if st := autogit.ProbeDaily(h.Paths); st != autogit.DailyPresent {
-		t.Fatalf("daily state = %v, want present", st)
+	// baseline, NOT the whole run).
+	if !hist.DailyPresent {
+		t.Fatalf("daily repository not present after barrier")
 	}
-	dly, err := autogit.Open(h.Paths, autogit.Daily)
-	if err != nil {
-		t.Fatalf("open daily: %v", err)
-	}
-	dlyHead, err := dly.Head()
-	if err != nil {
-		t.Fatalf("daily HEAD: %v", err)
-	}
-	dIter, err := dly.Log(&git.LogOptions{From: dlyHead.Hash()})
-	if err != nil {
-		t.Fatalf("daily log: %v", err)
-	}
-	dailyCommits := 0
-	sawBaseline := false
-	for {
-		c, cerr := dIter.Next()
-		if cerr != nil {
-			break
-		}
-		dailyCommits++
-		if strings.HasPrefix(c.Message, "daily baseline") {
-			sawBaseline = true
-		}
-	}
-	dIter.Close()
-	if !sawBaseline {
+	if !hist.DailyBaseline {
 		t.Error("daily history has no 'daily baseline' commit — the daily was not reborn at the barrier")
 	}
 	turns := int(m.Counters[scenarios.MetricTurns])
-	if dailyCommits >= turns {
-		t.Errorf("daily history depth %d >= total turns %d — the barrier did not evaporate day-0 per-turn history", dailyCommits, turns)
+	if hist.DailyCommits >= turns {
+		t.Errorf("daily history depth %d >= total turns %d — the barrier did not evaporate day-0 per-turn history", hist.DailyCommits, turns)
 	}
 	// The watermark is DAILY-anchored. Mid-day it legitimately
 	// lags daily HEAD (per-turn commits advance HEAD; only rebuilds
 	// stamp), so the assertion is the OPEN contract: a fresh Reconcile
 	// converges with no crash cells and leaves watermark == daily HEAD.
-	if _, present, werr := store.ReadDerivedWatermark(h.Paths); werr != nil || !present {
-		t.Fatalf("watermark missing after run: present=%v err=%v", present, werr)
+	if hist.Watermark == "" {
+		t.Fatalf("watermark missing after run")
 	}
 	// The harness does not run chat's session-close backstop Checkpoint,
-	// so harness-side residue can sit markerless-dirty vs daily (cell 3 —
-	// legitimate, absorbed at the next full sweep). Run that sweep here,
-	// exactly as a real session close would, then assert the open contract.
-	closer := fileadapter.NewFileAdapter(h.Paths)
+	// so harness-side residue can sit uncommitted (legitimate, absorbed at
+	// the next full sweep). Run that sweep here, exactly as a real session
+	// close would, then assert the open contract.
+	closer := memopstest.Reopen(t, backend.Default, h.RunHome)
 	if err := closer.Checkpoint(ctx, "barrier-rung close"); err != nil {
 		t.Fatalf("session-close checkpoint: %v", err)
 	}
@@ -196,25 +134,19 @@ func TestSimBarrier2Day(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-run Reconcile: %v", err)
 	}
-	for _, c := range rep.CellsHit {
-		if c != recovery.Cell1Clean && c != recovery.Cell2DerivedStale {
-			t.Errorf("post-run Reconcile hit crash cell %s (cells=%v)", c, rep.CellsHit)
-		}
+	if err := fileadaptertest.CheckOpenClean(rep); err != nil {
+		t.Errorf("post-run Reconcile: %v", err)
 	}
-	wm, present, err := store.ReadDerivedWatermark(h.Paths)
-	if err != nil || !present {
-		t.Fatalf("watermark after reconcile: present=%v err=%v", present, err)
-	}
-	dh, err := autogit.HeadHash(ctx, h.Paths, autogit.Daily)
+	after, err := fileadaptertest.ReadDayHistory(ctx, h.RunHome)
 	if err != nil {
-		t.Fatalf("daily HEAD: %v", err)
+		t.Fatalf("read day history after reconcile: %v", err)
 	}
-	if wm != dh {
-		t.Errorf("watermark %s != daily HEAD %s after open", wm, dh)
+	if after.Watermark == "" || after.Watermark != after.DailyHead {
+		t.Errorf("watermark %q != daily HEAD %s after open", after.Watermark, after.DailyHead)
 	}
 
 	t.Logf("barrier rung: barriers=%d primary_commits=%d day_commits=%d daily_depth=%d turns=%d barrier_ms=%v morning_init_ms=%v day_commit_bytes=%v",
-		barriers, priCommits, dayCommits, dailyCommits, turns,
+		barriers, hist.PrimaryCommits, hist.DayCommits, hist.DailyCommits, turns,
 		m.Histograms[scenarios.MetricBarrierDurationMs],
 		m.Histograms[scenarios.MetricMorningInitDurationMs],
 		m.Histograms[scenarios.MetricDayCommitBytes])

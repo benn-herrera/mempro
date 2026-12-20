@@ -40,7 +40,6 @@ import (
 	"mempro/internal/metrics"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -536,7 +535,7 @@ type Scenario struct {
 	// day boundary — i.e. at the close of every sim-day for a sim whose
 	// HeavyInvariantCadence is 24h. The harness it receives is the run's
 	// live harness (h.Metrics holds the run-to-date counters/histograms,
-	// h.Paths the substrate); day is the 1-based sim-day ordinal (1 for the
+	// h.Ops the store); day is the 1-based sim-day ordinal (1 for the
 	// first close, 2 for the second, …) and simDate is the GRID-EXACT close
 	// instant simDayCloseDate(N) = SimClockStart + N·SimDayLength — NOT the
 	// jittered Step.At that triggered the crossing, so consecutive simDates
@@ -687,10 +686,6 @@ func (sc Scenario) validate() error {
 // per-step and final-invariant boundaries; turn.Run itself is
 // single-goroutine within RunScenario.
 type Harness struct {
-	// Paths is the store directory's layout, for the measures that read
-	// the git backend's files directly (footprint, restart). Store reads
-	// go through Ops.
-	Paths   store.MemproPaths
 	Ops     memops.MemoryOps
 	Project memops.ProjectMeta
 	Mock    *model.MockClient
@@ -704,11 +699,16 @@ type Harness struct {
 	MetricsPath string
 
 	// RunHome is the per-scenario rundata directory
-	// (<repo-root>/test/rundata/<scenario-name>/) that holds the metrics
-	// blob, the mem.jsonl telemetry, and any watchdog pprof drops. Stored
+	// (<repo-root>/test/rundata/<scenario-name>/): the store directory Ops
+	// opened, which also holds the metrics blob, the mem.jsonl telemetry,
+	// and any watchdog pprof drops. Stored
 	// on the harness so post-run inspection code does not have to
 	// reconstruct it from MetricsPath topology.
 	RunHome string
+
+	// closeOps closes Ops; the end of the test closes Ops unless it has
+	// been called.
+	closeOps func(context.Context) error
 
 	// mem is the per-step memory-telemetry writer. Opened in newHarness,
 	// sampled before each step in runStep, and closed via t.Cleanup so

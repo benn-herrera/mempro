@@ -20,13 +20,31 @@
     `internal/scenarios/sim/`: `sim_barrier_test.go`, `sim_live_test.go`, `sim_test.go`,
     `telemetry.go`.
   - The git gauges are read in `harness_run.go`. Their keys are at `metric_keys.go:44-79`.
-- **Scope:**
-  - `RestartWithCrash` and `AssertPostRecovery` take a backend opener and assert the neutral
-    report fields.
+- **Scope:** every non-test and test file under `internal/scenarios` and
+  `internal/scenarios/sim`, because the Check covers both directories and P17 excludes them. That
+  includes `invariants_test.go`, `recall_fidelity_test.go`, `recall_madlibs_test.go`,
+  `scenarios_test.go`, `sim_barrier_test.go`, `sim_live_test.go` and `slowembed_test.go`.
+  - `RestartWithCrash` and `AssertPostRecovery` take a backend opener and assert neutral report
+    fields only: `rep.Quiet()` and convergence. The `rep.Pending` read goes; P18 trims `Pending`
+    from the port.
+  - The forbidden-cells and convergence check that names recovery cells moves into the git
+    backend's `TestTurnCrash_ReconcileConverges` (`fileadapter_recovery_test.go`).
   - `RestartWithCrash` calls `MemoryOps.Close` on the crashed adapter before it reopens the
     store.
-  - Assertions that name recovery cells move into `fileadapter`'s own crash tests.
-  - The git gauges come from new footprint probes in `fileadaptertest`.
+  - The git gauges and git-history reads come from new `fileadaptertest` probes:
+    `LooseObjectCount`, `PackedBytes`, `RepoBytes`, `ThreadStoreAtDailyHead`, `RemoveDaily`,
+    `CorruptSymbolIndex`, `IndexedSymbols`, `DayIndex`, `ReadDayHistory` (with `DayHistory` and
+    `LifecycleTag`). `ReadDayHistory` counts a day commit only when the commit has the day trailer
+    and its subject matches `autogit.DayCommitMessage`. That is stricter than the old
+    "day " prefix, and 1d `sim-fidelity` is unchanged by it.
+  - Fixtures are made through the port:
+    - real `ArchiveThreads`/`RecoverThread` in place of fake archive entries;
+    - an `EngageThread` whose halves differ, for the registry/meta mismatch;
+    - `CreateThread` for seeded threads;
+    - `ResolveActiveProject` for `prj_2`, which is therefore named `p2`.
+
+    `TestLogTailer_MissingLogsDir` builds its own tailer. No assertion changes except values the
+    fixture itself now derives, such as that project name.
   - The `store_bytes_final` gauge joins `baselineNoiseKeys` (F9).
   - `h.Paths` gives way to the store directory's path.
 - **Check:** `git grep -l -E '"mempro/internal/(store|recovery|autogit|memops/fileadapter)"' -- internal/scenarios`

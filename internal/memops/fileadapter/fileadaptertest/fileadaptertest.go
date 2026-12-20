@@ -3,15 +3,24 @@
 package fileadaptertest
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/format/objfile"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"mempro/internal/autogit"
+	"mempro/internal/index"
+	"mempro/internal/memops"
+	"mempro/internal/recovery"
 	"mempro/internal/store"
 )
 
@@ -147,6 +156,312 @@ func ExcerptFiles(dir, threadID string) (map[string]string, error) {
 	}
 	files[folio] = string(data)
 	return files, nil
+}
+
+// CorruptSymbolIndex overwrites the store's derived symbol index with
+// bytes that do not parse.
+func CorruptSymbolIndex(dir string) error {
+	if err := os.WriteFile(store.PathsForHome(dir).Symbols, []byte("garbage\n"), 0o644); err != nil {
+		return fmt.Errorf("fileadaptertest: corrupt symbol index: %w", err)
+	}
+	return nil
+}
+
+// IndexedSymbols returns the symbols the store's derived symbol index
+// holds, in index order.
+func IndexedSymbols(dir string) ([]string, error) {
+	records, err := index.ReadSymbols(store.PathsForHome(dir).Symbols)
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: read symbol index: %w", err)
+	}
+	symbols := make([]string, len(records))
+	for i, r := range records {
+		symbols[i] = r.Symbol
+	}
+	return symbols, nil
+}
+
+// RemoveDaily deletes the store's daily repository, leaving the state a
+// morning start finds before it rebuilds it.
+func RemoveDaily(dir string) error {
+	if err := os.RemoveAll(store.PathsForHome(dir).GitDaily); err != nil {
+		return fmt.Errorf("fileadaptertest: remove daily repository: %w", err)
+	}
+	return nil
+}
+
+// ThreadStoreAtDailyHead returns the bytes of threadID's tracked-file
+// index, its files under files/ and its loose excerpts, keyed by
+// store-relative path, as the worktree holds them and as daily HEAD
+// holds them. A path either side lacks is absent from that side's map.
+func ThreadStoreAtDailyHead(dir, threadID string) (worktree, daily map[string]string, err error) {
+	paths := store.PathsForHome(dir)
+	tree, err := dailyHeadTree(paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	prefix := "threads/" + threadID + "/"
+	rels := map[string]bool{store.TrackedIndexRel(threadID): true}
+	for _, sub := range []string{"files", "turns"} {
+		des, err := os.ReadDir(filepath.Join(store.ThreadDir(paths, threadID), sub))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("fileadaptertest: list %s: %w", sub, err)
+		}
+		for _, d := range des {
+			if !d.IsDir() {
+				rels[prefix+sub+"/"+d.Name()] = true
+			}
+		}
+	}
+	err = tree.Files().ForEach(func(f *object.File) error {
+		if strings.HasPrefix(f.Name, prefix+"files") || strings.HasPrefix(f.Name, prefix+"turns/") {
+			rels[f.Name] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("fileadaptertest: walk daily HEAD: %w", err)
+	}
+	worktree, daily = map[string]string{}, map[string]string{}
+	for rel := range rels {
+		if data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+			worktree[rel] = string(data)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("fileadaptertest: read %s: %w", rel, err)
+		}
+		f, err := tree.File(rel)
+		if errors.Is(err, object.ErrFileNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("fileadaptertest: daily HEAD %s: %w", rel, err)
+		}
+		data, err := f.Contents()
+		if err != nil {
+			return nil, nil, fmt.Errorf("fileadaptertest: daily HEAD %s: %w", rel, err)
+		}
+		daily[rel] = data
+	}
+	return worktree, daily, nil
+}
+
+func dailyHeadTree(paths store.MemproPaths) (*object.Tree, error) {
+	repo, err := autogit.Open(paths, autogit.Daily)
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: open daily: %w", err)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: daily HEAD: %w", err)
+	}
+	commit, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: daily HEAD commit: %w", err)
+	}
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: daily HEAD tree: %w", err)
+	}
+	return tree, nil
+}
+
+// LooseObjectCount counts the loose objects in the store's repository:
+// the files under its two-hex-digit object fan-out directories. An
+// unreadable directory counts as empty; the count is a forensic gauge.
+func LooseObjectCount(dir string) int64 {
+	var n int64
+	objects := filepath.Join(dir, store.RepoDirName, "objects")
+	entries, err := os.ReadDir(objects)
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		if !e.IsDir() || len(e.Name()) != 2 {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(objects, e.Name()))
+		if err != nil {
+			continue
+		}
+		n += int64(len(files))
+	}
+	return n
+}
+
+// PackedBytes sums the sizes of the store repository's pack files. An
+// unreadable entry counts as zero; the sum is a forensic gauge.
+func PackedBytes(dir string) int64 {
+	var n int64
+	entries, err := os.ReadDir(filepath.Join(dir, store.RepoDirName, "objects", "pack"))
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && !e.IsDir() {
+			n += info.Size()
+		}
+	}
+	return n
+}
+
+// RepoBytes returns the on-disk size of the store's repository directory.
+// An unreadable entry counts as zero; the size is a forensic gauge.
+func RepoBytes(dir string) int64 {
+	var total int64
+	_ = filepath.Walk(filepath.Join(dir, store.RepoDirName), func(_ string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !info.IsDir() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// CheckOpenClean returns an error naming the cells when rep, a Reconcile
+// of a store whose session closed cleanly, classified the store as
+// anything but clean or derived-stale.
+func CheckOpenClean(rep memops.RecoveryReport) error {
+	for _, c := range rep.CellsHit {
+		if c != recovery.Cell1Clean && c != recovery.Cell2DerivedStale {
+			return fmt.Errorf("fileadaptertest: Reconcile hit crash cell %s (cells=%v)", c, rep.CellsHit)
+		}
+	}
+	return nil
+}
+
+// DayIndex is the day index the store's day commits carry for instant t.
+func DayIndex(t time.Time) int {
+	return autogit.DayIndexOf(t)
+}
+
+// DayHistory is what the store's two repositories record of sealed days.
+type DayHistory struct {
+	// HeadDay is primary HEAD's day; HeadDayFound is false when HEAD
+	// carries none.
+	HeadDay      int
+	HeadDayFound bool
+	// PrimaryHead is primary HEAD's commit; PrimaryCommits counts its
+	// history and DayCommits the day commits in it.
+	PrimaryHead    string
+	PrimaryCommits int
+	DayCommits     int
+	// Tags are primary's lifecycle tags.
+	Tags []LifecycleTag
+	// DailyPresent reports a daily repository with a loadable HEAD;
+	// DailyHead, DailyCommits and DailyBaseline describe it when present.
+	DailyPresent  bool
+	DailyHead     string
+	DailyCommits  int
+	DailyBaseline bool
+	// Watermark is the derived-state watermark, "" when absent.
+	Watermark string
+}
+
+// LifecycleTag is one <kind>/<id>/<event>_<stamp> tag on primary.
+type LifecycleTag struct {
+	Name, Kind, ID, Event, Target string
+	// StampErr is the error parsing the tag's stamp, nil when it parses.
+	StampErr error
+}
+
+// ReadDayHistory reads the store's DayHistory.
+func ReadDayHistory(ctx context.Context, dir string) (DayHistory, error) {
+	paths := store.PathsForHome(dir)
+	var h DayHistory
+	var err error
+	h.HeadDay, h.HeadDayFound, err = autogit.HeadDay(ctx, paths, autogit.Primary)
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: primary day: %w", err)
+	}
+	pri, err := autogit.Open(paths, autogit.Primary)
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: open primary: %w", err)
+	}
+	head, err := pri.Head()
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: primary HEAD: %w", err)
+	}
+	h.PrimaryHead = head.Hash().String()
+	err = walkHistory(pri, head.Hash(), func(c *object.Commit) {
+		h.PrimaryCommits++
+		if day, ok := autogit.ParseDayTrailer(c.Message); ok && subject(c.Message) == subject(autogit.DayCommitMessage(day)) {
+			h.DayCommits++
+		}
+	})
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: primary history: %w", err)
+	}
+	tags, err := pri.Tags()
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: primary tags: %w", err)
+	}
+	err = tags.ForEach(func(ref *plumbing.Reference) error {
+		name := ref.Name().Short()
+		parts := strings.SplitN(name, "/", 3)
+		if len(parts) != 3 {
+			return nil
+		}
+		event, stamp, _ := strings.Cut(parts[2], "_")
+		_, stampErr := autogit.ParseTagStamp(stamp)
+		h.Tags = append(h.Tags, LifecycleTag{
+			Name: name, Kind: parts[0], ID: parts[1], Event: event,
+			Target: ref.Hash().String(), StampErr: stampErr,
+		})
+		return nil
+	})
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: primary tags: %w", err)
+	}
+	if autogit.ProbeDaily(paths) == autogit.DailyPresent {
+		h.DailyPresent = true
+		dly, err := autogit.Open(paths, autogit.Daily)
+		if err != nil {
+			return h, fmt.Errorf("fileadaptertest: open daily: %w", err)
+		}
+		dhead, err := dly.Head()
+		if err != nil {
+			return h, fmt.Errorf("fileadaptertest: daily HEAD: %w", err)
+		}
+		h.DailyHead = dhead.Hash().String()
+		err = walkHistory(dly, dhead.Hash(), func(c *object.Commit) {
+			h.DailyCommits++
+			if strings.HasPrefix(c.Message, autogit.DailyBaselineMessage) {
+				h.DailyBaseline = true
+			}
+		})
+		if err != nil {
+			return h, fmt.Errorf("fileadaptertest: daily history: %w", err)
+		}
+	}
+	wm, present, err := store.ReadDerivedWatermark(paths)
+	if err != nil {
+		return h, fmt.Errorf("fileadaptertest: watermark: %w", err)
+	}
+	if present {
+		h.Watermark = wm
+	}
+	return h, nil
+}
+
+// walkHistory calls visit for every commit reachable from from.
+func walkHistory(repo *git.Repository, from plumbing.Hash, visit func(*object.Commit)) error {
+	iter, err := repo.Log(&git.LogOptions{From: from})
+	if err != nil {
+		return err
+	}
+	return iter.ForEach(func(c *object.Commit) error {
+		visit(c)
+		return nil
+	})
+}
+
+// subject is a commit message's first line, trimmed.
+func subject(message string) string {
+	first, _, _ := strings.Cut(message, "\n")
+	return strings.TrimSpace(first)
 }
 
 func writeBlob(w *objfile.Writer, data []byte) error {

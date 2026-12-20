@@ -337,7 +337,7 @@ func (a *FileAdapter) barrierTail(ctx context.Context, day int, res *memops.DayB
 	if err := autogit.Add(ctx, a.paths, autogit.Daily, "."); err != nil {
 		return fmt.Errorf("fileadapter: day barrier: stage baseline: %w", err)
 	}
-	baseline, err := autogit.CommitAllowEmpty(ctx, a.paths, autogit.Daily, "daily baseline", 0, 0)
+	baseline, err := autogit.CommitAllowEmpty(ctx, a.paths, autogit.Daily, autogit.DailyBaselineMessage, 0, 0)
 	if err != nil {
 		return fmt.Errorf("fileadapter: day barrier: baseline commit: %w", err)
 	}

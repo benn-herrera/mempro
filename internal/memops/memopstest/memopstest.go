@@ -26,21 +26,36 @@ func Open(t testing.TB, name string) (memops.MemoryOps, string) {
 // OpenIn is Open in the directory dir.
 func OpenIn(t testing.TB, name, dir string) memops.MemoryOps {
 	t.Helper()
-	ops := openReady(t, name, dir)
-	closeAtEnd(t, ops)
+	ops, _ := OpenInClosable(t, name, dir)
 	return ops
+}
+
+// OpenInClosable is OpenIn that also returns the store's close function.
+// The end of the test closes the store only if that function has not been
+// called; each call of it reaches the store.
+func OpenInClosable(t testing.TB, name, dir string) (memops.MemoryOps, func(context.Context) error) {
+	t.Helper()
+	ops := openReady(t, name, dir)
+	return ops, closeAtEnd(t, ops)
 }
 
 // Reopen opens the existing store in dir again, as a new process would
 // before its Reconcile, and closes it when the test ends.
 func Reopen(t testing.TB, name, dir string) memops.MemoryOps {
 	t.Helper()
+	ops, _ := ReopenClosable(t, name, dir)
+	return ops
+}
+
+// ReopenClosable is Reopen that also returns the store's close function,
+// as OpenInClosable does.
+func ReopenClosable(t testing.TB, name, dir string) (memops.MemoryOps, func(context.Context) error) {
+	t.Helper()
 	ops, err := backend.Open(dir, name)
 	if err != nil {
 		t.Fatalf("reopen %s store in %s: %v", name, dir, err)
 	}
-	closeAtEnd(t, ops)
-	return ops
+	return ops, closeAtEnd(t, ops)
 }
 
 // openReady is OpenIn without the close at the end of the test.
@@ -60,12 +75,24 @@ func openReady(t testing.TB, name, dir string) memops.MemoryOps {
 	return ops
 }
 
-func closeAtEnd(t testing.TB, ops memops.MemoryOps) {
+// closeAtEnd returns the function that closes ops, and closes ops when the
+// test ends unless that function has been called: the port allows no call
+// after Close.
+func closeAtEnd(t testing.TB, ops memops.MemoryOps) func(context.Context) error {
+	closed := false
+	closeOps := func(ctx context.Context) error {
+		closed = true
+		return ops.Close(ctx)
+	}
 	t.Cleanup(func() {
-		if err := ops.Close(context.Background()); err != nil {
+		if closed {
+			return
+		}
+		if err := closeOps(context.Background()); err != nil {
 			t.Errorf("Close: %v", err)
 		}
 	})
+	return closeOps
 }
 
 // SeedThread creates a thread in project through the port, one committed

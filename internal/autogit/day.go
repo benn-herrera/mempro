@@ -54,6 +54,10 @@ const DayTrailerKey = "Mempro-Day"
 // roll-forward stamp or an adopt falsely satisfy day-commit idempotence.
 const daySubjectPrefix = "day "
 
+// DailyBaselineMessage is the message of the commit that births the daily
+// repository from the worktree.
+const DailyBaselineMessage = "daily baseline"
+
 // DayCommitMessage composes the barrier B2 day-commit message: the
 // canonical "day <N>" subject plus the day trailer. HeadIsDayCommit
 // recognizes exactly this shape.

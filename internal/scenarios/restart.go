@@ -2,25 +2,29 @@ package scenarios
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/metrics"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
+
+// StoreOpener opens the store a crash scenario runs against, as a new
+// process opens it before its Reconcile, and returns it with the function
+// that closes it.
+type StoreOpener func() (memops.MemoryOps, func(context.Context) error)
 
 // RestartWithCrash is the crash-injection sibling of the clean-relaunch
 // model (Step.RestartSession + turn.LoadSession, whose congruence
 // AssertSessionRestored checks). It arms a named crashpoint, runs drive —
 // which MUST reach that point and panic with a *crashpoint.Crash — then
-// models a hard process kill + relaunch: it discards every in-memory
-// handle, constructs a FRESH adapter over the same on-disk home, and drives
-// its Reconcile against whatever state the crash left. The returned
+// models a hard process kill + relaunch: it calls closeCrashed to close the
+// store the drive ran against, opens the store afresh through open, and
+// drives that store's Reconcile against whatever state the crash left,
+// closing it after. The returned
 // RecoveryReport is what the crash matrix asserts on (via AssertPostRecovery).
 //
 // opts thread crashpoint.ArmOnHit for a point crossed several times per
@@ -33,7 +37,7 @@ import (
 // outcome, so a Reconcile error is fatal. The two persistent-verify-failure
 // fixtures whose designed terminal is refuse-to-open drive Reconcile
 // directly and assert the error themselves.
-func RestartWithCrash(t testing.TB, paths store.MemproPaths, point string, drive func(), opts ...crashpoint.ArmOption) memops.RecoveryReport {
+func RestartWithCrash(t testing.TB, closeCrashed func(context.Context) error, open StoreOpener, point string, drive func(), opts ...crashpoint.ArmOption) memops.RecoveryReport {
 	t.Helper()
 	func() {
 		disarm := crashpoint.Arm(point, opts...)
@@ -49,62 +53,79 @@ func RestartWithCrash(t testing.TB, paths store.MemproPaths, point string, drive
 		}()
 		drive()
 	}()
-	// Relaunch: a fresh adapter over the same home, nothing carried across
-	// the (simulated) process boundary.
-	a := fileadapter.NewFileAdapter(paths)
-	rep, err := a.Reconcile(context.Background())
+	ctx := context.Background()
+	if err := closeCrashed(ctx); err != nil {
+		t.Fatalf("RestartWithCrash: Close the crashed store at %q: %v", point, err)
+	}
+	// Relaunch: a fresh open of the same store, nothing carried across the
+	// (simulated) process boundary.
+	rep, err := reconcileOnce(open)
 	if err != nil {
 		t.Fatalf("RestartWithCrash: Reconcile after crash at %q: %v", point, err)
 	}
 	return rep
 }
 
+// reconcileOnce opens the store through open, reconciles it and closes it.
+func reconcileOnce(open StoreOpener) (memops.RecoveryReport, error) {
+	ctx := context.Background()
+	ops, closeOps := open()
+	rep, err := ops.Reconcile(ctx)
+	return rep, errors.Join(err, closeOps(ctx))
+}
+
 // TurnOracle is a pre-crash canonical snapshot used to bound structural
 // loss to ≤1 turn across a crash+recovery (the design's durability bar).
 type TurnOracle struct {
-	// SpineLen is the spine record count at snapshot time.
+	// SpineLen is the thread registry's record count at snapshot time.
 	SpineLen int
 }
 
 // SnapshotTurnOracle captures the pre-crash canonical state a crash matrix
-// scenario measures loss against. Cheap: one spine read.
-func SnapshotTurnOracle(t testing.TB, paths store.MemproPaths) TurnOracle {
+// scenario measures loss against. Cheap: one registry read.
+func SnapshotTurnOracle(t testing.TB, ops memops.MemoryOps) TurnOracle {
 	t.Helper()
-	recs, err := store.ReadSpine(paths.Spine)
+	recs, err := ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
-		t.Fatalf("SnapshotTurnOracle: read spine: %v", err)
+		t.Fatalf("SnapshotTurnOracle: list threads: %v", err)
 	}
 	return TurnOracle{SpineLen: len(recs)}
 }
 
 // AssertPostRecovery is the shared post-recovery assertion suite every crash
-// matrix scenario runs. It asserts, on the on-disk home after recovery:
+// matrix scenario runs. It asserts, on a store opened afresh after recovery:
 //
-//   - the substrate invariant set — spine integrity and archive
-//     resolvability (Verify), project references, dedup consistency, and the STRENGTHENED
-//     VerifyThreadMetaMatchesSpine (spine↔frontmatter turn_count/state
-//     agreement, the torn-turn signature the id/project-only check was blind
-//     to);
-//   - idempotence: further independent reconciles converge to the clean
-//     terminal (cell 1) without re-running destructive recovery — which is
-//     the load-bearing derived assertion for an intra-day recovery, since
-//     clean-open certifies daily-WT-clean + watermark-match;
-//   - if oracle != nil, the ≤1-turn structural-loss bound: the spine grew
-//     or shrank by at most one record across the crash (a torn turn is
+//   - the substrate invariant set — registry integrity and archive
+//     resolvability (Verify), project references, and the STRENGTHENED
+//     VerifyThreadMetaMatchesSpine (registry↔thread-metadata
+//     turn_count/state agreement, the torn-turn signature the
+//     id/project-only check was blind to);
+//   - idempotence: further independent reconciles are routine
+//     (RecoveryReport.Quiet: no reset, no cleared in-flight operation, no
+//     repair) and settle to a stable fixed point — the load-bearing derived
+//     assertion for an intra-day recovery;
+//   - if oracle != nil, the ≤1-turn structural-loss bound: the registry
+//     grew or shrank by at most one record across the crash (a torn turn is
 //     rolled back whole; a committed turn survives whole).
 //
 // It deliberately does NOT run VerifyIndexFresh (a rebuild-and-compare):
-// per-turn commits do not rebuild derived (that is the once-a-day barrier's
-// job), so intra-day symbols.jsonl is legitimately stale-vs-spine
-// but clean-vs-HEAD; forcing a rebuild here would dirty the worktree and
-// mis-read a correctly-recovered home as a cell-3 hand-edit. Post-barrier
-// derived-freshness is asserted by the barrier fixtures' assertBarrierTerminal.
+// per-turn commits do not rebuild derived state (that is the once-a-day
+// barrier's job), so intra-day derived state is legitimately stale, and
+// forcing a rebuild here would dirty the store and mis-read a
+// correctly-recovered store as a hand-edit. Post-barrier derived-freshness
+// is asserted by the git backend's barrier tests.
 //
 // It reuses the invariant functions verbatim (single source of truth) via a
-// minimal validator Harness bound to the recovered paths.
-func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.MemoryOps, oracle *TurnOracle) {
+// minimal validator Harness bound to the reopened store.
+func AssertPostRecovery(t testing.TB, open StoreOpener, oracle *TurnOracle) {
 	t.Helper()
-	h := &Harness{T: t, Paths: paths, Ops: ops, Metrics: metrics.New(nil)}
+	ops, closeOps := open()
+	defer func() {
+		if err := closeOps(context.Background()); err != nil {
+			t.Errorf("AssertPostRecovery: Close: %v", err)
+		}
+	}()
+	h := &Harness{T: t, Ops: ops, Metrics: metrics.New(nil)}
 	invariants := []struct {
 		name string
 		fn   InvariantCheck
@@ -120,45 +141,22 @@ func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.Memory
 	}
 
 	// Idempotence / convergence: further independent reconciles must never
-	// re-run recovery of the crash (no reset, no pending completion, and none
-	// of the marker/torn/adopt cells that mean an unrecovered in-flight op),
-	// and must settle to a STABLE, non-destructive fixed point.
-	//
-	// The fixed point is cell-1 (clean) for a torn turn rolled back to daily
-	// HEAD, or a repeating cell-3 for a committed-turn crash: the turn path
-	// never stamps the derived watermark (that is the once-a-day barrier's
-	// job), so a committed-turn restart re-derives on a stale
-	// watermark (cell-2) and leaves the freshly-rebuilt-but-uncommitted
-	// derived as a markerless-dirty worktree — which cell-3 NEVER resets and
-	// absorbs at the next full sweep. A repeating cell-3 is therefore a
-	// correct settled state, not a recovery failure. What must hold is
-	// non-destructiveness + stability (two identical consecutive passes).
-	forbidden := map[string]bool{
-		recovery.Cell4TornTurn: true, recovery.Cell5TurnCommitted: true,
-		recovery.Cell6TurnNoWrites: true, recovery.Cell8Archival: true,
-		recovery.Cell9StampRepair: true, recovery.Cell11Reentry: true,
-		recovery.Cell12LegacyAdopt: true, recovery.CellBarrier: true,
-	}
+	// re-run recovery of the crash, and must settle to a STABLE fixed point
+	// (two identical consecutive passes). A committed-turn restart may settle
+	// to a repeating classification that leaves an uncommitted derived
+	// rebuild for the next full sweep; that is a correct settled state, not a
+	// recovery failure, so stability is judged on what the passes report,
+	// not on the store being clean.
 	const maxPasses = 4
 	var prevCells []string
 	stable := false
 	for i := 0; i < maxPasses; i++ {
-		rep, err := fileadapter.NewFileAdapter(paths).Reconcile(context.Background())
+		rep, err := reconcileOnce(open)
 		if err != nil {
 			t.Fatalf("AssertPostRecovery: convergence Reconcile %d: %v", i+1, err)
 		}
-		if rep.ResetPerformed {
-			t.Errorf("AssertPostRecovery: convergence Reconcile %d reset %v — recovery not idempotent",
-				i+1, rep.RevertedPaths)
-		}
-		if rep.Pending != nil {
-			t.Errorf("AssertPostRecovery: convergence Reconcile %d left a pending completion — unsettled", i+1)
-		}
-		for _, c := range rep.CellsHit {
-			if forbidden[c] {
-				t.Errorf("AssertPostRecovery: convergence Reconcile %d re-entered unrecovered cell %q — recovery not idempotent",
-					i+1, c)
-			}
+		if !rep.Quiet() {
+			t.Errorf("AssertPostRecovery: convergence Reconcile %d recovered again — recovery not idempotent: %+v", i+1, rep)
 		}
 		if prevCells != nil && equalStringSlices(prevCells, rep.CellsHit) {
 			stable = true
@@ -167,17 +165,17 @@ func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.Memory
 		prevCells = rep.CellsHit
 	}
 	if !stable {
-		t.Errorf("AssertPostRecovery: home did not reach a stable reconcile classification within %d passes (last: %v)",
+		t.Errorf("AssertPostRecovery: store did not reach a stable reconcile classification within %d passes (last: %v)",
 			maxPasses, prevCells)
 	}
 
 	if oracle != nil {
-		recs, rerr := store.ReadSpine(paths.Spine)
-		if rerr != nil {
-			t.Fatalf("AssertPostRecovery: read spine for loss bound: %v", rerr)
+		recs, err := ops.ListThreads(context.Background(), memops.ThreadFilter{})
+		if err != nil {
+			t.Fatalf("AssertPostRecovery: list threads for loss bound: %v", err)
 		}
 		if delta := len(recs) - oracle.SpineLen; delta < -1 || delta > 1 {
-			t.Errorf("AssertPostRecovery: spine changed by %d records across the crash (was %d, now %d) — exceeds the ≤1-turn structural-loss bar",
+			t.Errorf("AssertPostRecovery: registry changed by %d records across the crash (was %d, now %d) — exceeds the ≤1-turn structural-loss bar",
 				delta, oracle.SpineLen, len(recs))
 		}
 	}

@@ -6,21 +6,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"mempro/internal/index"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
 // assertThreadCount returns an InvariantCheck asserting len(spine) == n.
 func assertThreadCount(n int) InvariantCheck {
 	return func(h *Harness) error {
-		recs, err := store.ReadSpine(h.Paths.Spine)
+		recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 		if err != nil {
 			return fmt.Errorf("assertThreadCount: read spine: %w", err)
 		}
@@ -39,7 +40,7 @@ func assertThreadCount(n int) InvariantCheck {
 // named thread's spine record turn_count equals n.
 func assertThreadTurnCount(id string, n int) InvariantCheck {
 	return func(h *Harness) error {
-		rec, found, err := store.FindSpineRecord(h.Paths, id)
+		rec, found, err := h.Ops.FindThread(context.Background(), id)
 		if err != nil {
 			return fmt.Errorf("assertThreadTurnCount: find %s: %w", id, err)
 		}
@@ -58,11 +59,11 @@ func assertThreadTurnCount(id string, n int) InvariantCheck {
 // normalized symbol with at least the specified count.
 func assertHistorySymbolsContain(threadID, normalized string, minCount int) InvariantCheck {
 	return func(h *Harness) error {
-		thr, err := store.LoadThread(h.Paths, threadID)
+		meta, err := h.Ops.LoadThreadMeta(context.Background(), threadID)
 		if err != nil {
 			return fmt.Errorf("assertHistorySymbolsContain: load %s: %w", threadID, err)
 		}
-		for _, hs := range thr.Meta.HistorySymbols {
+		for _, hs := range meta.HistorySymbols {
 			if hs.Normalized == normalized {
 				if hs.Count < minCount {
 					return fmt.Errorf("assertHistorySymbolsContain: %s.%s count %d < %d",
@@ -76,7 +77,7 @@ func assertHistorySymbolsContain(threadID, normalized string, minCount int) Inva
 }
 
 // assertSpineMatchFires returns an InvariantCheck that walks every log
-// file under h.Paths.LogsDir, counts `spine.match-fire <thrID>` lines
+// file under the store's logs directory, counts `spine.match-fire <thrID>` lines
 // per thread, and verifies the totals match `want`. A thread present
 // in `want` with count 0 means "no match-fire expected for this
 // thread"; a thread NOT in `want` is unconstrained (i.e. only listed
@@ -84,7 +85,8 @@ func assertHistorySymbolsContain(threadID, normalized string, minCount int) Inva
 // asserts the total spine.match-fire line count across the run.
 func assertSpineMatchFires(want map[string]int, totalCount int) InvariantCheck {
 	return func(h *Harness) error {
-		entries, err := os.ReadDir(h.Paths.LogsDir)
+		logsDir := eventlog.Dir(h.RunHome)
+		entries, err := os.ReadDir(logsDir)
 		if err != nil {
 			return fmt.Errorf("assertSpineMatchFires: read logs dir: %w", err)
 		}
@@ -94,7 +96,7 @@ func assertSpineMatchFires(want map[string]int, totalCount int) InvariantCheck {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 				continue
 			}
-			body, err := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+			body, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 			if err != nil {
 				return fmt.Errorf("assertSpineMatchFires: read %s: %w", e.Name(), err)
 			}
@@ -127,11 +129,11 @@ func assertSpineMatchFires(want map[string]int, totalCount int) InvariantCheck {
 // thread's history_symbols length never exceeds its cap (default 40).
 func assertHistorySymbolsCap(threadID string, cap int) InvariantCheck {
 	return func(h *Harness) error {
-		thr, err := store.LoadThread(h.Paths, threadID)
+		meta, err := h.Ops.LoadThreadMeta(context.Background(), threadID)
 		if err != nil {
 			return fmt.Errorf("assertHistorySymbolsCap: load %s: %w", threadID, err)
 		}
-		if n := len(thr.Meta.HistorySymbols); n > cap {
+		if n := len(meta.HistorySymbols); n > cap {
 			return fmt.Errorf("assertHistorySymbolsCap: %s history_symbols=%d > cap=%d", threadID, n, cap)
 		}
 		return nil
@@ -293,19 +295,9 @@ func TestScenario_ProjectSwitching(t *testing.T) {
 	sc := Scenario{
 		Name: "project-switching",
 		Setup: func(h *Harness) error {
-			// Seed prj_2 alongside the harness-default prj_1.
-			now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
-			meta2 := memops.ProjectMeta{
-				ID:               "prj_2",
-				Name:             "second",
-				CurrentRootPath:  h.Paths.Home + "/p2",
-				Created:          now,
-				LastActive:       now,
-				ConventionsPaths: []string{},
-				SymbolPatterns:   []memops.ProjectPattern{},
-				IgnoreSymbols:    []string{},
-			}
-			return store.SaveProjectMeta(h.Paths, meta2)
+			// Create prj_2 alongside the harness-default prj_1.
+			_, err := h.Ops.ResolveActiveProject(context.Background(), memops.BootstrapHints{Dir: filepath.Join(h.RunHome, "p2")})
+			return err
 		},
 		Steps: []Step{
 			{
@@ -400,7 +392,7 @@ func runProjectSwitchScenario(t *testing.T, sc Scenario) {
 	runStep(t, h, len(sc.Steps), additional[0])
 
 	// Confirm the new thread carries prj_2's id.
-	rec, found, err := store.FindSpineRecord(h.Paths, "thr_3")
+	rec, found, err := h.Ops.FindThread(context.Background(), "thr_3")
 	if err != nil || !found {
 		t.Fatalf("find thr_3: err=%v found=%v", err, found)
 	}
@@ -431,7 +423,7 @@ func runProjectSwitchScenario(t *testing.T, sc Scenario) {
 		func(h *Harness) error {
 			cases := map[string]string{"thr_1": "prj_1", "thr_2": "prj_1", "thr_3": "prj_2"}
 			for id, want := range cases {
-				rec, found, err := store.FindSpineRecord(h.Paths, id)
+				rec, found, err := h.Ops.FindThread(context.Background(), id)
 				if err != nil || !found {
 					return fmt.Errorf("project-assignment: find %s: err=%v found=%v", id, err, found)
 				}
@@ -691,12 +683,12 @@ func TestScenario_OpportunisticRecall_Surfaces(t *testing.T) {
 // over into persistent thread state.
 func assertThreadHistorySymbolsExclude(threadID string, symbols []string) InvariantCheck {
 	return func(h *Harness) error {
-		thr, err := store.LoadThread(h.Paths, threadID)
+		meta, err := h.Ops.LoadThreadMeta(context.Background(), threadID)
 		if err != nil {
 			return fmt.Errorf("assertThreadHistorySymbolsExclude: load %s: %w", threadID, err)
 		}
 		for _, s := range symbols {
-			for _, hs := range thr.Meta.HistorySymbols {
+			for _, hs := range meta.HistorySymbols {
 				if hs.Normalized == s {
 					return fmt.Errorf("assertThreadHistorySymbolsExclude: %s history_symbols contains %q (should have been evicted)",
 						threadID, s)
@@ -717,16 +709,12 @@ func assertSymbolIndexExcludes(symbols []string) InvariantCheck {
 		if err := h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
 			return fmt.Errorf("assertSymbolIndexExcludes: RegenerateDerivedState: %w", err)
 		}
-		records, err := index.ReadSymbols(h.Paths.Symbols)
+		indexed, err := fileadaptertest.IndexedSymbols(h.RunHome)
 		if err != nil {
-			return fmt.Errorf("assertSymbolIndexExcludes: read symbols.jsonl: %w", err)
-		}
-		present := make(map[string]struct{}, len(records))
-		for _, r := range records {
-			present[r.Symbol] = struct{}{}
+			return fmt.Errorf("assertSymbolIndexExcludes: %w", err)
 		}
 		for _, s := range symbols {
-			if _, found := present[s]; found {
+			if slices.Contains(indexed, s) {
 				return fmt.Errorf("assertSymbolIndexExcludes: symbol %q polluted the index (should have been evicted at window-close)", s)
 			}
 		}
@@ -890,11 +878,12 @@ func TestScenario_TransientShellCapture_Stub(t *testing.T) {
 }
 
 // assertLogContains is an InvariantCheck that reads every day-log file
-// under h.Paths.LogsDir and fails unless the concatenation contains
-// want. Used to assert closure log lines fired.
+// under the store's logs directory and fails unless the concatenation
+// contains want. Used to assert closure log lines fired.
 func assertLogContains(want string) InvariantCheck {
 	return func(h *Harness) error {
-		entries, err := os.ReadDir(h.Paths.LogsDir)
+		logsDir := eventlog.Dir(h.RunHome)
+		entries, err := os.ReadDir(logsDir)
 		if err != nil {
 			return fmt.Errorf("assertLogContains: read logs dir: %w", err)
 		}
@@ -903,7 +892,7 @@ func assertLogContains(want string) InvariantCheck {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 				continue
 			}
-			body, err := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+			body, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 			if err != nil {
 				return fmt.Errorf("assertLogContains: read %s: %w", e.Name(), err)
 			}
@@ -960,27 +949,10 @@ func seedActiveThread(h *Harness, threadID string, lastEngagedTurn int, lastEnga
 		TurnCount:       1,
 		LastEngagedTurn: lastEngagedTurn,
 	}
-	if err := store.AppendSpineRecord(h.Paths, rec); err != nil {
-		return fmt.Errorf("seedActiveThread: append spine: %w", err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:              rec.ID,
-			Project:         rec.Project,
-			Anchors:         rec.Anchors,
-			Summary:         rec.Summary,
-			State:           rec.State,
-			Created:         rec.Created,
-			LastEngaged:     rec.LastEngaged,
-			StateChanged:    rec.StateChanged,
-			TurnCount:       rec.TurnCount,
-			LastEngagedTurn: rec.LastEngagedTurn,
-		},
-		Body: "# " + threadID + "\n\n## Turn 1 · 2026-04-01T00:00:00Z · [" +
-			strings.Join(anchors, ", ") + "]\n\n**user:** seed\n\n**agent:** seed reply\n",
-	}
-	if err := store.SeedThread(h.Paths, thr); err != nil {
-		return fmt.Errorf("seedActiveThread: save thread: %w", err)
+	excerpt := "## Turn 1 · 2026-04-01T00:00:00Z · [" +
+		strings.Join(anchors, ", ") + "]\n\n**user:** seed\n\n**agent:** seed reply\n"
+	if err := h.Ops.CreateThread(context.Background(), seedWrite(rec, excerpt)); err != nil {
+		return fmt.Errorf("seedActiveThread: create thread: %w", err)
 	}
 	return nil
 }
@@ -1149,11 +1121,13 @@ func TestScenario_WallClockDecayTriggeredClosure(t *testing.T) {
 	RunScenario(t, sc)
 }
 
-// runLogBody concatenates every day-log file under h.Paths.LogsDir for
-// whole-run substring/count assertions made after RunScenario returns.
+// runLogBody concatenates every day-log file under the store's logs
+// directory for whole-run substring/count assertions made after
+// RunScenario returns.
 func runLogBody(t *testing.T, h *Harness) string {
 	t.Helper()
-	entries, err := os.ReadDir(h.Paths.LogsDir)
+	logsDir := eventlog.Dir(h.RunHome)
+	entries, err := os.ReadDir(logsDir)
 	if err != nil {
 		t.Fatalf("runLogBody: read logs dir: %v", err)
 	}
@@ -1162,7 +1136,7 @@ func runLogBody(t *testing.T, h *Harness) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+		body, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 		if err != nil {
 			t.Fatalf("runLogBody: read %s: %v", e.Name(), err)
 		}
@@ -1199,11 +1173,11 @@ func fsWritePre(path string) []turn.Delta {
 
 // hasTrackedPath reports whether threadID's tracked-file store has an
 // entry for path.
-func hasTrackedPath(t *testing.T, paths store.MemproPaths, threadID, path string) bool {
+func hasTrackedPath(t *testing.T, ops memops.MemoryOps, threadID, path string) bool {
 	t.Helper()
-	entries, err := store.ReadTrackedIndex(paths, threadID)
+	entries, err := ops.LoadTrackedFiles(context.Background(), threadID)
 	if err != nil {
-		t.Fatalf("ReadTrackedIndex %s: %v", threadID, err)
+		t.Fatalf("LoadTrackedFiles %s: %v", threadID, err)
 	}
 	for _, e := range entries {
 		if e.Path == path {
@@ -1255,7 +1229,7 @@ func TestScenario_TagOmissionRepromptRecovers(t *testing.T) {
 	if strings.Contains(logBody, "thread.tag-defaulted") {
 		t.Errorf("owner-default fired though the re-prompt recovered the tag:\n%s", logBody)
 	}
-	if !hasTrackedPath(t, h.Paths, "thr_2", "src/a.go") {
+	if !hasTrackedPath(t, h.Ops, "thr_2", "src/a.go") {
 		t.Error("tracked-file store missing src/a.go on thr_2 (recovered tag did not bind the edit)")
 	}
 }
@@ -1302,7 +1276,7 @@ func TestScenario_TagOmissionDoubleMissOwnerDefault(t *testing.T) {
 		t.Errorf("tag-defaulted count: got %d want 2:\n%s", got, logBody)
 	}
 	for _, p := range []string{"src/a.go", "src/b.go"} {
-		if !hasTrackedPath(t, h.Paths, "thr_1", p) {
+		if !hasTrackedPath(t, h.Ops, "thr_1", p) {
 			t.Errorf("tracked-file store missing %s on default owner thr_1", p)
 		}
 	}

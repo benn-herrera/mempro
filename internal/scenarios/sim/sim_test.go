@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,10 +16,10 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/recall/measure"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -495,18 +496,25 @@ func recordLifecycleMetrics(t *testing.T, h *scenarios.Harness, gen *generator) 
 	h.Metrics.Set("superseded_precision",
 		mean(h.Metrics.HistogramSnapshot(scenarios.MetricRecallFidelityAdversarialPrecision)))
 
-	// Post-run frontmatter + spine: per-thread lifecycle steady-state.
-	fms, err := store.LoadAllThreadFrontmatter(h.Paths, nil)
-	if err != nil {
-		t.Fatalf("recordLifecycleMetrics: load frontmatter: %v", err)
-	}
-	spine, err := store.ReadSpine(h.Paths.Spine)
+	// Post-run thread metadata + registry: per-thread lifecycle steady-state.
+	ctx := context.Background()
+	spine, err := h.Ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("recordLifecycleMetrics: read spine: %v", err)
 	}
 	projectedAt := make(map[string]int, len(spine))
+	ids := make([]string, 0, len(spine))
 	for _, r := range spine {
 		projectedAt[r.ID] = r.AnchorsProjectedAtTurn
+		ids = append(ids, r.ID)
+	}
+	// Folded in id string order: the float sums below depend on it.
+	slices.Sort(ids)
+	fms := make([]memops.ThreadMeta, 0, len(ids))
+	for _, id := range ids {
+		if fm, err := h.Ops.LoadThreadMeta(ctx, id); err == nil {
+			fms = append(fms, fm)
+		}
 	}
 
 	var everCentralTotal, historyTotal, supersededTotal, everCentralMax, historyMax int
@@ -1193,19 +1201,20 @@ func TestSim_DormantResumptionDrivesMidTurnFetch(t *testing.T) {
 }
 
 // logEventCount counts occurrences of substr across every day-log file
-// under the harness's LogsDir.
+// under the store's logs directory.
 func logEventCount(t *testing.T, h *scenarios.Harness, substr string) int {
 	t.Helper()
-	entries, err := os.ReadDir(h.Paths.LogsDir)
+	logsDir := eventlog.Dir(h.RunHome)
+	entries, err := os.ReadDir(logsDir)
 	if err != nil {
-		t.Fatalf("logEventCount: read %s: %v", h.Paths.LogsDir, err)
+		t.Fatalf("logEventCount: read %s: %v", logsDir, err)
 	}
 	count := 0
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+		body, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 		if err != nil {
 			t.Fatalf("logEventCount: read %s: %v", e.Name(), err)
 		}
@@ -1252,7 +1261,8 @@ func writeMetricsBaseline(t *testing.T, src, dst string) {
 // presence and histogram sample count. The
 // *_ms and recall_query_latency_* keys are wall-clock timings. The git byte
 // sizes vary because each turn id carries a wall-clock timestamp and is
-// committed in the Mempro-Turn trailer, which changes object content.
+// committed in the Mempro-Turn trailer, which changes object content; the
+// store's byte size holds those objects.
 var baselineNoiseKeys = map[string]struct{}{
 	metricRecallQueryLatencyP50:           {},
 	metricRecallQueryLatencyP95:           {},
@@ -1272,6 +1282,7 @@ var baselineNoiseKeys = map[string]struct{}{
 	scenarios.MetricGitDirBytesReclaimed:  {},
 	scenarios.MetricGitPackedBytesPreGC:   {},
 	scenarios.MetricGitPackedBytesPostGC:  {},
+	scenarios.MetricStoreBytesFinal:       {},
 }
 
 // diffBaselineKeys logs every key of want and got that differs and returns
@@ -1602,15 +1613,13 @@ func TestMetricKeyTagsMatchRegistry(t *testing.T) {
 // closureCount counts `retire.complete` events in the harness's event
 // log — one per closure event: a thread may close, resume, and close
 // again, so this can exceed the number of distinct threads created. It
-// reads h.Paths.LogsDir
-// directly: the harness exposes the substrate paths it actually wrote
-// to, so there is no reliance on undocumented testing.TempDir
-// sibling-directory topology.
+// reads the logs directory of the store directory the harness ran in.
 func closureCount(t *testing.T, h *scenarios.Harness) int {
 	t.Helper()
-	entries, err := os.ReadDir(h.Paths.LogsDir)
+	logsDir := eventlog.Dir(h.RunHome)
+	entries, err := os.ReadDir(logsDir)
 	if err != nil {
-		t.Logf("closureCount: read %s: %v (reporting 0)", h.Paths.LogsDir, err)
+		t.Logf("closureCount: read %s: %v (reporting 0)", logsDir, err)
 		return 0
 	}
 	count := 0
@@ -1618,7 +1627,7 @@ func closureCount(t *testing.T, h *scenarios.Harness) int {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		body, rerr := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+		body, rerr := os.ReadFile(filepath.Join(logsDir, e.Name()))
 		if rerr != nil {
 			t.Logf("closureCount: read %s: %v (skipping)", e.Name(), rerr)
 			continue
@@ -1629,13 +1638,12 @@ func closureCount(t *testing.T, h *scenarios.Harness) int {
 }
 
 // finalThreadPopulation returns the post-run spine record count — the
-// final thread population. ReadSpine is the authoritative source: the
-// harness exposes the substrate path it actually wrote to.
+// final thread population, as the port's registry reads it.
 func finalThreadPopulation(t *testing.T, h *scenarios.Harness) int {
 	t.Helper()
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
-		t.Fatalf("finalThreadPopulation: ReadSpine: %v", err)
+		t.Fatalf("finalThreadPopulation: ListThreads: %v", err)
 	}
 	return len(recs)
 }
@@ -1648,9 +1656,9 @@ func finalThreadPopulation(t *testing.T, h *scenarios.Harness) int {
 // is legal and expected on the longer rungs.
 func assertThreadIDsWellFormed(t *testing.T, h *scenarios.Harness) {
 	t.Helper()
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
-		t.Fatalf("assertThreadIDsWellFormed: ReadSpine: %v", err)
+		t.Fatalf("assertThreadIDsWellFormed: ListThreads: %v", err)
 	}
 	seen := make(map[int]bool, len(recs))
 	for _, r := range recs {

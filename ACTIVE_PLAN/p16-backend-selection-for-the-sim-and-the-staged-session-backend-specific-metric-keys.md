@@ -59,6 +59,10 @@
   - A named set of backend-specific keys goes in `metric_keys.go`: `pressure_gc_runs`,
     `daily_loose_object_count`, `daily_index_entries`, the `git_*` keys and
     `final_git_loose_objects`.
+    - The harness-local `metricGitLooseObjectsPre`, `metricGitLooseObjectsPost` and
+      `metricGitLooseObjectsFinal` (`internal/scenarios/harness_run.go:366-368`, keys
+      `git_loose_objects_pre_gc`, `git_loose_objects_post_gc`, `final_git_loose_objects`) move into
+      `metric_keys.go` so the set references them.
     - A key in the set is compared only when the two labels match.
     - An unlabeled baseline counts as the default backend's.
 - **Done-line:** `just build`, `just test`,

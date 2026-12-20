@@ -16,6 +16,7 @@ import (
 	"mempro/internal/clock"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 	"mempro/internal/turn"
@@ -125,7 +126,7 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Ops)))
 	// End-of-run loose-object level — with per-turn commits this is
 	// the accrual since the last sleep-cycle gc, the gc-cadence watch metric.
-	h.Metrics.Set(metricGitLooseObjectsFinal, float64(looseObjectCount(h.Paths.Home)))
+	h.Metrics.Set(metricGitLooseObjectsFinal, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
 
 	// Recovery-fetch gauge: the honest "recoverable,
 	// measured" signal. Runs ONCE here — AFTER the measured run and AFTER the
@@ -134,6 +135,8 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 	// or trip VerifyThreadAccounting. Drives RecoverThread under realistic
 	// accumulated state; the adapter verifies the tree hash internally.
 	runRecoveryGauge(t, h)
+
+	h.Metrics.Set(MetricStoreBytesFinal, float64(dirBytes(h.RunHome)))
 
 	if err := h.Metrics.WriteJSON(h.MetricsPath); err != nil {
 		t.Errorf("scenario %s: metrics write: %v", sc.Name, err)
@@ -854,9 +857,9 @@ func recordW1Class(h *Harness, class string) {
 // trouble — it asserts only that the port call itself returns without error.
 func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	t.Helper()
-	pre := gitDirBytes(h.Paths.Home)
-	h.Metrics.Record(metricGitLooseObjectsPre, float64(looseObjectCount(h.Paths.Home)))
-	h.Metrics.Record(MetricGitPackedBytesPreGC, float64(packedBytes(h.Paths.Home)))
+	pre := fileadaptertest.RepoBytes(h.RunHome)
+	h.Metrics.Record(metricGitLooseObjectsPre, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
+	h.Metrics.Record(MetricGitPackedBytesPreGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
 	gcStart := clock.Profiling()
 	if err := h.Ops.Consolidate(context.Background(), "sleep-cycle: day-off"); err != nil {
 		t.Fatalf("scenario step %d (%s): Consolidate: %v", idx+1, label, err)
@@ -895,9 +898,9 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 		}
 	}
 
-	post := gitDirBytes(h.Paths.Home)
-	h.Metrics.Record(metricGitLooseObjectsPost, float64(looseObjectCount(h.Paths.Home)))
-	h.Metrics.Record(MetricGitPackedBytesPostGC, float64(packedBytes(h.Paths.Home)))
+	post := fileadaptertest.RepoBytes(h.RunHome)
+	h.Metrics.Record(metricGitLooseObjectsPost, float64(fileadaptertest.LooseObjectCount(h.RunHome)))
+	h.Metrics.Record(MetricGitPackedBytesPostGC, float64(fileadaptertest.PackedBytes(h.RunHome)))
 
 	h.Metrics.Counter(MetricSleepCycles, 1)
 	h.Metrics.Record(MetricGitDirBytesPreGC, float64(pre))
@@ -905,51 +908,6 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 	if pre > post {
 		h.Metrics.Counter(MetricGitDirBytesReclaimed, pre-post)
 	}
-}
-
-// looseObjectCount counts loose objects in home's .git/objects — files
-// under the two-hex-digit fan-out directories (pack/ and info/ excluded).
-// Per-turn commits accrue ~2-4 loose objects per turn between
-// sleep-cycle gcs; this gauge is the growth-vs-reclaim forensic. Walk
-// errors degrade to the count so far (forensic, not load-bearing).
-func looseObjectCount(home string) int64 {
-	var n int64
-	objects := filepath.Join(home, ".git", "objects")
-	entries, err := os.ReadDir(objects)
-	if err != nil {
-		return 0
-	}
-	for _, e := range entries {
-		if !e.IsDir() || len(e.Name()) != 2 {
-			continue
-		}
-		files, err := os.ReadDir(filepath.Join(objects, e.Name()))
-		if err != nil {
-			continue
-		}
-		n += int64(len(files))
-	}
-	return n
-}
-
-// packedBytes sums the sizes of .git/objects/pack/* — the packed-store
-// footprint the sleep gc folds loose objects into. Grows step-wise at
-// each repack; paired with the loose-object gauges it separates "space
-// moved into packs" from "space reclaimed". Errors degrade to 0
-// (forensic, not load-bearing).
-func packedBytes(home string) int64 {
-	var n int64
-	packDir := filepath.Join(home, ".git", "objects", "pack")
-	entries, err := os.ReadDir(packDir)
-	if err != nil {
-		return 0
-	}
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && !e.IsDir() {
-			n += info.Size()
-		}
-	}
-	return n
 }
 
 // foldEndedSessionFlushCost drains a NOW-ENDING session's OBSERVED flush
@@ -992,14 +950,11 @@ func (h *Harness) FlushCostRunToDate() (calls, chunks int64) {
 	return calls, chunks
 }
 
-// gitDirBytes returns the total on-disk size of home's .git directory in
-// bytes via a filepath.Walk over regular files. A walk error (e.g. a file
-// vanishing mid-walk during a concurrent op — not expected in the
-// single-threaded sim) yields the bytes counted so far; the gauge is
-// forensic, not load-bearing, so a partial count beats failing the run.
-func gitDirBytes(home string) int64 {
+// dirBytes returns the total size of the regular files under root. An
+// unreadable entry counts as zero: the gauge is forensic, not
+// load-bearing, so a partial count beats failing the run.
+func dirBytes(root string) int64 {
 	var total int64
-	root := filepath.Join(home, ".git")
 	_ = filepath.Walk(root, func(_ string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // skip unreadable entries; keep counting

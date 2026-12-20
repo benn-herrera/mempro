@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -10,8 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"mempro/internal/eventlog"
+	"mempro/internal/memops"
 	"mempro/internal/metrics"
-	"mempro/internal/store"
 )
 
 // readCounter writes the run's metrics blob to a temp file and returns the
@@ -37,15 +39,16 @@ func readCounter(t *testing.T, run *metrics.Run, name string) int64 {
 	return doc.Counters[name]
 }
 
-// writeLogFile drops a day-log file with the given body under
-// paths.LogsDir so the log-walk helpers can be exercised without
+// writeLogFile drops a day-log file with the given body under the
+// store's logs directory so the log-walk helpers can be exercised without
 // driving the eventlog.
 func writeLogFile(t *testing.T, h *Harness, body string) {
 	t.Helper()
-	if err := os.MkdirAll(h.Paths.LogsDir, 0o755); err != nil {
+	logsDir := eventlog.Dir(h.RunHome)
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		t.Fatalf("mkdir logs: %v", err)
 	}
-	p := filepath.Join(h.Paths.LogsDir, "2026-05-18.log")
+	p := filepath.Join(logsDir, "2026-05-18.log")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatalf("write log: %v", err)
 	}
@@ -67,8 +70,8 @@ func TestFoldEventLines(t *testing.T) {
 	// refresh has something to read — the line is the REFRESH TRIGGER, not
 	// the data source. thr_2 is archived (RecoveredAt empty); thr_3 has a
 	// retained breadcrumb but was recovered, so it must be excluded.
-	seedArchiveEntry(t, h, "thr_2", "")
-	seedArchiveEntry(t, h, "thr_3", "2026-05-02T12:00:00Z")
+	seedArchivedThread(t, h, "thr_2", false)
+	seedArchivedThread(t, h, "thr_3", true)
 	h.foldEventLines([]string{
 		"ts thread.created thr_1 anchors=4 project=prj_1",
 		"ts thread.created thr_2 anchors=4 project=prj_1",
@@ -103,12 +106,12 @@ func TestArchivedSet_IndexDerived_DroppedLogLine(t *testing.T) {
 	seedThread(t, h, validRecord()) // thr_1
 	h.createdThreadIDs["thr_1"] = struct{}{}
 	h.createdThreadIDs["thr_2"] = struct{}{}
-	seedArchiveEntry(t, h, "thr_2", "") // index entry; refreshArchivedSet runs inside
+	seedArchivedThread(t, h, "thr_2", false) // index entry; refreshArchivedSet runs inside
 
 	// A step that expected to recall thr_2 (now archived) must forgive it as
 	// archived-recoverable, NOT count it as an unexplained absence. liveSpine
 	// is the in-scope set runStep would have read: thr_1 only.
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("live spine: %v", err)
 	}
@@ -157,9 +160,7 @@ func TestStepMeasureRecall_EngagedThreadFireKeepsPrecision(t *testing.T) {
 // logs directory returns nothing and no error — "no directory" and
 // "no events" are the same observation.
 func TestLogTailer_MissingLogsDir(t *testing.T) {
-	h := invariantHarness(t)
-	// invariantHarness does not write any log file; LogsDir may not exist.
-	lines, err := h.tailer.poll()
+	lines, err := newLogTailer(filepath.Join(t.TempDir(), eventlog.DirName)).poll()
 	if err != nil {
 		t.Fatalf("expected nil error for missing logs dir, got %v", err)
 	}
@@ -174,11 +175,12 @@ func TestLogTailer_MissingLogsDir(t *testing.T) {
 // previous one — including a fresh day-file appearing mid-run.
 func TestLogTailer_Incremental(t *testing.T) {
 	h := invariantHarness(t)
-	if err := os.MkdirAll(h.Paths.LogsDir, 0o755); err != nil {
+	logsDir := eventlog.Dir(h.RunHome)
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		t.Fatalf("mkdir logs: %v", err)
 	}
-	dayA := filepath.Join(h.Paths.LogsDir, "2026-05-18.log")
-	dayB := filepath.Join(h.Paths.LogsDir, "2026-05-19.log")
+	dayA := filepath.Join(logsDir, "2026-05-18.log")
+	dayB := filepath.Join(logsDir, "2026-05-19.log")
 
 	append := func(t *testing.T, path, body string) {
 		t.Helper()
@@ -420,7 +422,8 @@ func TestRuntimeEmitsMatchFireMarker(t *testing.T) {
 	// Read the raw event-log bytes and assert the literal contract marker is
 	// present. The scrape strips the trailing space when cutting tokens, so
 	// the contract is the full markerMatchFire constant including it.
-	entries, err := os.ReadDir(h.Paths.LogsDir)
+	logsDir := eventlog.Dir(h.RunHome)
+	entries, err := os.ReadDir(logsDir)
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -429,7 +432,7 @@ func TestRuntimeEmitsMatchFireMarker(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(h.Paths.LogsDir, e.Name()))
+		body, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}

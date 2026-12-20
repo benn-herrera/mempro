@@ -3,7 +3,6 @@ package scenarios
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,85 +10,103 @@ import (
 	"time"
 
 	"mempro/internal/dedup"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/metrics"
-	"mempro/internal/store"
 )
 
-// invariantHarness builds a Harness pointed at a fresh, valid home —
+// invariantHarness builds a Harness pointed at a fresh, valid store —
 // no scenario, no metrics writeout, just enough state to exercise
-// each invariant individually.
+// each invariant individually. Its event-log tailer starts past the
+// events the setup itself logs.
 func invariantHarness(t *testing.T) *Harness {
 	t.Helper()
 	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-	ops := memopstest.Reopen(t, backend.Default, tmp)
-	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
-	meta := memops.ProjectMeta{
-		ID:               "prj_1",
-		Name:             "alpha",
-		CurrentRootPath:  tmp,
-		Created:          now,
-		LastActive:       now,
-		ConventionsPaths: []string{},
-		SymbolPatterns:   []memops.ProjectPattern{},
-		IgnoreSymbols:    []string{},
-	}
-	if err := store.SaveProjectMeta(paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
-	}
-	if err := store.WriteSpine(paths.Spine, nil); err != nil {
-		t.Fatalf("WriteSpine: %v", err)
+	ctx := context.Background()
+	ops := memopstest.OpenIn(t, backend.Default, tmp)
+	created, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(tmp, "alpha")})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject: %v", err)
 	}
 	// Pre-rebuild so VerifyIndexFresh starts clean.
-	if err := ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
+	if err := ops.RegenerateDerivedState(ctx, memops.IndexBuildOptions{Quiet: true}); err != nil {
 		t.Fatalf("RegenerateDerivedState: %v", err)
 	}
+	tailer := newLogTailer(eventlog.Dir(tmp))
+	if _, err := tailer.poll(); err != nil {
+		t.Fatalf("drain setup events: %v", err)
+	}
 	return &Harness{
-		Paths:             paths,
 		Ops:               ops,
 		Metrics:           metrics.New(nil),
-		Project:           meta,
+		Project:           created.Project,
 		T:                 t,
-		tailer:            newLogTailer(paths.LogsDir),
+		RunHome:           tmp,
+		tailer:            tailer,
 		createdThreadIDs:  map[string]struct{}{},
 		archivedThreadIDs: map[string]struct{}{},
 	}
 }
 
-// seedThread writes a paired (spine record, thread file) so tests can
-// exercise the cross-reference invariants without driving the runtime.
+// seedWrite is the write that creates rec's thread with metadata equal to
+// rec and excerpt as its turn excerpt.
+func seedWrite(rec memops.SpineRecord, excerpt string) memops.ThreadWrite {
+	return memops.ThreadWrite{
+		Spine: rec,
+		Meta: memops.ThreadMeta{
+			ID:              rec.ID,
+			Project:         rec.Project,
+			Anchors:         append([]string(nil), rec.Anchors...),
+			Summary:         rec.Summary,
+			State:           rec.State,
+			Created:         rec.Created,
+			LastEngaged:     rec.LastEngaged,
+			StateChanged:    rec.StateChanged,
+			TurnCount:       rec.TurnCount,
+			RecallFires:     rec.RecallFires,
+			LastEngagedTurn: rec.LastEngagedTurn,
+		},
+		TurnExcerpt: excerpt,
+	}
+}
+
+// createThread creates rec's thread through the port, with no excerpt.
+func createThread(t *testing.T, h *Harness, rec memops.SpineRecord) {
+	t.Helper()
+	if err := h.Ops.CreateThread(context.Background(), seedWrite(rec, "")); err != nil {
+		t.Fatalf("CreateThread %s: %v", rec.ID, err)
+	}
+}
+
+// seedThread creates rec's thread and rebuilds derived state, so tests
+// can exercise the cross-reference invariants without driving the runtime.
 func seedThread(t *testing.T, h *Harness, rec memops.SpineRecord) {
 	t.Helper()
-	if err := store.AppendSpineRecord(h.Paths, rec); err != nil {
-		t.Fatalf("AppendSpineRecord: %v", err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           rec.ID,
-			Project:      rec.Project,
-			Anchors:      append([]string(nil), rec.Anchors...),
-			Summary:      rec.Summary,
-			State:        rec.State,
-			Created:      rec.Created,
-			LastEngaged:  rec.LastEngaged,
-			StateChanged: rec.StateChanged,
-			TurnCount:    rec.TurnCount,
-			RecallFires:  rec.RecallFires,
-		},
-		Body: "# seed\n",
-	}
-	if err := store.SeedThread(h.Paths, thr); err != nil {
-		t.Fatalf("SaveThread: %v", err)
-	}
+	createThread(t, h, rec)
 	if err := h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
 		t.Fatalf("RegenerateDerivedState: %v", err)
 	}
+}
+
+// setRegistryTurnCount rewrites rec's registry record with turn count n,
+// leaving its thread metadata as rec has it.
+func setRegistryTurnCount(t *testing.T, h *Harness, rec memops.SpineRecord, n int) {
+	t.Helper()
+	w := seedWrite(rec, "")
+	w.Spine.TurnCount = n
+	if err := h.Ops.EngageThread(context.Background(), w); err != nil {
+		t.Fatalf("EngageThread %s: %v", rec.ID, err)
+	}
+}
+
+// threadRecord is validRecord with id id.
+func threadRecord(id string) memops.SpineRecord {
+	rec := validRecord()
+	rec.ID = id
+	return rec
 }
 
 func validRecord() memops.SpineRecord {
@@ -118,9 +135,7 @@ func TestVerifySpineIntegrity_FailsOnTooFewAnchors(t *testing.T) {
 	h := invariantHarness(t)
 	rec := validRecord()
 	rec.Anchors = []string{"a", "b"} // <4
-	if err := store.AppendSpineRecord(h.Paths, rec); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	createThread(t, h, rec)
 	if err := VerifySpineIntegrity(h); err == nil {
 		t.Fatalf("expected fail; passed")
 	}
@@ -142,9 +157,9 @@ func TestVerifyIndexFresh_RebuildHealsDrift(t *testing.T) {
 	// corrupted spine which is more naturally tested by the sub-checks.
 	h := invariantHarness(t)
 	seedThread(t, h, validRecord())
-	// Corrupt symbols.jsonl on disk; VerifyIndexFresh's rebuild step
+	// Corrupt the derived symbol index; VerifyIndexFresh's rebuild step
 	// must overwrite it.
-	if err := os.WriteFile(h.Paths.Symbols, []byte("garbage\n"), 0o644); err != nil {
+	if err := fileadaptertest.CorruptSymbolIndex(h.RunHome); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
 	if err := VerifyIndexFresh(h); err != nil {
@@ -164,23 +179,9 @@ func TestVerifyProjectReferences_FailsOnUnknownProject(t *testing.T) {
 	h := invariantHarness(t)
 	rec := validRecord()
 	rec.Project = "prj_99" // never created
-	// Bypass invariants in seedThread (which would re-rebuild and fail
-	// on the dangling reference); write spine directly.
-	if err := store.AppendSpineRecord(h.Paths, rec); err != nil {
-		t.Fatalf("AppendSpineRecord: %v", err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:      rec.ID,
-			Project: rec.Project,
-			Anchors: rec.Anchors, Summary: rec.Summary, State: rec.State,
-			Created: rec.Created, LastEngaged: rec.LastEngaged, StateChanged: rec.StateChanged,
-			TurnCount: rec.TurnCount,
-		},
-	}
-	if err := store.SeedThread(h.Paths, thr); err != nil {
-		t.Fatalf("save thread: %v", err)
-	}
+	// Bypass seedThread's rebuild, which would fail on the dangling
+	// reference.
+	createThread(t, h, rec)
 	if err := VerifyProjectReferences(h); err == nil {
 		t.Fatalf("expected fail; passed")
 	}
@@ -189,7 +190,7 @@ func TestVerifyProjectReferences_FailsOnUnknownProject(t *testing.T) {
 func TestVerifyProjectReferences_AllowsDefault(t *testing.T) {
 	h := invariantHarness(t)
 	rec := validRecord()
-	rec.Project = store.DefaultProjectID
+	rec.Project = memops.DefaultProjectID
 	seedThread(t, h, rec)
 	if err := VerifyProjectReferences(h); err != nil {
 		t.Fatalf("prj_default reference should pass: %v", err)
@@ -208,11 +209,9 @@ func TestVerifyThreadMetaMatchesSpine_FailsOnDivergedTurnCount(t *testing.T) {
 	h := invariantHarness(t)
 	rec := validRecord()
 	seedThread(t, h, rec)
-	// Mutate the spine record's turn_count without updating the file.
-	rec.TurnCount = 99
-	if err := store.UpdateSpineRecord(h.Paths, rec); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	// Mutate the registry record's turn_count without updating the
+	// thread's metadata.
+	setRegistryTurnCount(t, h, rec, 99)
 	if err := VerifyThreadMetaMatchesSpine(h); err == nil {
 		t.Fatalf("expected fail on diverged turn_count; passed")
 	}
@@ -230,10 +229,7 @@ func TestVerifyEngagementConsistency_FailsOnDrift(t *testing.T) {
 	h := invariantHarness(t)
 	rec := validRecord()
 	seedThread(t, h, rec)
-	rec.TurnCount = 99
-	if err := store.UpdateSpineRecord(h.Paths, rec); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	setRegistryTurnCount(t, h, rec, 99)
 	if err := VerifyEngagementConsistency(h); err == nil {
 		t.Fatalf("expected fail; passed")
 	}
@@ -245,7 +241,7 @@ func TestVerifyEngagementConsistency_FailsOnDrift(t *testing.T) {
 // VerifyThreadAccounting (which reads the cumulative sets off the
 // Harness) without driving a full scenario. The archived set is NOT
 // driven by log lines (F4/F8) — it is index-derived; use
-// seedArchiveEntry to mark a thread archived.
+// seedArchivedThread to archive a thread.
 func seedEventLog(t *testing.T, h *Harness, body string) {
 	t.Helper()
 	writeLogFile(t, h, body)
@@ -256,23 +252,21 @@ func seedEventLog(t *testing.T, h *Harness, body string) {
 	h.foldEventLines(lines)
 }
 
-// seedArchiveEntry writes a canonical archive-index entry for thrID with the
-// given RecoveredAt (empty ⇒ currently archived) and refreshes the harness's
-// index-derived archived set — the post-F4/F8 source of truth for "archived,
-// not yet recovered."
-func seedArchiveEntry(t *testing.T, h *Harness, thrID, recoveredAt string) {
+// seedArchivedThread creates thread id, archives it and, when recovered,
+// restores it (its archive entry then carries RecoveredAt), then refreshes
+// the harness's index-derived archived set — the post-F4/F8 source of
+// truth for "archived, not yet recovered."
+func seedArchivedThread(t *testing.T, h *Harness, id string, recovered bool) {
 	t.Helper()
-	e := memops.ArchiveEntry{
-		ThrID:        thrID,
-		CommitHash:   "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-		TreeHash:     "cafebabecafebabecafebabecafebabecafebabe",
-		ArchivedAt:   "2026-05-01T12:00:00Z",
-		OriginalPath: "threads/" + thrID,
-		Project:      "prj_1",
-		RecoveredAt:  recoveredAt,
+	ctx := context.Background()
+	seedThread(t, h, threadRecord(id))
+	if _, err := h.Ops.ArchiveThreads(ctx, []string{id}); err != nil {
+		t.Fatalf("ArchiveThreads %s: %v", id, err)
 	}
-	if err := store.AppendArchiveEntries(h.Paths, []memops.ArchiveEntry{e}); err != nil {
-		t.Fatalf("seedArchiveEntry %s: %v", thrID, err)
+	if recovered {
+		if _, err := h.Ops.RecoverThread(ctx, id); err != nil {
+			t.Fatalf("RecoverThread %s: %v", id, err)
+		}
 	}
 	h.refreshArchivedSet()
 }
@@ -283,7 +277,7 @@ func TestVerifyThreadAccounting_Pass(t *testing.T) {
 	seedThread(t, h, validRecord())
 	seedEventLog(t, h, "ts thread.created thr_1 anchors=4 project=prj_1\n"+
 		"ts thread.created thr_2 anchors=4 project=prj_1\n")
-	seedArchiveEntry(t, h, "thr_2", "")
+	seedArchivedThread(t, h, "thr_2", false)
 	if err := VerifyThreadAccounting(h); err != nil {
 		t.Fatalf("expected pass, got %v", err)
 	}
@@ -303,9 +297,9 @@ func TestVerifyThreadAccounting_FailsOnUnexplainedLoss(t *testing.T) {
 func TestVerifyThreadAccounting_FailsOnSpineAndArchived(t *testing.T) {
 	// thr_1 is on the spine yet also recorded as archived (not recovered).
 	h := invariantHarness(t)
+	seedArchivedThread(t, h, "thr_1", false)
 	seedThread(t, h, validRecord())
 	seedEventLog(t, h, "ts thread.created thr_1 anchors=4 project=prj_1\n")
-	seedArchiveEntry(t, h, "thr_1", "")
 	if err := VerifyThreadAccounting(h); err == nil {
 		t.Fatalf("expected fail on simultaneous spine+archived; passed")
 	}
@@ -319,10 +313,10 @@ func TestVerifyThreadAccounting_FailsOnSpineAndArchived(t *testing.T) {
 // the recovery gauge ran before or after the invariant sweep.
 func TestVerifyThreadAccounting_RecoveredLeavesArchivedSet(t *testing.T) {
 	h := invariantHarness(t)
-	seedThread(t, h, validRecord()) // thr_1 back on the spine
+	// thr_1 has a retained archive entry, but it was recovered (RecoveredAt
+	// set) and is back on the spine.
+	seedArchivedThread(t, h, "thr_1", true)
 	seedEventLog(t, h, "ts thread.created thr_1 anchors=4 project=prj_1\n")
-	// thr_1 has a retained archive entry, but it was recovered (RecoveredAt set).
-	seedArchiveEntry(t, h, "thr_1", "2026-05-02T12:00:00Z")
 	if _, archived := h.archivedThreadIDs["thr_1"]; archived {
 		t.Fatal("recovered thread must NOT remain in the archived set (RecoveredAt stamped)")
 	}
@@ -536,18 +530,14 @@ func TestDefaultInvariantsPassOnFreshHome(t *testing.T) {
 	}
 }
 
-// Sanity: HarnessPaths exposes the spine path; spot-check the file
-// exists and is readable as part of the fresh-home setup. Provides
-// a runtime contract check at the boundary between invariantHarness
-// and the test body — a regression in fixtures would surface here
-// before any subtle invariant assertion fires.
+// Sanity: the fresh store's thread registry reads back empty and its
+// default project is seeded. Provides a runtime contract check at the
+// boundary between invariantHarness and the test body — a regression in
+// fixtures would surface here before any subtle invariant assertion fires.
 func TestInvariantHarnessFixtureWiring(t *testing.T) {
 	h := invariantHarness(t)
-	if _, err := os.Stat(filepath.Join(h.Paths.Home, "spine.jsonl")); err != nil {
-		t.Fatalf("spine.jsonl missing from fresh home: %v", err)
-	}
-	if h.Paths.Spine == "" {
-		t.Fatalf("Paths.Spine empty")
+	if recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{}); err != nil || len(recs) != 0 {
+		t.Fatalf("fresh store's thread registry: %d records, err %v; want empty", len(recs), err)
 	}
 	if h.Project.ID != "prj_1" {
 		t.Fatalf("default project not seeded: %+v", h.Project)

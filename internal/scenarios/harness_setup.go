@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/metrics"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -35,8 +35,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	}
 
 	tmp := runDataHome(t, sc.Name)
-	paths := store.PathsForHome(tmp)
-	ops := memopstest.OpenIn(t, backend.Default, tmp)
+	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, tmp)
 
 	// The project is created as a session in <run home>/harness-default
 	// would create it, at the instant its record carries; the sim clock is
@@ -72,8 +71,8 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	// real Sunday and the day-off fall out of the calendar.
 	pinned := SimClockStart
 	h := &Harness{
-		Paths:             paths,
 		Ops:               ops,
+		closeOps:          closeOps,
 		Project:           project,
 		State:             state,
 		Metrics:           run,
@@ -82,7 +81,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 		RunHome:           tmp,
 		startedAt:         clock.Profiling(),
 		pinnedClock:       pinned,
-		tailer:            newLogTailer(paths.LogsDir),
+		tailer:            newLogTailer(eventlog.Dir(tmp)),
 		createdThreadIDs:  map[string]struct{}{},
 		archivedThreadIDs: map[string]struct{}{},
 		heavyCadence:      sc.HeavyInvariantCadence,

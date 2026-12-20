@@ -29,10 +29,10 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -85,13 +85,10 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	const probeToken = "pulsarqrst"
 	dcap := turn.EmbeddingDebtCap
 
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 
 	slow := newSlowEmbedder(model.NewMockEmbedder())
-	s := measure.NewService(fileadapter.NewFileAdapter(paths), slow)
+	s := measure.NewService(ops, slow)
 	// Prepare on the EMPTY store: no threads to embed, so no gated batch — the
 	// warm build is a no-op and the indexer starts clean. This is what lets the
 	// lag survive: the thread is seeded AFTER Prepare, so its scrolled-out tail is
@@ -106,7 +103,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	// the state at the instant a cap-flush fires. probeToken lives only in
 	// probeTurn; every other turn is generic filler.
 	total := memops.ThreadTurnWindow + dcap
-	texts := seedSlowEmbedThread(t, paths, "thr_1", total, probeTurn, probeToken)
+	texts, last := seedSlowEmbedThread(t, ops, total, probeTurn, probeToken)
 
 	// (1) The cap-flush the runtime fires at the debt cap. The indexer picks it up,
 	//     loads the excerpts, and blocks inside the gated flush embed — P=1.
@@ -126,10 +123,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	next := total
 	for j := 0; j < dcap/2; j++ {
 		next++
-		if err := store.AppendThreadTurn(paths, "thr_1", next,
-			fmt.Sprintf("turn %d generic filler content body number %d", next, next)); err != nil {
-			t.Fatalf("append turn %d: %v", next, err)
-		}
+		appendSlowEmbedTurn(t, ops, last, next, fmt.Sprintf("turn %d generic filler content body number %d", next, next))
 	}
 
 	// The probe target's turn-depth at query time, and the pending we OBSERVED.
@@ -169,25 +163,24 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	}
 }
 
-// seedSlowEmbedThread lays down one active thread with `turns` retained excerpts
-// (turns 1..turns), planting probeToken in probeTurn only, and returns the
-// excerpt text by turn. Mirrors measure's seedDeadZoneThread using the public
-// store API (that helper is package-private to measure's test).
-func seedSlowEmbedThread(t *testing.T, paths store.MemproPaths, threadID string, turns, probeTurn int, probeToken string) map[int]string {
+// seedSlowEmbedThread lays down thr_1, one active thread with `turns` retained
+// excerpts (turns 1..turns), planting probeToken in probeTurn only, and returns
+// the excerpt text by turn and the write of its last turn. Mirrors measure's
+// seedDeadZoneThread through the port (that helper is package-private to
+// measure's test).
+func seedSlowEmbedThread(t *testing.T, ops memops.MemoryOps, turns, probeTurn int, probeToken string) (map[int]string, memops.ThreadWrite) {
 	t.Helper()
+	const threadID = "thr_1"
 	ts := "2026-07-01T00:00:00Z"
-	meta := memops.ThreadMeta{
-		ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
-		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}
-	if err := store.AppendSpineRecord(paths, memops.SpineRecord{
-		ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
-		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{Meta: meta}); err != nil {
-		t.Fatalf("seed thread: %v", err)
+	w := memops.ThreadWrite{
+		Spine: memops.SpineRecord{
+			ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
+			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts,
+		},
+		Meta: memops.ThreadMeta{
+			ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
+			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts,
+		},
 	}
 	byTurn := make(map[int]string, turns)
 	for tn := 1; tn <= turns; tn++ {
@@ -196,11 +189,24 @@ func seedSlowEmbedThread(t *testing.T, paths store.MemproPaths, threadID string,
 			text = fmt.Sprintf("turn %d %s spectroscopy luminosity", tn, probeToken)
 		}
 		byTurn[tn] = text
-		if err := store.AppendThreadTurn(paths, threadID, tn, text); err != nil {
-			t.Fatalf("append turn %d: %v", tn, err)
-		}
+		w = appendSlowEmbedTurn(t, ops, w, tn, text)
 	}
-	return byTurn
+	return byTurn, w
+}
+
+// appendSlowEmbedTurn records text as turn tn of the thread w writes,
+// creating the thread at turn 1, and returns the write it made.
+func appendSlowEmbedTurn(t *testing.T, ops memops.MemoryOps, w memops.ThreadWrite, tn int, text string) memops.ThreadWrite {
+	t.Helper()
+	w.Spine.TurnCount, w.Meta.TurnCount, w.TurnExcerpt = tn, tn, text
+	write := ops.EngageThread
+	if tn == 1 {
+		write = ops.CreateThread
+	}
+	if err := write(context.Background(), w); err != nil {
+		t.Fatalf("write turn %d: %v", tn, err)
+	}
+	return w
 }
 
 // intraHitContainsTurn reports whether the recall results carry an intra-thread
