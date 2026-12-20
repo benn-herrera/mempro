@@ -1,6 +1,6 @@
 // Package atomicfile replaces a file's contents atomically. It is for files
-// outside the memory store; the store's own writes go through the store
-// package, which registers crash points and names its temps for recovery.
+// outside the memory store, which a store backend's crash recovery does not
+// cover: it registers no crash points and leaves no temp for recovery to find.
 package atomicfile
 
 import (

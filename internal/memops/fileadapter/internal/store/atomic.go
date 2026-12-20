@@ -8,7 +8,7 @@ import (
 	"mempro/internal/crashpoint"
 )
 
-// Crashpoints armed by the R4 recovery matrix. Registered at package-init
+// Crashpoints armed by the crash-recovery tests. Registered at package-init
 // time so crashpoint.RegisteredNames() (the mechanical coverage gate)
 // enumerates them without the write ever running.
 //
@@ -35,8 +35,7 @@ var (
 // crash-recovery would replay.
 //
 // This is the single substrate-wide implementation of the temp-write +
-// fsync + rename pattern (MAD coding-standards review item D3-3). New
-// persistence sites must route through this helper rather than open-code
+// fsync + rename pattern. New persistence sites must route through this helper rather than open-code
 // the sequence.
 const atomicWriteTempPrefix = "tmp-"
 

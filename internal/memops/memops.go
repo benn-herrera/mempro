@@ -5,10 +5,10 @@
 //
 // The application layer (cmd, internal/turn, internal/compose,
 // internal/recall, internal/memservice) depends on MemoryOps, not on any
-// storage package. internal/memops/backend opens the configured backend;
-// internal/memops/fileadapter is the git-backed one, and it alone sees
-// the on-disk details (JSONL, markdown, frontmatter, atomic temp+rename,
-// go-git).
+// storage package. internal/memops/backend opens the configured backend:
+// internal/memops/fileadapter, the git backend, or
+// internal/memops/sqliteadapter, the SQLite backend. Each alone sees its
+// own storage details.
 //
 // # Port abstraction policy
 //
@@ -19,14 +19,13 @@
 // Method names and types describe abstract operations and records (load
 // a thread's metadata, list spine records, engage a thread). Names tied
 // to a storage format — paths, file extensions, on-disk layout, a
-// backend's recovery tokens — stay on the adapter side. Each concession
-// to backend-specific terminology is commented where it is declared:
-// RecoveryReport.AdoptCommit, ArchiveResult.CommitHash and
-// DayBarrierResult's git-backend measures.
+// backend's recovery tokens — stay on the adapter side. The one
+// concession to backend-specific terminology is DayBarrierResult's
+// git-backend measures, commented where they are declared.
 //
 // Every delta-emit operation carries a RetentionClass so the interface
-// is forward-compatible with the transient-data lifecycle work. The
-// current adapter ignores the field.
+// is forward-compatible with the transient-data lifecycle work. No
+// adapter acts on the field yet.
 //
 // # What is on the port and what is not
 //
@@ -55,9 +54,9 @@
 //
 // # Context.Context
 //
-// Every method takes context.Context first. The git-backed adapter
-// cannot honor cancellation for most ops, but the contract requires it
-// so other adapters can. Callers pass a real context.
+// Every method takes context.Context first. An adapter may not honor
+// cancellation inside every op, but the contract requires the context
+// so any adapter can. Callers pass a real context.
 package memops
 
 import (
@@ -74,37 +73,28 @@ type MemoryOps interface {
 
 	// ---------- Thread operations ----------
 
-	// CreateThread atomically creates a new thread: the adapter creates
-	// the thread directory, writes thread.md from w.Meta, appends
-	// w.TurnExcerpt as turn w.Meta.TurnCount, and appends the
-	// spine record. Folds in the createNewThread path currently
-	// open-coded in internal/turn/turn.go.
+	// CreateThread atomically creates a new thread: its metadata from
+	// w.Meta, w.TurnExcerpt as turn w.Meta.TurnCount, and its spine
+	// record.
 	//
 	// `w.Spine.ID` must already be allocated via NextThreadID; the
 	// adapter returns ErrDuplicateThreadID (sentinel via errors.Is) if
 	// it collides.
 	//
-	// Atomicity is the adapter's responsibility: the adapter handles
-	// write ordering (file then spine, or spine then file — its
-	// choice), retry semantics if one write fails, and any
-	// substrate-internal transaction wrapping (a future SQLite adapter
-	// would wrap both in BEGIN/COMMIT; the file adapter handles partial
-	// failure via reconciliation on next engagement). Application code
+	// Atomicity is the adapter's responsibility: write ordering and what
+	// happens when one write fails are its choice. Application code
 	// passes a fully-built ThreadWrite and trusts the adapter.
 	CreateThread(ctx context.Context, w ThreadWrite) error
 
-	// EngageThread atomically updates an existing thread: the adapter
-	// rewrites thread.md from w.Meta, appends w.TurnExcerpt as
-	// turn w.Meta.TurnCount (a loose file in turns/; the day barrier
-	// later binds cold excerpts into the folio), and updates the spine record. An empty w.TurnExcerpt
-	// is a meta-only update (the closure path). Folds in the
-	// updateExistingThread path currently open-coded in
-	// internal/turn/turn.go.
+	// EngageThread atomically updates an existing thread: its metadata
+	// from w.Meta, w.TurnExcerpt appended as turn w.Meta.TurnCount, and
+	// its spine record. An empty w.TurnExcerpt is a meta-only update (the
+	// closure path).
 	//
-	// Adapter owns the missing-thread-dir recovery. When `w.Spine.ID`
-	// exists in the spine but the thread directory is missing (drift
-	// state), the adapter materializes the directory from w.Meta
-	// rather than failing. The application never sees this recovery path
+	// Adapter owns the missing-thread recovery. When `w.Spine.ID` exists
+	// in the spine but the thread itself is missing (drift state), the
+	// adapter materializes the thread from w.Meta rather than failing.
+	// The application never sees this recovery path
 	// — it doesn't synthesize meta from spine, doesn't deal with
 	// ErrThreadFileNotFound on engagement.
 	//
@@ -113,20 +103,20 @@ type MemoryOps interface {
 	EngageThread(ctx context.Context, w ThreadWrite) error
 
 	// LoadThread returns the full thread (metadata + recency-windowed
-	// body) for the given ID. Folds in store.LoadThread.
-	// ErrThreadFileNotFound is returned (via errors.Is) when no on-disk
+	// body) for the given ID.
+	// ErrThreadFileNotFound is returned (via errors.Is) when no stored
 	// thread exists for the ID; callers distinguish "fresh thread about
 	// to be created" from a parse failure.
 	//
 	// LoadThread assembles the body from the thread's most recent
 	// turn-excerpts, up to the assembly window. For callers that only
-	// need metadata, LoadThreadMeta
-	// is the cheaper choice — it never touches the turns/ directory.
+	// need metadata, LoadThreadMeta is the cheaper choice — it never
+	// reads the turn-excerpts.
 	LoadThread(ctx context.Context, threadID string) (Thread, error)
 
 	// LoadThreadMeta returns only the thread's metadata block — it reads
-	// the small bounded thread metadata slot and skips the turn-excerpt
-	// directory entirely. This is the workhorse for the engagement-update
+	// the small bounded thread metadata slot and skips the thread's
+	// excerpts entirely. This is the workhorse for the engagement-update
 	// path, which rewrites metadata and appends one turn excerpt without
 	// ever loading the prior body. ErrThreadFileNotFound semantics match
 	// LoadThread.
@@ -163,15 +153,13 @@ type MemoryOps interface {
 	WalkThreadExcerptsNewestFirst(ctx context.Context, threadID string, yield func(ThreadExcerpt) bool) error
 
 	// FindThread looks up the spine record for threadID. The second
-	// return is false when no record exists. Folds in
-	// store.FindSpineRecord. An I/O error on the underlying spine
-	// read is the only failure mode.
+	// return is false when no record exists. A failure to read the spine
+	// is the only failure mode.
 	FindThread(ctx context.Context, threadID string) (SpineRecord, bool, error)
 
 	// ListThreads returns spine records matching the filter, sorted by
 	// thread ID ascending. An empty (zero-value) filter returns the
-	// full spine. Folds in store.ReadSpine and
-	// store.SpineRecordsByProject.
+	// full spine.
 	//
 	// ALT: consider exposing a streaming variant for very large spines
 	// — revisit on first adapter implementation if six-month-sim spine
@@ -180,8 +168,7 @@ type MemoryOps interface {
 
 	// NextThreadID returns the next available thr_<n> id, scanning the
 	// full spine so the new id never collides with a thread in a
-	// sibling project. Folds in store.NextThreadID (which today takes
-	// pre-read records; the port pushes the read into the adapter).
+	// sibling project.
 	NextThreadID(ctx context.Context) (string, error)
 
 	// RecordRecallFire increments the RecallFires counter for threadID —
@@ -191,41 +178,40 @@ type MemoryOps interface {
 	// spine record exists for threadID.
 	RecordRecallFire(ctx context.Context, threadID string) error
 
-	// ArchiveThreads archives a batch of retired threads atomically-per-
-	// drain: it captures each thread directory's pre-removal
-	// tree hash, removes every thread directory and spine record, appends
-	// sorted archive-index entries, regenerates derived state, and commits
-	// the batch as git deletion commits gated by CheckDerivedFresh |
-	// CheckSpineIntegrity. The archived bytes stay reachable in git history;
-	// the index is the lookup. Returns per-thread outcomes (ArchiveResult)
+	// ArchiveThreads moves a batch of retired threads off the active
+	// spine into recoverable storage, atomically per batch: it records an
+	// integrity hash of each thread's content, removes every thread and
+	// its spine record, appends sorted archive-index entries, and
+	// regenerates derived state. An archived thread stays restorable
+	// against that hash (RecoverThread); the index is the lookup. Returns
+	// per-thread outcomes (ArchiveResult)
 	// so a partial/skip is visible — a thread absent from the spine is
 	// recorded as a skip, not a batch failure. Order-independent; the
 	// adapter sorts internally.
 	ArchiveThreads(ctx context.Context, threadIDs []string) (ArchiveResult, error)
 
-	// RecoverThread restores an archived thread from its git deletion
-	// commit: it restores the directory subtree, verifies it against
-	// the stored tree hash, re-adds a fresh spine record (state=wip,
-	// last_engaged=now) built from the recovered frontmatter, and commits
-	// the recovery. The archive-index entry is RETAINED as a breadcrumb with
-	// RecoveredAt stamped. Returns ErrArchiveEntryNotFound if thrID is not in
-	// the archive index, and ErrArchiveIntegrity if the recovered tree hash
-	// does not match the stored token (the partial restore is removed and
-	// never reaches the spine). Returns the recovered SpineRecord on success.
+	// RecoverThread restores an archived thread against the integrity
+	// hash recorded when it was archived: it restores the thread's
+	// content, verifies it against that hash, re-adds a fresh spine
+	// record (state=wip, last_engaged=now) built from the recovered
+	// metadata, and makes the recovery durable. The archive-index entry is
+	// RETAINED as a breadcrumb with RecoveredAt stamped. Returns
+	// ErrArchiveEntryNotFound if thrID is not in the archive index, and
+	// ErrArchiveIntegrity if the recovered content does not match the
+	// stored hash (the partial restore is removed and never reaches the
+	// spine). Returns the recovered SpineRecord on success.
 	RecoverThread(ctx context.Context, thrID string) (SpineRecord, error)
 
 	// ListArchivedThreads returns the archive index — every archived thread's
 	// lookup entry, sorted by thr_id. A recovered thread RETAINS its entry
 	// (RecoveredAt stamped), so the list is the full archival history, not
 	// only currently-cold threads. An empty index returns a nil slice, not an
-	// error. Read-only; the deletion commits named by the entries are the
-	// canonical store, this is the forensic lookup.
+	// error. Read-only: it is the forensic lookup.
 	ListArchivedThreads(ctx context.Context) ([]ArchiveEntry, error)
 
 	// ---------- Project operations ----------
 
-	// ListProjects returns every known project, sorted by ID. Folds
-	// in store.ListProjects.
+	// ListProjects returns every known project, sorted by ID.
 	ListProjects(ctx context.Context) ([]ProjectMeta, error)
 
 	// LoadProjectDigest returns projectID's derived digest. found=false,
@@ -243,22 +229,16 @@ type MemoryOps interface {
 	// ---------- Symbol index operations ----------
 
 	// ProposeRecall runs the layer-1 symbolic Jaccard recall pre-filter
-	// over the spine and per-thread metadata symbol sets. Folds in
-	// recall.Propose (which is itself a thin wrapper around
-	// recall.ProposeFromIndex once spine + thread metadata are loaded).
+	// over the spine and per-thread metadata symbol sets.
 	//
 	// `query` is the set of query symbols, already normalized by the
 	// caller. Empty query → empty result, no error.
 	ProposeRecall(ctx context.Context, query []string, opts RecallOptions) ([]RecallCandidate, error)
 
 	// RegenerateDerivedState regenerates every derived artifact from
-	// canonical sources. For the file adapter this rebuilds
-	// symbols.jsonl plus per-project digest.json. For a SQL-backed
-	// adapter it might refresh materialized views; for a service-backed
-	// adapter it might POST to a /derived/rebuild endpoint. The
-	// application doesn't distinguish — derived state is substrate-
-	// internal and the adapter decides how to materialize it.
-	// The git backend folds in derived.Rebuild.
+	// canonical sources. The application doesn't distinguish how —
+	// derived state is substrate-internal and the adapter decides how to
+	// materialize it.
 	//
 	// ALT: callers may want a fine-grained "rebuild only this
 	// project's digest" variant; v0.1 has no such caller, so the
@@ -267,7 +247,7 @@ type MemoryOps interface {
 
 	// CheckDerivedState computes what RegenerateDerivedState would
 	// write and compares it to what is currently materialized, reporting
-	// any drift. Never mutates. The git backend folds in derived.Check.
+	// any drift. Never mutates.
 	CheckDerivedState(ctx context.Context, opts IndexBuildOptions) (CheckResult, error)
 
 	// ---------- Session working set ----------
@@ -283,9 +263,9 @@ type MemoryOps interface {
 	// deliberately not persisted — it correctly resets on restart. The
 	// active project is not persisted: it is resolved from the directory.
 	//
-	// The artifact is volatile session state, rewritten every turn; the
-	// adapter keeps it out of any substrate version control so per-turn
-	// LRU churn does not dirty the substrate's git tree.
+	// The artifact is volatile session state, rewritten every turn; it is
+	// not part of any turn's committed writes, so per-turn LRU churn never
+	// counts as a store change.
 	SaveWorkingSet(ctx context.Context, activeThreads, dormantThreads []string) error
 
 	// LoadWorkingSet returns the persisted session working-set membership
@@ -307,14 +287,12 @@ type MemoryOps interface {
 	// plus the future transient-data symbol staging hook.
 	//
 	// The Retention field on Delta is forward-compatibility for the
-	// transient-data lifecycle work. The current file adapter ignores
-	// it — every delta is treated as persistent. A future adapter
-	// (or a future file-adapter pass) will use it to drive the
-	// staging-buffer / cross-reference / log-compaction mechanics.
+	// transient-data lifecycle work. No adapter acts on it yet — every
+	// delta is treated as persistent.
 	EmitDelta(ctx context.Context, delta Delta) error
 
-	// Log writes a general-purpose event-log line. Folds in
-	// eventlog.Log. `category` and `action` form the event name;
+	// Log writes a general-purpose event-log line. `category` and
+	// `action` form the event name;
 	// `details` is free-form (newlines and tabs are sanitized by the
 	// adapter).
 	Log(ctx context.Context, category, action, details string) error
@@ -343,121 +321,108 @@ type MemoryOps interface {
 
 	// ---------- Substrate recovery points ----------
 
-	// Checkpoint creates a durable recovery point on the substrate — in the
-	// file adapter, a git commit of the current working tree. Nothing in
-	// production calls it: every turn commits through CommitTurn, and the
-	// clean-stop checkpoint belongs to the plugin route's service. `reason`
-	// is folded into the commit message for forensics (the caller builds it
-	// from event counts, never from user content).
+	// Checkpoint creates a durable recovery point of the store's current
+	// state. Nothing in production calls it: every turn commits through
+	// CommitTurn, and the clean-stop checkpoint belongs to the plugin
+	// route's service. `reason` is recorded with the recovery point for
+	// forensics (the caller builds it from event counts, never from user
+	// content).
 	//
-	// A clean tree is a benign no-op: when there is nothing to commit the
-	// method returns nil (no error, no recovery point) — e.g. a stop after
-	// the last per-turn commit already flushed everything. A non-file
-	// adapter (SQLite, network) implements this as its own
-	// transaction/snapshot boundary; the application never sees git.
+	// Nothing changed since the last recovery point is a benign no-op:
+	// the method returns nil (no error, no recovery point) — e.g. a stop
+	// after the last turn's commit already made everything durable.
 	Checkpoint(ctx context.Context, reason string) error
 
-	// Consolidate runs an offline consolidation pass over the substrate.
-	// Today it runs substrate gc
-	// (autogit.GC: RepackObjects + Prune), folding the session's
-	// accumulated loose git objects into a packfile and pruning garbage so
-	// the substrate's on-disk footprint stays bounded across long-lived
-	// sessions. It is extensible to spine compaction / archival advance /
-	// derived-state recomputation as consolidation grows.
+	// Consolidate runs an offline store-maintenance pass that keeps the
+	// store's on-disk footprint bounded across long-lived sessions.
 	//
 	// `reason` is folded into the consolidation event log line for
 	// forensics (the caller builds it from schedule context, never from
-	// user content). Consolidation is a pure optimization: a gc failure is
-	// non-fatal — the adapter logs it and returns nil — because a
-	// consolidation that cannot reclaim space must never abort the session it runs
+	// user content). Maintenance is best-effort: a maintenance failure is
+	// non-fatal — the adapter logs it and returns nil — because a pass
+	// that cannot reclaim space must never abort the session it runs
 	// inside. Production does not yet schedule this; only the sim triggers
 	// it, on its day-off idle window.
 	Consolidate(ctx context.Context, reason string) error
 
-	// MaybeGC runs the loose-object PRESSURE gc trigger — the per-turn
-	// counterpart to Consolidate's CADENCE trigger.
-	// The turn pipeline calls it once after each CommitTurn (outside the
-	// turn's recovery scope, which CommitTurn already released), so a long
-	// session that never crosses a day-off consolidation cannot grow .git
-	// unboundedly. Counting loose objects is a readdir sweep, so the check
-	// is throttled internally and the gc (a Consolidate pass, op=sleep)
-	// fires only past a threshold. Deliberately called from the pipeline
-	// rather than folded into CommitTurn so its repack cost never
-	// contaminates the CommitTurn latency measurement (turn_commit_ms). It
-	// runs synchronously and is strictly best-effort — every failure is
-	// swallowed, so there is nothing to return and it can never fail a turn.
+	// MaybeGC is store maintenance on PRESSURE — the per-turn counterpart
+	// to Consolidate's CADENCE trigger: it runs a maintenance pass only
+	// when the store needs one, so a long session that never crosses a
+	// day-off consolidation still keeps its footprint bounded. The turn
+	// pipeline calls it once after each CommitTurn (outside the turn's
+	// recovery scope, which CommitTurn already released). Deliberately
+	// called from the pipeline rather than folded into CommitTurn so its
+	// cost never contaminates the CommitTurn latency measurement
+	// (turn_commit_ms). It runs synchronously and is strictly best-effort
+	// — every failure is swallowed, so there is nothing to return and it
+	// can never fail a turn.
 	MaybeGC(ctx context.Context)
 
-	// MaybeDayBarrier is the new-day poll: it seals the day before the
-	// poll's clock day, when no day at or after it is sealed yet, running
-	// one day barrier (archival-if-pressure, day-grain permanent recovery
-	// point, per-turn-history rebirth). Days of a gap since the last seal
-	// are folded into that one seal, so there is at most one day-commit
-	// per day. The poll is guarded and idempotent: once a day is sealed it
+	// MaybeDayBarrier is the new-day poll: at a day rollover it seals the
+	// day before the poll's clock day into permanent history, when no day
+	// at or after it is sealed yet, archiving threads first if the store
+	// is under pressure. Days of a gap since the last seal are folded into
+	// that one seal, so each day is sealed at most once. The poll is
+	// guarded and idempotent: once a day is sealed it
 	// can never re-fire (targets advance strictly forward), so calling it
 	// at session open AND before every turn is cheap — the common call is
 	// a no-op.
 	//
 	// The returned result names any threads the barrier's archival drain
 	// removed (the caller evicts them from its in-memory working set)
-	// plus duration gauges. A barrier error leaves the substrate's own
-	// re-entry token behind: the next Reconcile detects and completes
-	// the interrupted barrier, so the caller's only obligation is to
+	// plus duration gauges. A barrier error is recoverable: the next
+	// Reconcile detects and completes the interrupted barrier, so the
+	// caller's only obligation is to
 	// surface the error (refuse-to-open at session open; fail the turn
 	// pre-journal on the per-turn check).
 	MaybeDayBarrier(ctx context.Context) (DayBarrierResult, error)
 
 	// ---------- Crash-stability ----------
 
-	// Reconcile repairs the substrate after any unclean shutdown and is
-	// called on EVERY open, between Init and the first session read
-	// (Init → Reconcile → LoadSession). The clean path is a cheap no-op;
-	// a crash-open rolls torn state back to the last per-turn recovery
-	// point (≤1 turn structural loss), preserves the rolled-back turn's
-	// journaled content as a surfaced artifact (never auto-replayed into
-	// canonical), repairs archival residue, and reconciles derived
-	// state. The returned RecoveryReport says what happened; a non-nil
-	// error means the substrate is NOT safe to open — the caller must
-	// refuse the session, and a retry is idempotent (the adapter leaves
-	// its own in-progress recovery marker behind).
+	// Reconcile recovers the store to its last commit point after any
+	// unclean shutdown and is called on EVERY open, between Init and the
+	// first session read (Init → Reconcile → LoadSession). The clean path
+	// is a cheap no-op; a crash-open rolls torn state back to the last
+	// per-turn recovery point (≤1 turn structural loss), preserves the
+	// rolled-back turn's journaled content as a surfaced artifact (never
+	// auto-replayed into canonical), repairs archival residue, and
+	// reconciles derived state. The returned RecoveryReport says what
+	// happened; a non-nil error means the substrate is NOT safe to open —
+	// the caller must refuse the session, and a retry is idempotent.
 	Reconcile(ctx context.Context) (RecoveryReport, error)
 
 	// JournalTurn appends one durable record of in-flight turn content —
 	// the prompt before the model call, the response before canonical
 	// writes — so a crash at any later instant can recover the bytes.
-	// The FIRST call of a turn marks the turn in-flight on the substrate
-	// as a side effect of the same durable append (there is no Begin/End
-	// bracket on the port, and no separate in-flight artifact to sync:
-	// in the file adapter the non-empty journal IS the signal). The
-	// append is durable (fsync) before return. A failure here aborts the
-	// turn before any canonical write — cheap, nothing to undo.
+	// With CommitTurn and ReleaseTurn it makes a turn's writes commit
+	// together: the FIRST call of a turn marks the turn in-flight on the
+	// substrate as part of the same durable append (there is no Begin/End
+	// bracket on the port). The append is durable before return. A
+	// failure here aborts the turn before any canonical write — cheap,
+	// nothing to undo.
 	JournalTurn(ctx context.Context, turnID string, kind TurnContentKind, content []byte) error
 
 	// CommitTurn creates the per-turn durability recovery point: it
-	// commits the turn's canonical writes (tagged with turnID so
-	// Reconcile can tell a committed turn from a torn one) and then
-	// truncates the content journal — the truncate IS the in-flight
-	// scope's release. A turn that changed nothing canonical still
-	// completes (the empty recovery point is skipped; the journal is
-	// still released). On failure the scope is left open, so the turn
+	// commits the turn's canonical writes together (tagged with turnID so
+	// Reconcile can tell a committed turn from a torn one) and releases
+	// the turn's in-flight scope, journaled content included. A turn that
+	// changed nothing canonical still completes (the empty recovery point
+	// is skipped; the scope is still released). On failure the scope is
+	// left open, so the turn
 	// fails loudly into the ≤1-loss recovery path at next open rather
 	// than half-landing. `reason` is folded into the recovery point's
 	// forensic message (built from event counts, never user content).
 	CommitTurn(ctx context.Context, turnID, reason string) error
 
-	// ReleaseTurn releases an ABORTED turn's crash-recovery scope: the
+	// ReleaseTurn releases an ABORTED turn's crash-recovery scope, its
+	// journaled content included, WITHOUT creating a recovery point: the
 	// turn wrote nothing canonical (journal failure, model-consult
-	// failure, stream failure), so there is nothing to make durable —
-	// the content journal is truncated (the scope release)
-	// WITHOUT creating a recovery point. The event log is written
-	// continuously between recovery points, so a logs-only-dirty tree is
-	// the steady operating state, not in-flight debris: releasing
-	// markerless leaves it to be absorbed into the next successful
-	// turn's commit, exactly as recovery's cell-3/logs carve-out already
-	// treats it — and a provider-outage retry loop stops minting one
-	// commit per error. If the tree unexpectedly carries canonical dirt
-	// (a caller bug, or a hand-edit made mid-turn), the adapter falls
-	// back to the full CommitTurn path so torn-looking state is never
+	// failure, stream failure), so there is nothing to make durable. The
+	// event log is not canonical, so lines the aborted turn wrote stay as
+	// written, and a provider-outage retry loop makes no recovery point
+	// per error. If the store unexpectedly carries uncommitted canonical
+	// changes (a caller bug, or a hand-edit made mid-turn), the adapter
+	// commits them as CommitTurn would, so torn-looking state is never
 	// left with its scope released. A scope belonging to a different
 	// turn is refused (ErrConflictingMarker), never released.
 	ReleaseTurn(ctx context.Context, turnID string) error
@@ -473,8 +438,8 @@ type MemoryOps interface {
 	// overwritten with a wrong one.
 	//
 	// ORDERING INVARIANT (load-bearing): call this — and act on the gate's
-	// decision — BEFORE Reconcile. Reconcile is crash recovery and resets
-	// the worktree to a recovery point; running it against a layout this
+	// decision — BEFORE Reconcile. Reconcile is crash recovery and rolls
+	// the store back to a recovery point; running it against a layout this
 	// binary does not understand is exactly the wrong move. The open
 	// sequence is Init → HomeFormat/GateHomeFormat (+ StampHomeFormat) →
 	// Reconcile → LoadSession.
@@ -482,7 +447,7 @@ type MemoryOps interface {
 	// Reading the stamp before Reconcile is safe by construction: the
 	// artifact is written only by Init (touch-if-missing) and by migration,
 	// never on a turn path, so no mid-turn crash can leave it torn — and
-	// the file adapter writes it atomically besides.
+	// its write is atomic besides.
 	HomeFormat(ctx context.Context) (found bool, format int, err error)
 
 	// StampHomeFormat records `format` as the substrate's on-disk revision,
@@ -492,7 +457,7 @@ type MemoryOps interface {
 	// for why that discipline is what makes the pre-Reconcile read safe.
 	//
 	// The write is idempotent, which is what makes it safe to run before
-	// Reconcile: if recovery subsequently rolls the worktree back past an
+	// Reconcile: if recovery subsequently rolls the store back past an
 	// uncommitted stamp, the next open simply re-stamps.
 	StampHomeFormat(ctx context.Context, format int) error
 
@@ -500,14 +465,9 @@ type MemoryOps interface {
 
 	// Init scaffolds the substrate for first-run use. Idempotent: a
 	// second call is safe when the substrate is already initialized.
-	// Folds in store.Init.
 	//
-	// Substrate-internal setup is the adapter's secret. The file
-	// adapter creates the directory layout, runs `git init` on its
-	// home tree, and writes seed files. A SQLite adapter would create
-	// schema; a network adapter might register a tenant. The port
-	// surface doesn't expose any of that — callers just ask for the
-	// substrate to be ready.
+	// Substrate-internal setup is the adapter's secret; callers just ask
+	// for the substrate to be ready.
 	Init(ctx context.Context, opts InitOptions) error
 
 	// Close releases what the adapter holds open on the substrate. Nothing
@@ -519,7 +479,7 @@ type MemoryOps interface {
 	// against its integrity hash, and returns a report. Errors-or-drift in the
 	// report drive non-zero exit codes; the returned error itself
 	// signals an I/O or programming failure that prevented validation
-	// from completing. The git backend folds in structcheck.Verify.
+	// from completing.
 	Verify(ctx context.Context) (VerifyReport, error)
 
 	// ResolveActiveProject resolves the active project from the
@@ -527,6 +487,6 @@ type MemoryOps interface {
 	// new project rooted there and named for the directory's base name,
 	// else prj_default when no directory is given. It reads nothing
 	// inside the directory. On StepCreated the adapter logs
-	// project.created. Folds in store.ResolveActiveProject.
+	// project.created.
 	ResolveActiveProject(ctx context.Context, hints BootstrapHints) (BootstrapResult, error)
 }

@@ -7,9 +7,7 @@ import "errors"
 // their own file as a self-contained concern, like the archival types.
 //
 // Substrate-agnostic naming policy: the report speaks in abstract
-// recovery outcomes (cells hit, reverted paths, preserved content). The
-// one substrate concession is AdoptCommit — an opaque recovery-point
-// token, the same concession ArchiveResult.CommitHash makes.
+// recovery outcomes (cells hit, reverted paths, preserved content).
 
 // ErrConflictingMarker is wrapped by every adapter refusal caused by an
 // in-flight op marker that belongs to another operation's crash-recovery
@@ -106,9 +104,9 @@ type RecoveryReport struct {
 	// while scanning (forensic; the well-formed records are preserved).
 	TornJournalRecords int
 
-	// AdoptCommit is the recovery point created by the legacy/greenfield
-	// adopt-forward pass (cell 12), or "".
-	AdoptCommit string
+	// Adopted reports whether the legacy/greenfield adopt-forward pass
+	// (cell 12) made the store's pre-existing content a recovery point.
+	Adopted bool
 
 	// DerivedRebuilt reports whether derived state was regenerated (and
 	// the watermark advanced) during this reconcile.
@@ -132,5 +130,5 @@ func (r RecoveryReport) Quiet() bool {
 		len(r.Unrepairable) == 0 &&
 		r.PreservedContentPath == "" &&
 		r.TornJournalRecords == 0 &&
-		r.AdoptCommit == ""
+		!r.Adopted
 }

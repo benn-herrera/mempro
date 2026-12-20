@@ -503,7 +503,6 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	if err != nil {
 		return memops.ArchiveResult{}, fmt.Errorf("fileadapter: archive batch: deletion commit: %w", err)
 	}
-	result.CommitHash = delHash
 	crashpoint.At(cpBatchPostDeletionCommit)
 
 	// (7) STAMP the deletion commit hash into each index entry, then
@@ -548,8 +547,9 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	return result, nil
 }
 
-// RecoverThread restores an archived thread from its deletion commit and
-// re-adds it to the spine.
+// RecoverThread restores an archived thread's directory subtree from the
+// capture commit its archive entry names, verifies the subtree against the
+// entry's tree hash, re-adds it to the spine, and commits the recovery.
 func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.SpineRecord, error) {
 	if err := ctx.Err(); err != nil {
 		return memops.SpineRecord{}, err

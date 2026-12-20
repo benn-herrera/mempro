@@ -889,7 +889,7 @@ func TestCell12_LegacyAdoptForward(t *testing.T) {
 
 	rep := reconcile(t, paths)
 	wantCells(t, rep, Cell12LegacyAdopt, CellMorningInit)
-	if rep.AdoptCommit == "" {
+	if !rep.Adopted {
 		t.Fatal("no adopt commit recorded")
 	}
 	if headHash(t, paths, autogit.Primary) == headBefore {
@@ -992,7 +992,7 @@ func TestCell12_CleanLegacyAdoptsThroughInit(t *testing.T) {
 
 	rep := reconcile(t, paths)
 	wantCells(t, rep, Cell12LegacyAdopt, CellMorningInit)
-	if rep.AdoptCommit == "" {
+	if !rep.Adopted {
 		t.Fatal("no adopt commit recorded")
 	}
 	if got := readHome(t, paths, userMDRel); got != legacy {

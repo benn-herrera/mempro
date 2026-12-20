@@ -9,8 +9,7 @@ import "errors"
 // Substrate-agnostic naming policy: an ArchiveEntry describes the archived
 // thread, never where or how a backend keeps its bytes — the tokens a
 // backend needs to locate and verify them stay in that backend's own
-// archive record. The one substrate-leaking value permitted here is
-// ArchiveResult.CommitHash, an opaque token the port never interprets.
+// archive record.
 
 // ArchiveEntry is the lookup record for a thread that has been moved off
 // the active spine into deep-cold, recoverable storage.
@@ -66,18 +65,15 @@ type ArchiveOutcome struct {
 type ArchiveResult struct {
 	// Outcomes is one entry per requested thread id.
 	Outcomes []ArchiveOutcome `json:"outcomes"`
-	// CommitHash is the deletion commit produced by the batch, or empty if
-	// nothing was archived (no commit made).
-	CommitHash string `json:"commit_hash,omitempty"`
 }
 
 var (
 	// ErrArchiveEntryNotFound is returned when a recovery or lookup
 	// targets a thread id that has no entry in the archive index.
 	ErrArchiveEntryNotFound = errors.New("store: archive entry not found")
-	// ErrArchiveIntegrity is returned when a recovered thread directory's
-	// tree hash does not match the integrity token stored at archival
-	// time — the recovery is aborted and no partial thread reaches the
+	// ErrArchiveIntegrity is returned when a recovered thread's content
+	// does not match the archived thread's integrity hash stored at
+	// archival time — the recovery is aborted and no partial thread reaches the
 	// spine (invariant 2).
 	ErrArchiveIntegrity = errors.New("store: archive integrity check failed")
 )

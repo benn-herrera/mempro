@@ -1098,9 +1098,6 @@ func TestArchiveThreads_Batch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ArchiveThreads: %v", err)
 	}
-	if res.CommitHash == "" {
-		t.Fatal("batch result missing deletion commit hash")
-	}
 
 	archived, skipped := 0, 0
 	for _, o := range res.Outcomes {
@@ -1140,9 +1137,13 @@ func TestArchiveThreads_Batch(t *testing.T) {
 			t.Errorf("index not sorted by thr_id: %q then %q", idx[i-1].ThrID, idx[i].ThrID)
 		}
 	}
+	batchCommit := idx[0].CommitHash
+	if batchCommit == "" {
+		t.Fatal("index entry missing deletion commit hash")
+	}
 	for _, e := range idx {
-		if e.CommitHash != res.CommitHash {
-			t.Errorf("entry %s commit %q != batch commit %q", e.ThrID, e.CommitHash, res.CommitHash)
+		if e.CommitHash != batchCommit {
+			t.Errorf("entry %s commit %q != batch commit %q", e.ThrID, e.CommitHash, batchCommit)
 		}
 	}
 }
@@ -1177,26 +1178,25 @@ func TestArchiveDeterminism_NoWallClockLeak(t *testing.T) {
 	ctx := context.Background()
 
 	seedThread(t, a, "thr_1", "prj_1", "## Turn 1\n\nbody\n")
-	res, err := a.ArchiveThreads(ctx, []string{"thr_1"})
-	if err != nil {
+	if _, err := a.ArchiveThreads(ctx, []string{"thr_1"}); err != nil {
 		t.Fatalf("ArchiveThreads: %v", err)
+	}
+
+	entry, _, err := store.FindArchiveEntry(a.paths, "thr_1")
+	if err != nil {
+		t.Fatalf("FindArchiveEntry: %v", err)
 	}
 
 	repo, err := git.PlainOpen(a.paths.Home)
 	if err != nil {
 		t.Fatalf("PlainOpen: %v", err)
 	}
-	commit, err := repo.CommitObject(plumbing.NewHash(res.CommitHash))
+	commit, err := repo.CommitObject(plumbing.NewHash(entry.CommitHash))
 	if err != nil {
 		t.Fatalf("load deletion commit: %v", err)
 	}
 	if !commit.Author.When.Equal(when) {
 		t.Fatalf("deletion commit author time %v != pinned %v — wall clock leaked", commit.Author.When, when)
-	}
-
-	entry, _, err := store.FindArchiveEntry(a.paths, "thr_1")
-	if err != nil {
-		t.Fatalf("FindArchiveEntry: %v", err)
 	}
 	if entry.ArchivedAt != when.Format(time.RFC3339) {
 		t.Fatalf("ArchivedAt %q != pinned %q", entry.ArchivedAt, when.Format(time.RFC3339))

@@ -681,7 +681,8 @@ func (a *FileAdapter) LoadTrackedDiff(ctx context.Context, threadID, from, to st
 
 // ---------- Bootstrap and verification ----------
 
-// Init scaffolds the substrate for first-run use.
+// Init scaffolds the substrate for first-run use: it creates the directory
+// layout, runs `git init` on the home tree, and writes seed files.
 func (a *FileAdapter) Init(ctx context.Context, opts memops.InitOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err

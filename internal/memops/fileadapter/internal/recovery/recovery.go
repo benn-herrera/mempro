@@ -674,7 +674,7 @@ func adoptLegacy(ctx context.Context, paths store.MemproPaths, rep *memops.Recov
 	if err != nil {
 		return fmt.Errorf("recovery: adopt commit: %w", err)
 	}
-	rep.AdoptCommit = hash
+	rep.Adopted = true
 	logEvent(paths, "adopt", "commit="+hash)
 	return nil
 }

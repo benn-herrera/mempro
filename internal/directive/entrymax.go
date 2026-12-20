@@ -22,9 +22,9 @@ const DefaultEntryMaxChars = 200
 // unreadable, missing key, malformed integer — and returns a finding the
 // caller records as a warning.
 //
-// TODO(phase-2-yaml): replace line-grep with a proper directives
-// loader once we have a YAML parser (or move directive params to TOML
-// per the project's data-format preference).
+// The key is found by line match, not by parsing: only the flat
+// "spine.entry-max-chars: N" line is recognized — a nested YAML form or a
+// quoted value is not — and the first matching line wins wherever it sits.
 func EntryMaxChars(dir string) (int, *memops.VerifyFinding) {
 	loc := filepath.Join(DirName, DefaultsFile)
 	f, err := os.Open(filepath.Join(dir, DefaultsFile))
