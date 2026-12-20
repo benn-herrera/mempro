@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -139,7 +138,8 @@ var historyInserts = []string{
 	`INSERT INTO thread_meta_history (day, prov, id, record) SELECT ?1, prov, id, record FROM thread_meta WHERE seq > ?2 ORDER BY id`,
 	`INSERT INTO excerpts_history (day, prov, thread_id, turn, text) SELECT ?1, prov, thread_id, turn, text FROM excerpts WHERE seq > ?2 ORDER BY thread_id, turn`,
 	`INSERT INTO projects_history (day, prov, id, root_path, record) SELECT ?1, prov, id, root_path, record FROM projects WHERE seq > ?2 ORDER BY id`,
-	`INSERT INTO archive_entries_history (day, prov, thr_id, hash, record) SELECT ?1, prov, thr_id, hash, record FROM archive_entries WHERE seq > ?2 ORDER BY thr_id`,
+	`INSERT INTO archive_entries_history (day, prov, thr_id, hash, record, threads_hid, thread_meta_hid, excerpts_hid)
+		SELECT ?1, prov, thr_id, hash, record, threads_hid, thread_meta_hid, excerpts_hid FROM archive_entries WHERE seq > ?2 ORDER BY thr_id`,
 	`INSERT INTO symbols_history (day, prov, symbol, record) SELECT ?1, prov, symbol, record FROM symbols WHERE seq > ?2 ORDER BY symbol`,
 	`INSERT INTO digests_history (day, prov, project, record) SELECT ?1, prov, project, record FROM digests WHERE seq > ?2 ORDER BY project`,
 }
@@ -420,8 +420,9 @@ func (a *Adapter) ArchiveThreads(ctx context.Context, threadIDs []string) (memop
 
 // archiveIn archives each thread that has a registry record: its current
 // rows written since the last seal enter history as of day (capture before
-// removal), an archive entry records the integrity hash of its records,
-// and its current rows are deleted. Derived tables are rebuilt after.
+// removal), an archive entry records the integrity hash of its records and
+// how far the capture reached in each history table, and its current rows
+// are deleted. Derived tables are rebuilt after.
 func archiveIn(ctx context.Context, q querier, threadIDs []string, day int) ([]archivedThread, []memops.ArchiveOutcome, error) {
 	ids := slices.Compact(slices.Sorted(slices.Values(threadIDs)))
 	since, err := lastSealSeq(ctx, q)
@@ -462,8 +463,14 @@ func archiveIn(ctx context.Context, q querier, threadIDs []string, day int) ([]a
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err := q.ExecContext(ctx, `INSERT INTO archive_entries (thr_id, hash, record) VALUES (?, ?, ?)
-			ON CONFLICT (thr_id) DO UPDATE SET hash = excluded.hash, record = excluded.record`, id, rows.hash(), entry); err != nil {
+		if _, err := q.ExecContext(ctx, `INSERT INTO archive_entries (thr_id, hash, record, threads_hid, thread_meta_hid, excerpts_hid)
+			VALUES (?1, ?2, ?3,
+				(SELECT coalesce(max(hid), 0) FROM threads_history WHERE id = ?1),
+				(SELECT coalesce(max(hid), 0) FROM thread_meta_history WHERE id = ?1),
+				(SELECT coalesce(max(hid), 0) FROM excerpts_history WHERE thread_id = ?1))
+			ON CONFLICT (thr_id) DO UPDATE SET hash = excluded.hash, record = excluded.record,
+				threads_hid = excluded.threads_hid, thread_meta_hid = excluded.thread_meta_hid, excerpts_hid = excluded.excerpts_hid`,
+			id, rows.hash(), entry); err != nil {
 			return nil, nil, fmt.Errorf("archive entry %s: %w", id, err)
 		}
 		for _, stmt := range []string{
@@ -540,51 +547,85 @@ func currentRows(ctx context.Context, q querier, id string) (threadRows, error) 
 	return r, err
 }
 
-// archivedRows reads a thread's latest history rows that are not
-// tombstones: the records it was archived with.
-func archivedRows(ctx context.Context, q querier, id string) (threadRows, error) {
+// archivePositions are an archive entry's record of how far its capture
+// reached: the highest hid in threads_history, thread_meta_history and
+// excerpts_history.
+type archivePositions struct{ threads, meta, excerpts int64 }
+
+// archiveEntryRow is an archive_entries row as an archived-content check
+// reads it.
+type archiveEntryRow struct {
+	id, hash, record string
+	at               archivePositions
+}
+
+// archiveEntryRows returns the archive_entries rows the WHERE clause where
+// selects (all rows when it is empty), by thread id.
+func archiveEntryRows(ctx context.Context, q querier, where string, args ...any) ([]archiveEntryRow, error) {
+	rows, err := q.QueryContext(ctx, `SELECT thr_id, hash, record, threads_hid, thread_meta_hid, excerpts_hid
+		FROM archive_entries `+where+` ORDER BY thr_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []archiveEntryRow
+	for rows.Next() {
+		var e archiveEntryRow
+		if err := rows.Scan(&e.id, &e.hash, &e.record, &e.at.threads, &e.at.meta, &e.at.excerpts); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// archivedRows reads a thread's latest non-tombstone history rows at or
+// below the entry's positions: the records it was archived with, whatever
+// later seals added.
+func archivedRows(ctx context.Context, q querier, id string, at archivePositions) (threadRows, error) {
 	var r threadRows
 	if err := q.QueryRowContext(ctx, `SELECT coalesce((SELECT record FROM threads_history
-		WHERE id = ? AND tombstone = 0 ORDER BY hid DESC LIMIT 1), '')`, id).Scan(&r.record); err != nil {
+		WHERE id = ? AND tombstone = 0 AND hid <= ? ORDER BY hid DESC LIMIT 1), '')`, id, at.threads).Scan(&r.record); err != nil {
 		return r, err
 	}
 	if err := q.QueryRowContext(ctx, `SELECT coalesce((SELECT record FROM thread_meta_history
-		WHERE id = ? AND tombstone = 0 ORDER BY hid DESC LIMIT 1), '')`, id).Scan(&r.meta); err != nil {
+		WHERE id = ? AND tombstone = 0 AND hid <= ? ORDER BY hid DESC LIMIT 1), '')`, id, at.meta).Scan(&r.meta); err != nil {
 		return r, err
 	}
 	var err error
 	r.excerpts, err = queryExcerpts(ctx, q, `SELECT turn, text FROM excerpts_history h
 		WHERE thread_id = ?1 AND tombstone = 0 AND hid = (SELECT max(hid) FROM excerpts_history
-			WHERE thread_id = ?1 AND turn = h.turn AND tombstone = 0)
-		ORDER BY turn`, id)
+			WHERE thread_id = ?1 AND turn = h.turn AND tombstone = 0 AND hid <= ?2)
+		ORDER BY turn`, id, at.excerpts)
 	return r, err
 }
 
-// RecoverThread restores an archived thread from its history rows after
-// checking them against the archive entry's integrity hash, re-inserting
-// it in state wip and stamping the entry recovered.
+// RecoverThread restores an archived thread from the history rows its
+// archival captured after checking them against the archive entry's
+// integrity hash, re-inserting it in state wip and stamping the entry
+// recovered.
 func (a *Adapter) RecoverThread(ctx context.Context, thrID string) (memops.SpineRecord, error) {
 	var rec memops.SpineRecord
 	var project string
 	err := a.write(ctx, "restore", func(q querier) error {
-		var stored, entryRec string
-		err := q.QueryRowContext(ctx, "SELECT hash, record FROM archive_entries WHERE thr_id = ?", thrID).Scan(&stored, &entryRec)
+		entries, err := archiveEntryRows(ctx, q, "WHERE thr_id = ?", thrID)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return memops.ErrArchiveEntryNotFound
-			}
 			return err
 		}
+		if len(entries) == 0 {
+			return memops.ErrArchiveEntryNotFound
+		}
+		stored := entries[0]
 		if _, found, err := findThread(ctx, q, thrID); err != nil {
 			return err
 		} else if found {
 			return fmt.Errorf("thread is in the registry: %w", memops.ErrDuplicateThreadID)
 		}
-		rows, err := archivedRows(ctx, q, thrID)
+		rows, err := archivedRows(ctx, q, thrID, stored.at)
 		if err != nil {
 			return err
 		}
-		if rows.hash() != stored {
+		if rows.hash() != stored.hash {
 			return memops.ErrArchiveIntegrity
 		}
 		meta, err := decode[memops.ThreadMeta](rows.meta)
@@ -602,12 +643,13 @@ func (a *Adapter) RecoverThread(ctx context.Context, thrID string) (memops.Spine
 				return err
 			}
 		}
-		entry, err := decode[memops.ArchiveEntry](entryRec)
+		entry, err := decode[memops.ArchiveEntry](stored.record)
 		if err != nil {
 			return err
 		}
 		entry.RecoveredAt = at
-		if entryRec, err = encode(entry); err != nil {
+		entryRec, err := encode(entry)
+		if err != nil {
 			return err
 		}
 		if _, err := q.ExecContext(ctx, "UPDATE archive_entries SET record = ? WHERE thr_id = ?", entryRec, thrID); err != nil {
@@ -866,18 +908,18 @@ func (a *Adapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 		}
 		verify.CheckSpine(&report, recs, entryMax, known)
 
-		entries, err := keyedRecords(ctx, q, "SELECT thr_id, hash FROM archive_entries")
+		entries, err := archiveEntryRows(ctx, q, "")
 		if err != nil {
 			return err
 		}
-		for _, id := range slices.Sorted(maps.Keys(entries)) {
-			rows, err := archivedRows(ctx, q, id)
+		for _, e := range entries {
+			rows, err := archivedRows(ctx, q, e.id, e.at)
 			if err != nil {
 				return err
 			}
-			if got := rows.hash(); got != entries[id] {
-				report.Errors = append(report.Errors, memops.VerifyFinding{Path: "archive_entries[" + id + "]",
-					Message: fmt.Sprintf("archived thread %s: archived content hashes to %s, entry records %s", id, got, entries[id])})
+			if got := rows.hash(); got != e.hash {
+				report.Errors = append(report.Errors, memops.VerifyFinding{Path: "archive_entries[" + e.id + "]",
+					Message: fmt.Sprintf("archived thread %s: archived content hashes to %s, entry records %s", e.id, got, e.hash)})
 			}
 		}
 		return nil

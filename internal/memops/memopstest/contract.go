@@ -40,6 +40,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("TrackedContentAndDiffs", func(t *testing.T) { trackedContentAndDiffs(t, b) })
 	t.Run("DirectivesReadBack", func(t *testing.T) { directivesReadBack(t, b) })
 	t.Run("ArchiveAndRestore", func(t *testing.T) { archiveAndRestore(t, b) })
+	t.Run("RestoreSealVerify", func(t *testing.T) { restoreSealVerify(t, b) })
 	t.Run("TornTurn", func(t *testing.T) { tornTurn(t, b) })
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
@@ -341,6 +342,51 @@ func archiveAndRestore(t *testing.T, b Backend) {
 	}
 	if !reflect.DeepEqual(after, registry) {
 		t.Errorf("registry changed by a failed restore\n got %+v\nwant %+v", after, registry)
+	}
+}
+
+// restoreSealVerify: a thread archived, restored and sealed the next
+// morning verifies clean, and so does the same thread archived, restored
+// and sealed a second time; the second restore's excerpts read back as
+// written. The hash an archival records covers the rows it archived, so a
+// healthy store verifies clean (SPEC §3.8.1). Fails on an adapter that
+// hashes the thread's latest history rows, which the seal after a restore
+// replaces with the restored ones.
+func restoreSealVerify(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	written := []string{"archived twice", "restored twice: naïve ✓"}
+	id := SeedThread(t, ops, projects[0], written...).Spine.ID
+	for round := 1; round <= 2; round++ {
+		if _, err := ops.ArchiveThreads(ctx, []string{id}); err != nil {
+			t.Fatalf("round %d: ArchiveThreads: %v", round, err)
+		}
+		if _, err := ops.RecoverThread(ctx, id); err != nil {
+			t.Fatalf("round %d: RecoverThread: %v", round, err)
+		}
+		*now = now.AddDate(0, 0, 1)
+		res, err := ops.MaybeDayBarrier(ctx)
+		if err != nil {
+			t.Fatalf("round %d: MaybeDayBarrier: %v", round, err)
+		}
+		if len(res.DaysSealed) == 0 {
+			t.Fatalf("round %d: the morning after the restore sealed no day", round)
+		}
+		rep, err := ops.Verify(ctx)
+		if err != nil {
+			t.Fatalf("round %d: Verify: %v", round, err)
+		}
+		if len(rep.Errors) > 0 {
+			t.Errorf("round %d: Verify after restore and seal reported errors: %+v", round, rep.Errors)
+		}
+	}
+	excerpts, err := ops.LoadThreadExcerpts(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadExcerpts after the second restore: %v", err)
+	}
+	if got := excerptTexts(excerpts); !slices.Equal(got, written) {
+		t.Errorf("excerpts after the second restore: got %q, want %q", got, written)
 	}
 }
 

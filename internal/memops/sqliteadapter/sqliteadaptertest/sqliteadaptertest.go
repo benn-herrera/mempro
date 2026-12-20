@@ -16,16 +16,22 @@ import (
 
 // CorruptArchivedBytes alters the archived bytes of threadID in the store
 // directory dir, so that restoring the thread fails its integrity check.
-// History is insert-only, so it inserts a newer copy of the thread's latest
-// archived excerpt with its text changed; a restore reads that copy.
+// It changes in place the text of the latest archived excerpt row the
+// thread's archive entry covers. History is insert-only, so it first drops
+// the store's excerpts_history_insert_only_update trigger; the store keeps
+// no such guard afterwards.
 func CorruptArchivedBytes(dir, threadID string) error {
 	db, err := sql.Open("sqlite", filepath.Join(dir, sqliteadapter.DBFile))
 	if err != nil {
 		return fmt.Errorf("sqliteadaptertest: %w", err)
 	}
-	res, err := db.Exec(`INSERT INTO excerpts_history (day, prov, thread_id, turn, text)
-		SELECT day, 'sqliteadaptertest', thread_id, turn, text || ' (corrupted)' FROM excerpts_history
-		WHERE thread_id = ? AND tombstone = 0 ORDER BY hid DESC LIMIT 1`, threadID)
+	_, err = db.Exec("DROP TRIGGER excerpts_history_insert_only_update")
+	var res sql.Result
+	if err == nil {
+		res, err = db.Exec(`UPDATE excerpts_history SET text = text || ' (corrupted)'
+			WHERE hid = (SELECT max(h.hid) FROM excerpts_history h JOIN archive_entries e ON e.thr_id = h.thread_id
+				WHERE h.thread_id = ? AND h.tombstone = 0 AND h.hid <= e.excerpts_hid)`, threadID)
+	}
 	if err == nil {
 		var n int64
 		if n, err = res.RowsAffected(); err == nil && n == 0 {

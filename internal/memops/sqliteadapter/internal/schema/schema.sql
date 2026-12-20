@@ -58,12 +58,18 @@ CREATE TABLE projects (
     prov      TEXT NOT NULL DEFAULT ''
 );
 
+-- The *_hid columns are how far the archival's capture reached: the
+-- thread's highest hid in each history table once its rows were captured.
+-- The archived records are the latest non-tombstone rows at or below them.
 CREATE TABLE archive_entries (
-    thr_id TEXT PRIMARY KEY,
-    hash   TEXT NOT NULL, -- SHA-256 over the archived thread's records
-    record TEXT NOT NULL,
-    seq    INTEGER NOT NULL DEFAULT 0,
-    prov   TEXT NOT NULL DEFAULT ''
+    thr_id          TEXT PRIMARY KEY,
+    hash            TEXT NOT NULL, -- SHA-256 over the archived thread's records
+    record          TEXT NOT NULL,
+    threads_hid     INTEGER NOT NULL DEFAULT 0,
+    thread_meta_hid INTEGER NOT NULL DEFAULT 0,
+    excerpts_hid    INTEGER NOT NULL DEFAULT 0,
+    seq             INTEGER NOT NULL DEFAULT 0,
+    prov            TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE symbols ( -- derived
@@ -170,7 +176,7 @@ CREATE TRIGGER archive_entries_written AFTER INSERT ON archive_entries BEGIN
     UPDATE store_state SET seq = seq + 1;
     UPDATE archive_entries SET seq = (SELECT seq FROM store_state), prov = (SELECT prov FROM store_state) WHERE rowid = NEW.rowid;
 END;
-CREATE TRIGGER archive_entries_rewritten AFTER UPDATE OF hash, record ON archive_entries BEGIN
+CREATE TRIGGER archive_entries_rewritten AFTER UPDATE OF hash, record, threads_hid, thread_meta_hid, excerpts_hid ON archive_entries BEGIN
     UPDATE store_state SET seq = seq + 1;
     UPDATE archive_entries SET seq = (SELECT seq FROM store_state), prov = (SELECT prov FROM store_state) WHERE rowid = NEW.rowid;
 END;
@@ -259,9 +265,12 @@ CREATE TABLE archive_entries_history (
     day       INTEGER NOT NULL,
     prov      TEXT NOT NULL,
     tombstone INTEGER NOT NULL DEFAULT 0,
-    thr_id    TEXT NOT NULL,
-    hash      TEXT,
-    record    TEXT
+    thr_id          TEXT NOT NULL,
+    hash            TEXT,
+    record          TEXT,
+    threads_hid     INTEGER,
+    thread_meta_hid INTEGER,
+    excerpts_hid    INTEGER
 );
 CREATE INDEX archive_entries_history_key ON archive_entries_history (thr_id);
 

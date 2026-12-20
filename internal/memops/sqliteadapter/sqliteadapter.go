@@ -314,15 +314,58 @@ func (a *Adapter) HomeFormat(ctx context.Context) (bool, int, error) {
 	return true, int(format.Int64), nil
 }
 
-// StampHomeFormat records format as the home-format revision.
+// archivePositionsFormat is the home-format revision that adds the archive
+// entries' capture positions.
+const archivePositionsFormat = 5
+
+// addArchivePositions brings a store from before archivePositionsFormat to
+// it: archive_entries and archive_entries_history gain the position columns,
+// archive_entries_rewritten fires on them, and each existing entry's
+// positions are filled with its thread's latest non-tombstone rows, which
+// were what its archived content read as before. The fill rewrites every
+// entry, so the next seal records its positions in history.
+const addArchivePositions = `
+ALTER TABLE archive_entries ADD COLUMN threads_hid INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archive_entries ADD COLUMN thread_meta_hid INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archive_entries ADD COLUMN excerpts_hid INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE archive_entries_history ADD COLUMN threads_hid INTEGER;
+ALTER TABLE archive_entries_history ADD COLUMN thread_meta_hid INTEGER;
+ALTER TABLE archive_entries_history ADD COLUMN excerpts_hid INTEGER;
+DROP TRIGGER archive_entries_rewritten;
+CREATE TRIGGER archive_entries_rewritten AFTER UPDATE OF hash, record, threads_hid, thread_meta_hid, excerpts_hid ON archive_entries BEGIN
+    UPDATE store_state SET seq = seq + 1;
+    UPDATE archive_entries SET seq = (SELECT seq FROM store_state), prov = (SELECT prov FROM store_state) WHERE rowid = NEW.rowid;
+END;
+UPDATE archive_entries SET
+    threads_hid = (SELECT coalesce(max(hid), 0) FROM threads_history WHERE id = thr_id AND tombstone = 0),
+    thread_meta_hid = (SELECT coalesce(max(hid), 0) FROM thread_meta_history WHERE id = thr_id AND tombstone = 0),
+    excerpts_hid = (SELECT coalesce(max(hid), 0) FROM excerpts_history WHERE thread_id = thr_id AND tombstone = 0);
+`
+
+// StampHomeFormat records format as the home-format revision. Raising a
+// store from below archivePositionsFormat adds the archive entries' capture
+// positions in the same transaction.
 func (a *Adapter) StampHomeFormat(ctx context.Context, format int) error {
 	if format <= 0 {
 		return fmt.Errorf("sqliteadapter: stamp home format: %d is not a valid revision", format)
 	}
-	return a.write(ctx, "stamp-home-format", func(q querier) error {
+	err := a.write(ctx, "stamp-home-format", func(q querier) error {
+		var onDisk int
+		if err := q.QueryRowContext(ctx, "SELECT coalesce(home_format, 0) FROM store_state").Scan(&onDisk); err != nil {
+			return err
+		}
+		if onDisk < archivePositionsFormat && format >= archivePositionsFormat {
+			if _, err := q.ExecContext(ctx, addArchivePositions); err != nil {
+				return fmt.Errorf("add archive positions: %w", err)
+			}
+		}
 		_, err := q.ExecContext(ctx, "UPDATE store_state SET home_format = ?", format)
 		return err
 	})
+	if err != nil {
+		return fmt.Errorf("sqliteadapter: stamp home format: %w", err)
+	}
+	return nil
 }
 
 // ---------- shared helpers ----------

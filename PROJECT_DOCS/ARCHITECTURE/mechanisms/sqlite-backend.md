@@ -120,15 +120,17 @@ integrity check rolls the seal back and refuses the open, naming the check (SPEC
 1. inserts into history the thread's current rows whose sequence number exceeds the last seal's,
    so its latest values are sealed (capture before removal);
 2. appends an archive entry carrying an integrity hash, SHA-256 over the thread's records in a
-   canonical serialization;
+   canonical serialization, and the capture's positions: the thread's highest row id in each of
+   the registry, metadata and excerpt history tables once its rows are captured;
 3. deletes the thread's current rows, which the removals table records and step 4 of the seal
    turns into tombstones.
 
 An archival outside a day seal (an `ArchiveThreads` call) runs the same steps in its own
 transaction, and labels the history rows it captures with the current clock day.
 
-`RecoverThread` reads the thread's latest history rows before its tombstones and recomputes the
-hash. On a mismatch it refuses (`ErrArchiveIntegrity`); otherwise it re-inserts the rows in state
+`RecoverThread` reads the thread's latest non-tombstone history rows at or below the entry's
+positions, so rows a later seal adds after a restore do not change them, and recomputes the
+hash; `Verify` reads and hashes the same rows. On a mismatch it refuses (`ErrArchiveIntegrity`); otherwise it re-inserts the rows in state
 `wip`. The thread's tracked-file index and content are not restored: they never enter history
 (SPEC §3.9.1), and file content a thread no longer keeps is not mempro's to recover (SPEC §3.8.3).
 The thread restarts with an empty tracked-file index.
@@ -142,7 +144,9 @@ called: timestamps come from `internal/clock`.
 - `Verify` runs `PRAGMA integrity_check` and the shared record checks (`internal/verify`), and
   recomputes every archive entry's integrity hash.
 - The home-format revision is stored in the database and follows the same revision line as the git
-  backend's.
+  backend's. Stamping a store from below revision 5 adds the archive entries' positions in the
+  stamp's transaction, filling each existing entry's with its thread's latest non-tombstone
+  history rows.
 
 **Crash points** are registered at:
 - the journal append;

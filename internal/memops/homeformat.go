@@ -37,11 +37,13 @@ var (
 
 // HomeFormatMigration is one registered step: it reads a home at format
 // From and leaves it at format To. The 1→2, 2→3 and 3→4 steps are
-// restamps only; they change no bytes.
+// restamps only; they change no bytes. 4→5 is the first step that does:
+// the SQLite backend's stamp adds the archive entries' capture positions,
+// and the git backend's stamp is a restamp.
 type HomeFormatMigration struct{ From, To int }
 
 // homeFormatMigrations is the registry of steps, ascending by From.
-var homeFormatMigrations = []HomeFormatMigration{{From: 1, To: 2}, {From: 2, To: 3}, {From: 3, To: 4}}
+var homeFormatMigrations = []HomeFormatMigration{{From: 1, To: 2}, {From: 2, To: 3}, {From: 3, To: 4}, {From: 4, To: 5}}
 
 // HomeFormatDecision is what the caller does next after a successful gate.
 // A non-nil error from GateHomeFormat means REFUSE; a nil error means

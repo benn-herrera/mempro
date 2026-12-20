@@ -35,7 +35,7 @@
 | P29 | landed | expert | persistent | a8fe073a2e29cad1f ae26abf5b3060b333 |  |
 | P26a | landed | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 a1fb55598e93f8ec7 |  |
 | P17a | landed | expert | shipped | a9eaba4cdcfba157c a907ca73ec82e4b1e |  |
-| P30 | in progress | expert | shipped | a264f1f053ebbce95 |  |
+| P30 | landed | expert | shipped | a264f1f053ebbce95 |  |
 | P31 | dispatchable | mechanical | shipped |  |  |
 | P32 | dispatchable | expert | shipped |  |  |
 | P33 | dispatchable | mechanical | shipped |  |  |

@@ -34,8 +34,10 @@ const Substrate = "0.2.11"
 // (files.jsonl, files/); a format-2 home's legacy files.json is removed by
 // its first day barrier. Format 4 drops `remote_urls`,
 // `historical_remote_urls` and `historical_root_paths` from `meta.json`;
-// an older `meta.json` keeps them and they are ignored.
-const CurrentHomeFormat = 4
+// an older `meta.json` keeps them and they are ignored. Format 5 adds, under
+// the SQLite backend, each archive entry's record of how far its archival's
+// history capture reached; the git backend's format 5 is a restamp.
+const CurrentHomeFormat = 5
 
 // UnversionedHomeFormat is the format a home is ASSUMED to be when it
 // carries no format stamp — i.e. a home written before versioning

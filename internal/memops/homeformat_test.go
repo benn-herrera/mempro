@@ -89,17 +89,24 @@ func TestGateHomeFormat(t *testing.T) {
 			want:    HomeFormatDecision{Format: 4, StampFormat: 4, MigratedFrom: 3},
 		},
 		{
-			name:    "older home with no registered step is refused",
+			name:    "format 4 home migrates to 5",
 			found:   true,
 			onDisk:  4,
 			current: 5,
+			want:    HomeFormatDecision{Format: 5, StampFormat: 5, MigratedFrom: 4},
+		},
+		{
+			name:    "older home with no registered step is refused",
+			found:   true,
+			onDisk:  5,
+			current: 6,
 			wantErr: ErrHomeFormatNoMigration,
 		},
 		{
 			name:    "chain breaks partway",
 			found:   true,
 			onDisk:  1,
-			current: 5,
+			current: 6,
 			wantErr: ErrHomeFormatNoMigration,
 		},
 		{
