@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stages a contained opencode + mempro environment under .devpro-temp/<name>/ for a
 # model-in-the-loop session driven through tmux, then preflights it. Run it through
-# `just stage-integration-test <name>`, which supplies the MEMPRO_LIVE_* settings.
+# `just stage-integration-test <name>`, which supplies the MEMPRO_LIVE_* settings and
+# STORE_BACKEND, the staged store's backend (empty: the default).
 #
 # Contained: opencode's config, data (database, logs), state and cache, and the memory
 # store, live under the stage. HOME is left alone so provider setups that read it keep
@@ -22,6 +23,7 @@ readonly CHAT_OUTPUT="${MEMPRO_LIVE_CHAT_OUTPUT:-16384}"
 readonly OPENCODE_TIMEOUT=90
 readonly CAPTURE_RELAY="${REPO}/tools/test/capture_relay.py"
 readonly STAGE_RELAY_ADDR="127.0.0.1:${MEMPRO_CAPTURE_RELAY_PORT:-47830}"
+readonly STORE_BACKEND="${STORE_BACKEND:-}"
 
 function die() {
   printf 'stage-integration-test: %s\n' "$*" >&2
@@ -38,20 +40,29 @@ function check_identifier() {
   [[ "${value}" =~ ^[A-Za-z0-9_][A-Za-z0-9._:@-]*$ ]] || die "${label} '${value}' has characters outside [A-Za-z0-9._:@-]"
 }
 
+# URLs land in JSON unescaped.
+function check_url() {
+  local label="${1}" value="${2}"
+  [[ "${value}" =~ ^https?://[A-Za-z0-9._:/%-]+$ ]] || die "${label} '${value}' is not a plain http(s) URL"
+}
+
 function check_inputs() {
   (( $# == 1 )) || die "usage: stage-integration-test.sh NAME"
   [[ "${1}" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "NAME '${1}' must be one path component of [A-Za-z0-9._-] not starting with '.'"
   local var
-  for var in MEMPRO_LIVE_URL MEMPRO_LIVE_API_KEY MEMPRO_LIVE_PROVIDER MEMPRO_LIVE_CHAT_MODEL MEMPRO_LIVE_EMBEDDING_MODEL; do
+  for var in MEMPRO_LIVE_URL MEMPRO_LIVE_API_KEY MEMPRO_LIVE_PROVIDER MEMPRO_LIVE_CHAT_MODEL MEMPRO_LIVE_EMBEDDING_MODEL \
+    MEMPRO_LIVE_EMBEDDING_PROVIDER MEMPRO_LIVE_EMBEDDING_URL MEMPRO_LIVE_EMBEDDING_API_KEY; do
     [[ -n "${!var:-}" ]] || die "${var} is unset or empty"
   done
   check_identifier MEMPRO_LIVE_PROVIDER "${MEMPRO_LIVE_PROVIDER}"
   check_identifier MEMPRO_LIVE_CHAT_MODEL "${MEMPRO_LIVE_CHAT_MODEL}"
   check_identifier MEMPRO_LIVE_EMBEDDING_MODEL "${MEMPRO_LIVE_EMBEDDING_MODEL}"
+  check_identifier MEMPRO_LIVE_EMBEDDING_PROVIDER "${MEMPRO_LIVE_EMBEDDING_PROVIDER}"
+  [[ -z "${STORE_BACKEND}" ]] || check_identifier STORE_BACKEND "${STORE_BACKEND}"
   [[ "${CHAT_CONTEXT}" =~ ^[0-9]+$ && "${CHAT_OUTPUT}" =~ ^[0-9]+$ ]] || die "MEMPRO_LIVE_CHAT_CONTEXT and MEMPRO_LIVE_CHAT_OUTPUT must be integers"
   [[ "${STAGE_RELAY_ADDR}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || die "MEMPRO_CAPTURE_RELAY_PORT must be a port number"
-  # The URL lands in JSON unescaped.
-  [[ "${MEMPRO_LIVE_URL}" =~ ^https?://[A-Za-z0-9._:/%-]+$ ]] || die "MEMPRO_LIVE_URL '${MEMPRO_LIVE_URL}' is not a plain http(s) URL"
+  check_url MEMPRO_LIVE_URL "${MEMPRO_LIVE_URL}"
+  check_url MEMPRO_LIVE_EMBEDDING_URL "${MEMPRO_LIVE_EMBEDDING_URL}"
   [[ -f "${CAPTURE_RELAY}" ]] || die "capture relay missing: ${CAPTURE_RELAY}"
   [[ -x "${OPENCODE_MEMPRO_BIN}" ]] || die "opencode fork binary not executable: ${OPENCODE_MEMPRO_BIN} (set OPENCODE_MEMPRO_BIN)"
   [[ -x "${MEMPRO_BIN}" ]] || die "${MEMPRO_BIN} missing; run \`just build\`"
@@ -62,15 +73,14 @@ function check_inputs() {
   done
 }
 
-# The key goes to curl on stdin, never on its command line.
+# Checks the endpoint at <base URL> lists <model>. The key goes to curl on stdin, never on
+# its command line.
 function preflight_endpoint() {
-  local url="${MEMPRO_LIVE_URL%/}/models" listing model
-  listing="$(printf 'Authorization: Bearer %s\n' "${MEMPRO_LIVE_API_KEY}" \
+  local url="${1%/}/models" key="${2}" model="${3}" listing
+  listing="$(printf 'Authorization: Bearer %s\n' "${key}" \
     | curl -sS -f --max-time 15 -H @- "${url}")" || die "endpoint ${url} unreachable or refused the key"
-  for model in "${MEMPRO_LIVE_CHAT_MODEL}" "${MEMPRO_LIVE_EMBEDDING_MODEL}"; do
-    grep -qF "\"${model}\"" <<< "${listing}" || die "endpoint ${url} does not list model ${model}"
-  done
-  note "endpoint ${url} reachable; lists ${MEMPRO_LIVE_CHAT_MODEL} and ${MEMPRO_LIVE_EMBEDDING_MODEL}"
+  grep -qF "\"${model}\"" <<< "${listing}" || die "endpoint ${url} does not list model ${model}"
+  note "endpoint ${url} reachable; lists ${model}"
 }
 
 function stage_tree() {
@@ -86,6 +96,34 @@ function stage_tree() {
     -exec cp -Rp {} "${stage}/user-home/.config/opencode/" \;
 }
 
+# The user's config may carry the embedding provider's block commented out: a line that is
+# `/*` alone, directly followed by `"<provider>": {`, through the first `*/` alone after it.
+# The copy drops those two delimiter lines. A provider already declared outside a comment
+# is left as it is.
+function declare_embedding_provider() {
+  local file="${1}" provider="${MEMPRO_LIVE_EMBEDDING_PROVIDER}" count opener closer declared
+  [[ -f "${file}" ]] || die "no ${file} to declare provider ${provider} in"
+  read -r count opener closer declared < <(awk -v want="\"${provider}\": {" '
+    { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line) }
+    !comment && line == want { declared = 1 }
+    prev == "/*" && line == want { count++; opener = NR - 1 }
+    opener && !closer && NR > opener + 1 && line == "*/" { closer = NR }
+    line ~ /^\/\*/ { comment = 1 }
+    comment && line ~ /\*\/$/ { comment = 0 }
+    { prev = line }
+    END { print count + 0, opener + 0, closer + 0, declared + 0 }
+  ' "${file}")
+  if ((declared)); then
+    note "${file} already declares provider ${provider}"
+    return
+  fi
+  ((count == 1 && closer > 0)) \
+    || die "${file} neither declares provider ${provider} nor holds it in one /* */ block opening on the line above \"${provider}\": {"
+  awk -v opener="${opener}" -v closer="${closer}" 'NR != opener && NR != closer' "${file}" > "${file}.tmp"
+  command mv "${file}.tmp" "${file}"
+  note "uncommented provider ${provider} in ${file}"
+}
+
 # The relay's origin with the endpoint's path: opencode's requests reach the relay at the
 # paths they would have used upstream.
 function capture_relay_url() {
@@ -97,7 +135,9 @@ function capture_relay_url() {
 }
 
 # Layered over the copied global config through OPENCODE_CONFIG, which opencode ranks above it;
-# provider settings merge per key, so the copied apiKey stays and baseURL points at the relay.
+# provider settings merge per key, so each copied apiKey stays. The chat provider's baseURL
+# points at the relay; the embedding provider's at its own endpoint, with no relay, since the
+# session's grading reads only chat-completion captures.
 function write_opencode_overlay() {
   local file="${1}" provider="${MEMPRO_LIVE_PROVIDER}"
   cat > "${file}" <<EOF
@@ -109,7 +149,12 @@ function write_opencode_overlay() {
         "${MEMPRO_LIVE_CHAT_MODEL}": {
           "capabilities": { "input": ["text", "image"] },
           "limit": { "context": ${CHAT_CONTEXT}, "output": ${CHAT_OUTPUT} }
-        },
+        }
+      }
+    },
+    "${MEMPRO_LIVE_EMBEDDING_PROVIDER}": {
+      "settings": { "baseURL": "${MEMPRO_LIVE_EMBEDDING_URL}" },
+      "models": {
         "${MEMPRO_LIVE_EMBEDDING_MODEL}": {
           "type": "embedding",
           "package": "@opencode/ai/providers/openai-compatible/embeddings"
@@ -143,7 +188,7 @@ function write_env_sh() {
     printf 'function opencode-mempro() {\n  %q "$@"\n}\n' "${OPENCODE_MEMPRO_BIN}"
     printf '# mempro serve reads its settings from ~/.config/mempro/config.toml, so HOME points into the stage.\n'
     printf 'function mempro-serve() {\n  HOME=%q %q serve "$@"\n}\n' "${uh}" "${MEMPRO_BIN}"
-    printf '# opencode reaches %s only through this relay, which records every exchange under capture/.\n' "${MEMPRO_LIVE_URL}"
+    printf '# opencode reaches the chat endpoint %s only through this relay, which records every exchange under capture/.\n' "${MEMPRO_LIVE_URL}"
     printf 'export CAPTURE_RELAY_ADDR=%q\n' "${STAGE_RELAY_ADDR}"
     printf 'export CAPTURE_RELAY_URL=%q\n' "$(capture_relay_url)"
     printf 'function capture-relay() {\n  command python3 %q --listen %q --upstream %q --out %q "$@"\n}\n' \
@@ -226,11 +271,12 @@ function check_preflight_capture() {
 
 # `opencode models` lists chat models only, and every one-shot command reads its private
 # server's catalog before plugins and providers settle. So one staged server is started,
-# and its model list polled until the chat and embedding models appear. The listing
-# carries provider settings, keys included: it is matched, never printed.
+# and its model list polled until the chat and embedding models appear, each under its own
+# provider. The listing carries provider settings, keys included: it is matched, never printed.
 function preflight_opencode_models() {
   local stage="${1}" log="${1}/preflight-opencode-serve.log" password url deadline
-  local p="${MEMPRO_LIVE_PROVIDER}" chat="${MEMPRO_LIVE_CHAT_MODEL}" embed="${MEMPRO_LIVE_EMBEDDING_MODEL}"
+  local p="${MEMPRO_LIVE_PROVIDER}" chat="${MEMPRO_LIVE_CHAT_MODEL}"
+  local e="${MEMPRO_LIVE_EMBEDDING_PROVIDER}" embed="${MEMPRO_LIVE_EMBEDDING_MODEL}"
   local chats="" embeds=""
   password="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
   trap stop_preflight_processes EXIT
@@ -241,8 +287,8 @@ function preflight_opencode_models() {
   url="$(sed -n 's/^server listening on //p' "${log}")"
   deadline=$((SECONDS + OPENCODE_TIMEOUT))
   until grep -qF "\"id\":\"${chat}\",\"modelID\":\"${chat}\",\"providerID\":\"${p}\"" <<< "${chats}" \
-    && grep -qF "\"id\":\"${embed}\",\"modelID\":\"${embed}\",\"providerID\":\"${p}\"" <<< "${embeds}"; do
-    ((SECONDS < deadline)) || die "staged opencode does not list ${p}/${chat} as chat and ${p}/${embed} as embedding"
+    && grep -qF "\"id\":\"${embed}\",\"modelID\":\"${embed}\",\"providerID\":\"${e}\"" <<< "${embeds}"; do
+    ((SECONDS < deadline)) || die "staged opencode does not list ${p}/${chat} as chat and ${e}/${embed} as embedding"
     sleep 1
     chats="$(OPENCODE_PASSWORD="${password}" timeout 30 "${OPENCODE_MEMPRO_BIN}" api --server "${url}" \
       GET '/api/model?types=chat' < /dev/null)" || die "chat model list request to the staged opencode server failed"
@@ -250,7 +296,7 @@ function preflight_opencode_models() {
       GET '/api/model?types=embedding' < /dev/null)" || die "embedding model list request to the staged opencode server failed"
   done
   stop_preflight_server
-  note "staged opencode lists ${p}/${chat} (chat) and ${p}/${embed} (embedding)"
+  note "staged opencode lists ${p}/${chat} (chat) and ${e}/${embed} (embedding)"
 }
 
 # Every config source opencode reports must sit under user-home/; anything else (the
@@ -282,11 +328,17 @@ function report_agents() {
 function main() {
   check_inputs "$@"
   local stage="${REPO}/.devpro-temp/${1}"
-  preflight_endpoint
+  preflight_endpoint "${MEMPRO_LIVE_URL}" "${MEMPRO_LIVE_API_KEY}" "${MEMPRO_LIVE_CHAT_MODEL}"
+  preflight_endpoint "${MEMPRO_LIVE_EMBEDDING_URL}" "${MEMPRO_LIVE_EMBEDDING_API_KEY}" "${MEMPRO_LIVE_EMBEDDING_MODEL}"
   stage_tree "${stage}"
+  declare_embedding_provider "${stage}/user-home/.config/opencode/opencode.jsonc"
   write_opencode_overlay "${stage}/user-home/opencode-overlay.json"
-  printf '[embedding]\nmodel = "%s/%s"\n' "${MEMPRO_LIVE_PROVIDER}" "${MEMPRO_LIVE_EMBEDDING_MODEL}" \
-    > "${stage}/user-home/.config/mempro/config.toml"
+  {
+    printf '[embedding]\nmodel = "%s/%s"\n' "${MEMPRO_LIVE_EMBEDDING_PROVIDER}" "${MEMPRO_LIVE_EMBEDDING_MODEL}"
+    if [[ -n "${STORE_BACKEND}" ]]; then
+      printf '\n[store]\nbackend = "%s"\n' "${STORE_BACKEND}"
+    fi
+  } > "${stage}/user-home/.config/mempro/config.toml"
   write_env_sh "${stage}" "${stage}/env.sh"
   write_tmux_up "${stage}" "${stage}/tmux-up.command"
 

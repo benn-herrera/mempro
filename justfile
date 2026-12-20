@@ -447,12 +447,19 @@ LIVE_URL := env("MEMPRO_LIVE_URL", "http://reaper.local:4000/v1")
 LIVE_PROVIDER := env("MEMPRO_LIVE_PROVIDER", "reaper")
 LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-Embedding-8B")
 LIVE_CHAT_MODEL := env("MEMPRO_LIVE_CHAT_MODEL", "")
+# The staged session embeds on its own provider, so query embeds do not queue
+# behind chat generation; only stage-integration-test passes these.
+LIVE_EMBEDDING_PROVIDER := env("MEMPRO_LIVE_EMBEDDING_PROVIDER", "imp")
+LIVE_EMBEDDING_URL := env("MEMPRO_LIVE_EMBEDDING_URL", "http://imp.local:4000/v1")
 LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat $HOME/.api_keys/reaper.key)"' \
     + ' MEMPRO_LIVE_URL=' + quote(LIVE_URL) \
     + ' MEMPRO_LIVE_PROVIDER=' + quote(LIVE_PROVIDER) \
     + ' MEMPRO_LIVE_EMBEDDING_MODEL=' + quote(LIVE_EMBEDDING_MODEL) \
     + ' MEMPRO_LIVE_CHAT_MODEL=' + quote(LIVE_CHAT_MODEL)
 DURATION := env_var_or_default("DURATION", "1w")
+# The memory store's backend for the sim and the staged session, by its
+# internal/memops/backend name; empty selects the default backend.
+STORE_BACKEND := env_var_or_default("STORE_BACKEND", "")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
 SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/sim-" + DURATION + ".json"
@@ -480,13 +487,14 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 # Acceptance simulation rung walk (mock by default; see Sim Knobs above).
 sim: build recall-madlibs
     {{ if LIVE_EMBEDDING == "true" { LIVE_ENV } else if LIVE_INFERENCE == "true" { LIVE_ENV } else { "" } }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
-      -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
+      -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }} \
+      -sim.store-backend={{ quote(STORE_BACKEND) }}
 
 # Shared body for sim-baseline and sim-fidelity: one test line, so the two cannot drift.
 _sim-baseline-run mode: build recall-madlibs
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
-      -sim.baseline-{{ mode }}={{ quote(SIM_BASELINE) }}
+      -sim.store-backend={{ quote(STORE_BACKEND) }} -sim.baseline-{{ mode }}={{ quote(SIM_BASELINE) }}
 
 # Runs TestSim alone, live toggles off, and writes its metrics blob to
 # SIM_BASELINE (internal/scenarios/testdata/baselines/sim-<DURATION>.json).
@@ -517,6 +525,7 @@ sim-profile: build recall-madlibs
     @mkdir -p {{ PROFILE_DIR }}
     {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run '^TestSim$' -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding=false -sim.live-inference=false \
+      -sim.store-backend={{ quote(STORE_BACKEND) }} \
       -o {{ PROFILE_DIR }}/sim-{{ DURATION }}.test -cpuprofile {{ PROFILE_DIR }}/sim-{{ DURATION }}.cpu.pprof
 
 B1X4_COMPLETENESS_DURATION := env_var_or_default("B1X4_COMPLETENESS_DURATION", "4d")
@@ -564,12 +573,17 @@ integration-test: build
 recall-returns-evicted-thread: build
     {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test ./internal/memservice -run '^TestRecallReturnsEvictedThread_Live$' -count=1 -v -timeout {{ GOTESTTIMEOUT }}
 
-# Wipes and restages .devpro-temp/NAME/; fails, not skips, when the endpoint LIVE_ENV
-# names is unreachable or the staged opencode loads config from outside the stage.
+# Wipes and restages .devpro-temp/NAME/; fails, not skips, when the chat endpoint LIVE_ENV
+# names or the embedding endpoint LIVE_EMBEDDING_URL is unreachable, or the staged opencode
+# loads config from outside the stage. STORE_BACKEND, when set, is the staged store's backend.
 # Not part of `just test`.
 [doc("Stage a contained opencode + mempro environment under .devpro-temp/NAME/ for a tmux-driven live session")]
 stage-integration-test NAME: build
-    {{ LIVE_ENV }} tools/test/stage-integration-test.sh {{ quote(NAME) }}
+    {{ LIVE_ENV }} \
+      {{ 'MEMPRO_LIVE_EMBEDDING_API_KEY="$(cat "$HOME/.api_keys/"' + quote(LIVE_EMBEDDING_PROVIDER + ".key") + ')"' }} \
+      MEMPRO_LIVE_EMBEDDING_PROVIDER={{ quote(LIVE_EMBEDDING_PROVIDER) }} \
+      MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
+      STORE_BACKEND={{ quote(STORE_BACKEND) }} tools/test/stage-integration-test.sh {{ quote(NAME) }}
 
 # The session-* recipes read a stage while a live session runs against it; each takes the
 # stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger

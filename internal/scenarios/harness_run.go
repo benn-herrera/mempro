@@ -358,16 +358,6 @@ func stepExecTurn(t *testing.T, h *Harness, idx int, label string, step Step) (s
 	return body, elapsed
 }
 
-// Harness-local loose-object keys: git_loose_objects_{pre,post}_gc gauge
-// loose-object accrual at each consolidation — the gc-interplay watch
-// metric (per-turn commits make loose-object growth ~turns/day, and the
-// consolidation gc is the stated hard dependency that bounds it).
-const (
-	metricGitLooseObjectsPre   = "git_loose_objects_pre_gc"
-	metricGitLooseObjectsPost  = "git_loose_objects_post_gc"
-	metricGitLooseObjectsFinal = "final_git_loose_objects"
-)
-
 // stepUpdateEmbeddingIndex keeps the embedding index current: a thread
 // created this turn must be embedded and added to the layer-2 index, or it is
 // structurally unrecallable by embedding for the rest of the run (the

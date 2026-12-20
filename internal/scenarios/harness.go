@@ -512,6 +512,10 @@ type Scenario struct {
 	// persistent test/rundata/<name>/ run home.
 	MetricsPath string
 
+	// StoreBackend names the backend the run's store opens with, as
+	// internal/memops/backend names it; empty selects backend.Default.
+	StoreBackend string
+
 	// HeavyInvariantCadence relaxes per-step invariant firing for long
 	// simulations: when > 0, the heavy invariants (substrate-scale checks —
 	// VerifySpineIntegrity, VerifyIndexFresh, VerifyProjectReferences,

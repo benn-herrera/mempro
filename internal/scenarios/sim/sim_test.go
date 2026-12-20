@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
+	"mempro/internal/memops/backend"
 	"mempro/internal/recall/measure"
 	"mempro/internal/scenarios"
 	"mempro/internal/turn"
@@ -194,6 +196,11 @@ var simBaselineWrite = flag.String("sim.baseline-write", "",
 
 var simBaselineCheck = flag.String("sim.baseline-check", "",
 	"compare the run's metrics blob against the blob at this path")
+
+// simStoreBackend is handed to the harness as Scenario.StoreBackend, whose
+// store open refuses a value that names no backend.
+var simStoreBackend = flag.String("sim.store-backend", "",
+	"the store's backend, by its internal/memops/backend name; empty selects the default")
 
 // parseSimDuration maps the -sim.duration flag value to a span. `1d` is
 // the smoke rung and `1w` is the mock default (the acceptance ladder
@@ -1226,6 +1233,7 @@ func logEventCount(t *testing.T, h *scenarios.Harness, substr string) int {
 // metricsBlob mirrors the stable metrics-blob schema for the
 // fields the rung summary consumes.
 type metricsBlob struct {
+	Labels     map[string]string    `json:"labels"`
 	Counters   map[string]int64     `json:"counters"`
 	Histograms map[string][]float64 `json:"histograms"`
 	Gauges     map[string]float64   `json:"gauges"`
@@ -1285,11 +1293,29 @@ var baselineNoiseKeys = map[string]struct{}{
 	scenarios.MetricStoreBytesFinal:       {},
 }
 
+// baselineSkipKeys returns the keys a baseline comparison leaves out:
+// baselineNoiseKeys always, and scenarios.BackendSpecificMetricKeys when the
+// baseline's and the run's store_backend labels differ. A blob without the
+// label is the default backend's.
+func baselineSkipKeys(wantLabels, gotLabels map[string]string) map[string]struct{} {
+	labeled := func(labels map[string]string) string {
+		if name := labels[scenarios.LabelStoreBackend]; name != "" {
+			return name
+		}
+		return backend.Default
+	}
+	skip := maps.Clone(baselineNoiseKeys)
+	if labeled(wantLabels) != labeled(gotLabels) {
+		maps.Copy(skip, scenarios.BackendSpecificMetricKeys)
+	}
+	return skip
+}
+
 // diffBaselineKeys logs every key of want and got that differs and returns
-// the number of differing keys. Keys in baselineNoiseKeys are left out; every
-// other key is compared with reflect.DeepEqual, so histograms compare
-// element-wise in order, and a key present on one side only differs.
-func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) int {
+// the number of differing keys. Keys in skip are left out; every other key
+// is compared with reflect.DeepEqual, so histograms compare element-wise in
+// order, and a key present on one side only differs.
+func diffBaselineKeys[V any](t *testing.T, kind string, skip map[string]struct{}, want, got map[string]V) int {
 	t.Helper()
 	keys := map[string]struct{}{}
 	for k := range want {
@@ -1300,7 +1326,7 @@ func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) 
 	}
 	sorted := make([]string, 0, len(keys))
 	for k := range keys {
-		if _, noise := baselineNoiseKeys[k]; !noise {
+		if _, skipped := skip[k]; !skipped {
 			sorted = append(sorted, k)
 		}
 	}
@@ -1320,7 +1346,7 @@ func diffBaselineKeys[V any](t *testing.T, kind string, want, got map[string]V) 
 
 // checkMetricsBaseline compares the run's counters, gauges and histograms
 // against the blob at baselinePath, as diffBaselineKeys compares them,
-// leaving out baselineNoiseKeys entirely.
+// leaving out the keys baselineSkipKeys names.
 func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 	t.Helper()
 	want, err := readMetrics(baselinePath)
@@ -1331,9 +1357,10 @@ func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 	if err != nil {
 		t.Fatalf("baseline-check: read run blob %s: %v", runPath, err)
 	}
-	n := diffBaselineKeys(t, "counter", want.Counters, got.Counters) +
-		diffBaselineKeys(t, "gauge", want.Gauges, got.Gauges) +
-		diffBaselineKeys(t, "histogram", want.Histograms, got.Histograms)
+	skip := baselineSkipKeys(want.Labels, got.Labels)
+	n := diffBaselineKeys(t, "counter", skip, want.Counters, got.Counters) +
+		diffBaselineKeys(t, "gauge", skip, want.Gauges, got.Gauges) +
+		diffBaselineKeys(t, "histogram", skip, want.Histograms, got.Histograms)
 	if n > 0 {
 		t.Errorf("baseline-check: %d key(s) differ from %s", n, baselinePath)
 	}
@@ -1341,18 +1368,20 @@ func checkMetricsBaseline(t *testing.T, runPath, baselinePath string) {
 
 func TestDiffBaselineKeys(t *testing.T) {
 	tests := []struct {
-		name      string
-		want, got map[string]any
-		diffs     int
+		name                  string
+		wantLabels, gotLabels map[string]string
+		want, got             map[string]any
+		diffs                 int
 	}{
-		{"identical", map[string]any{"turns": 5, "recall_hits": 3}, map[string]any{"turns": 5, "recall_hits": 3}, 0},
-		{"compared key differs", map[string]any{"turns": 5}, map[string]any{"turns": 6}, 1},
-		{"key only in baseline", map[string]any{"turns": 5}, map[string]any{}, 1},
-		{"key only in run", map[string]any{}, map[string]any{"recall_hits": 3}, 1},
-		{"non-git byte size is compared", map[string]any{"store_bytes": 10}, map[string]any{"store_bytes": 11}, 1},
-		{"histogram order is compared", map[string]any{"slots": []float64{1, 2}}, map[string]any{"slots": []float64{2, 1}}, 1},
+		{"identical", nil, nil, map[string]any{"turns": 5, "recall_hits": 3}, map[string]any{"turns": 5, "recall_hits": 3}, 0},
+		{"compared key differs", nil, nil, map[string]any{"turns": 5}, map[string]any{"turns": 6}, 1},
+		{"key only in baseline", nil, nil, map[string]any{"turns": 5}, map[string]any{}, 1},
+		{"key only in run", nil, nil, map[string]any{}, map[string]any{"recall_hits": 3}, 1},
+		{"non-git byte size is compared", nil, nil, map[string]any{"store_bytes": 10}, map[string]any{"store_bytes": 11}, 1},
+		{"histogram order is compared", nil, nil, map[string]any{"slots": []float64{1, 2}}, map[string]any{"slots": []float64{2, 1}}, 1},
 		{
 			"wall-clock and git byte values are skipped",
+			nil, nil,
 			map[string]any{
 				scenarios.MetricTurnDurationMs: 1, metricRecallQueryLatencyP50: 1,
 				scenarios.MetricDayCommitBytes: 1, scenarios.MetricGitPackedBytesPreGC: 1,
@@ -1363,18 +1392,43 @@ func TestDiffBaselineKeys(t *testing.T) {
 			},
 			0,
 		},
-		{"skipped key present on one side only", map[string]any{scenarios.MetricTurnDurationMs: 1}, map[string]any{}, 0},
-		{"unlisted key matching a noise name is compared", map[string]any{"recall_latency_turns": 1}, map[string]any{"recall_latency_turns": 2}, 1},
+		{"skipped key present on one side only", nil, nil, map[string]any{scenarios.MetricTurnDurationMs: 1}, map[string]any{}, 0},
+		{"unlisted key matching a noise name is compared", nil, nil, map[string]any{"recall_latency_turns": 1}, map[string]any{"recall_latency_turns": 2}, 1},
 		{
 			"each differing key counts once",
+			nil, nil,
 			map[string]any{"turns": 5, "recall_hits": 3, scenarios.MetricTurnDurationMs: 1},
 			map[string]any{"turns": 6, "recall_misses": 1, scenarios.MetricTurnDurationMs: 2},
 			3,
 		},
+		{
+			name:       "backend-specific key is skipped when the backends differ",
+			wantLabels: map[string]string{scenarios.LabelStoreBackend: "another-backend"},
+			gotLabels:  map[string]string{scenarios.LabelStoreBackend: backend.Default},
+			want:       map[string]any{scenarios.MetricPressureGCRuns: 1},
+			got:        map[string]any{scenarios.MetricPressureGCRuns: 2},
+			diffs:      0,
+		},
+		{
+			name:       "backend-specific key is compared when the backends match",
+			wantLabels: map[string]string{scenarios.LabelStoreBackend: backend.Default},
+			gotLabels:  map[string]string{scenarios.LabelStoreBackend: backend.Default},
+			want:       map[string]any{scenarios.MetricPressureGCRuns: 1},
+			got:        map[string]any{scenarios.MetricPressureGCRuns: 2},
+			diffs:      1,
+		},
+		{
+			name:      "unlabeled baseline compares as the default backend",
+			gotLabels: map[string]string{scenarios.LabelStoreBackend: backend.Default},
+			want:      map[string]any{scenarios.MetricPressureGCRuns: 1},
+			got:       map[string]any{scenarios.MetricPressureGCRuns: 2},
+			diffs:     1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if n := diffBaselineKeys(t, "test", tt.want, tt.got); n != tt.diffs {
+			skip := baselineSkipKeys(tt.wantLabels, tt.gotLabels)
+			if n := diffBaselineKeys(t, "test", skip, tt.want, tt.got); n != tt.diffs {
 				t.Errorf("diffBaselineKeys = %d, want %d", n, tt.diffs)
 			}
 		})

@@ -183,6 +183,7 @@ func runSimRung(t *testing.T, label string, d time.Duration, corpus []CorpusSlot
 	sc.RungLabel = label
 	sc.RungSeed = cfg.Seed
 	sc.RungSpan = d
+	sc.StoreBackend = *simStoreBackend
 	sc.Recaller = recaller
 	// Inference-in-loop: when a live chat client is supplied the
 	// harness drives turns against it instead of the scripted mock, and

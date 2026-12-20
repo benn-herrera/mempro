@@ -35,7 +35,11 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	}
 
 	tmp := runDataHome(t, sc.Name)
-	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, tmp)
+	storeBackend := sc.StoreBackend
+	if storeBackend == "" {
+		storeBackend = backend.Default
+	}
+	ops, closeOps := memopstest.OpenInClosable(t, storeBackend, tmp)
 
 	// The project is created as a session in <run home>/harness-default
 	// would create it, at the instant its record carries; the sim clock is
@@ -59,7 +63,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 		mPath = filepath.Join(tmp, sc.Name+".metrics.json")
 	}
 
-	run := metrics.New(map[string]string{"scenario": sc.Name})
+	run := metrics.New(map[string]string{"scenario": sc.Name, LabelStoreBackend: storeBackend})
 	run.Counter(MetricPressureGCRuns, 0)
 
 	// Pin the simulated clock to the Monday-midnight anchor. It is

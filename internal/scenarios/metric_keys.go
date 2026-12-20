@@ -15,7 +15,9 @@ package scenarios
 // Owning the strings here, referenced by BOTH writer and reader, makes a
 // rename a single edit that either updates every reference or fails to compile.
 //
-// SCOPE: only the cross-seam keys live here. Keys declared AND consumed
+// SCOPE: the cross-seam keys live here, and the harness-local keys
+// BackendSpecificMetricKeys names, so the sim's comparator reads them
+// through the set. Keys declared AND consumed
 // entirely within package sim (the perf-decay series — coarse_size /
 // fine_chunks / cosine_ops / latency / flush / hop / depth / coherence) are
 // already single-source within that package and are NOT mirrored here — moving
@@ -214,3 +216,34 @@ const (
 	MetricTagFidelitySpuriousNewTopicRate = "tag_fidelity_spurious_new_topic_rate"
 	MetricTagFidelityAnchorOverlap        = "tag_fidelity_anchor_overlap"
 )
+
+// LabelStoreBackend is the metrics-blob label naming the backend, as
+// internal/memops/backend names it, that the run's store opened with.
+const LabelStoreBackend = "store_backend"
+
+// Harness-local loose-object keys: git_loose_objects_{pre,post}_gc gauge
+// loose-object accrual at each consolidation — the gc-interplay watch
+// metric (per-turn commits make loose-object growth ~turns/day, and the
+// consolidation gc is the stated hard dependency that bounds it).
+const (
+	metricGitLooseObjectsPre   = "git_loose_objects_pre_gc"
+	metricGitLooseObjectsPost  = "git_loose_objects_post_gc"
+	metricGitLooseObjectsFinal = "final_git_loose_objects"
+)
+
+// BackendSpecificMetricKeys are the keys whose values depend on the store's
+// backend: two runs' values are comparable only when their LabelStoreBackend
+// labels match.
+var BackendSpecificMetricKeys = map[string]struct{}{
+	MetricPressureGCRuns:       {},
+	MetricDailyLooseObjects:    {},
+	MetricDailyIndexEntries:    {},
+	MetricGitPackedBytesPreGC:  {},
+	MetricGitPackedBytesPostGC: {},
+	MetricGitDirBytesPreGC:     {},
+	MetricGitDirBytesPostGC:    {},
+	MetricGitDirBytesReclaimed: {},
+	metricGitLooseObjectsPre:   {},
+	metricGitLooseObjectsPost:  {},
+	metricGitLooseObjectsFinal: {},
+}
