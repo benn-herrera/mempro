@@ -3,6 +3,8 @@ package autogit
 import (
 	"fmt"
 	"time"
+
+	"mempro/internal/eventlog"
 )
 
 // Lifecycle-tag naming. A lifecycle tag marks a thread/project life event
@@ -20,12 +22,12 @@ import (
 
 // Tag kinds and events — the greppable vocabulary the barrier derives.
 const (
-	TagKindThread  = "thread"
-	TagKindProject = "project"
+	TagKindThread  = eventlog.LifecycleThread
+	TagKindProject = eventlog.LifecycleProject
 
-	TagEventCreated  = "created"
-	TagEventRetired  = "retired"
-	TagEventArchived = "archived"
+	TagEventCreated  = eventlog.LifecycleCreated
+	TagEventRetired  = eventlog.LifecycleRetired
+	TagEventArchived = eventlog.LifecycleArchived
 )
 
 // tagStampLayout is the RFC3339 instant with its time colons rewritten to

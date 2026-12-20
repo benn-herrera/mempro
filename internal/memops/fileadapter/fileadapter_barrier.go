@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-git/go-git/v5"
 
@@ -234,9 +233,8 @@ func (a *FileAdapter) drainArchivalPressure(ctx context.Context, day int, res *m
 	// pressure the retired population cannot relieve is a standing
 	// condition the long sims must see.
 	if target := len(recs) - memops.ArchiveLowWater; archived < target {
-		_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryArchive, "under-drain",
-			fmt.Sprintf("spine=%d low-water=%d wanted=%d archived=%d retired-exhausted",
-				len(recs)-archived, memops.ArchiveLowWater, target, archived))
+		_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryArchive, memops.ArchiveUnderDrain,
+			memops.UnderDrainDetails(len(recs)-archived, target, archived))
 	}
 	return nil
 }
@@ -290,7 +288,7 @@ func (a *FileAdapter) pruneTrackedFiles(ctx context.Context) error {
 		case out.Skip != "":
 			_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryDedup, "prune-skip", fmt.Sprintf("thr=%s reason=%s", rec.ID, out.Skip))
 		case out.Files > 0:
-			_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryDedup, "pruned", fmt.Sprintf("thr=%s files=%d bytes=%d", rec.ID, out.Files, out.Bytes))
+			_ = eventlog.Log(a.paths.LogsDir, memops.LogCategoryDedup, memops.DedupPruned, memops.PrunedDetails(rec.ID, out.Files, out.Bytes))
 		}
 	}
 	return nil
@@ -727,12 +725,11 @@ func (a *FileAdapter) deriveLifecycleTags(ctx context.Context, day int) {
 		a.logBarrier("tag-error", fmt.Sprintf("day=%d head: %v", day, err))
 		return
 	}
-	cur := autogit.CurrentDay()
-	if cur < day {
-		cur = day
+	events, errs := eventlog.LifecycleEvents(a.paths.LogsDir, day, autogit.CurrentDay())
+	for _, rerr := range errs {
+		a.logBarrier("tag-error", rerr.Error())
 	}
-	lines := a.readLogWindow(day, cur)
-	if len(lines) == 0 {
+	if len(events) == 0 {
 		return
 	}
 	// Archived events target the archival commit (already stamped into the
@@ -746,110 +743,19 @@ func (a *FileAdapter) deriveLifecycleTags(ctx context.Context, day int) {
 		}
 	}
 
-	for _, ln := range lines {
-		ts, event, details, ok := parseLogLine(ln)
-		if !ok {
-			continue
+	for _, ev := range events {
+		commit := target
+		if ev.Event == eventlog.LifecycleArchived {
+			commit = archHash[ev.ID]
 		}
-		var kind, id, ev, commit string
-		switch event {
-		case "thread.created":
-			if autogit.DayIndexOf(ts) != day {
-				continue
-			}
-			kind, ev, commit = autogit.TagKindThread, autogit.TagEventCreated, target
-			id = firstField(details)
-		case "retire.complete":
-			if autogit.DayIndexOf(ts) != day {
-				continue
-			}
-			kind, ev, commit = autogit.TagKindThread, autogit.TagEventRetired, target
-			id = fieldValue(details, "thr=")
-		case "project.created":
-			if autogit.DayIndexOf(ts) != day {
-				continue
-			}
-			kind, ev, commit = autogit.TagKindProject, autogit.TagEventCreated, target
-			id = fieldValue(details, "id=")
-		case "archive.archived":
-			kind, ev = autogit.TagKindThread, autogit.TagEventArchived
-			id = fieldValue(details, "thr=")
-			commit = archHash[id]
-		default:
-			continue
-		}
-		if id == "" || commit == "" {
+		if commit == "" {
 			continue // unmappable line — never guess a target
 		}
-		name := autogit.LifecycleTagName(kind, id, ev, ts)
+		name := autogit.LifecycleTagName(ev.Kind, ev.ID, ev.Event, ev.At)
 		if terr := autogit.Tag(ctx, a.paths, autogit.Primary, name, commit); terr != nil && !errors.Is(terr, git.ErrTagExists) {
 			a.logBarrier("tag-error", fmt.Sprintf("day=%d name=%s: %v", day, name, terr))
 		}
 	}
-}
-
-// readLogWindow returns the tolerant-read lines of every event-log file
-// covering day indices [fromDay, toDay]. A UTC day spans at most two
-// local calendar dates (logs are named by the wall clock), so both
-// candidates per day are read and de-duplicated; the caller scopes by
-// event type / DayIndexOf.
-func (a *FileAdapter) readLogWindow(fromDay, toDay int) []string {
-	loc := clock.Timeline().Location()
-	seen := map[string]struct{}{}
-	var out []string
-	for d := fromDay; d <= toDay; d++ {
-		start := time.Unix(int64(d)*86400, 0)
-		for _, inst := range []time.Time{start.In(loc), start.Add(24*time.Hour - time.Second).In(loc)} {
-			rel := eventlog.DayLogRel(inst)
-			if _, dup := seen[rel]; dup {
-				continue
-			}
-			seen[rel] = struct{}{}
-			lines, _, rerr := eventlog.ReadLinesTolerant(filepath.Join(a.paths.Home, filepath.FromSlash(rel)))
-			if rerr != nil {
-				a.logBarrier("tag-error", fmt.Sprintf("read %s: %v", rel, rerr))
-				continue
-			}
-			out = append(out, lines...)
-		}
-	}
-	return out
-}
-
-// parseLogLine splits an event-log line "<rfc3339> <cat>.<action> [details]".
-func parseLogLine(line string) (ts time.Time, event, details string, ok bool) {
-	parts := strings.SplitN(line, " ", 3)
-	if len(parts) < 2 {
-		return time.Time{}, "", "", false
-	}
-	t, err := time.Parse(time.RFC3339, parts[0])
-	if err != nil {
-		return time.Time{}, "", "", false
-	}
-	if len(parts) == 3 {
-		details = parts[2]
-	}
-	return t, parts[1], details, true
-}
-
-// firstField returns the first whitespace-delimited token of details (the
-// thread id leading a thread.created line).
-func firstField(details string) string {
-	if f := strings.Fields(details); len(f) > 0 {
-		return f[0]
-	}
-	return ""
-}
-
-// fieldValue returns the value of the "prefix<value>" token in details
-// (e.g. fieldValue("thr=thr_9 project=prj_1", "thr=") == "thr_9").
-func fieldValue(details, prefix string) string {
-	for _, f := range strings.Fields(details) {
-		if v, ok := strings.CutPrefix(f, prefix); ok {
-			return v
-		}
-	}
-	return ""
 }
 
 // ---------- completion (the recovery/adapter seam) ----------

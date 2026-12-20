@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 
 	"mempro/internal/memops"
 )
@@ -43,7 +42,7 @@ func LoadProjectMeta(paths MemproPaths, projectID string) (memops.ProjectMeta, e
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if projectID == DefaultProjectID {
-				return memops.ProjectMeta{ID: DefaultProjectID, Name: "default"}, nil
+				return memops.DefaultProjectMeta(), nil
 			}
 			return memops.ProjectMeta{}, fmt.Errorf("load project %s: %w", projectID, memops.ErrProjectNotFound)
 		}
@@ -147,19 +146,7 @@ func FindProjectByPath(paths MemproPaths, absPath string) (memops.ProjectMeta, b
 	return memops.ProjectMeta{}, false, nil
 }
 
-// NextProjectID returns the next available prj_<n> id given the current set
-// of memops.ProjectMeta records — max(existing n) + 1, or "prj_1" if metas is
-// empty. The reserved prj_default id is ignored when computing the maximum.
+// NextProjectID is memops.NextProjectID.
 func NextProjectID(metas []memops.ProjectMeta) string {
-	max := 0
-	for _, m := range metas {
-		n, ok := parseSerialID(m.ID, "prj_")
-		if !ok {
-			continue
-		}
-		if n > max {
-			max = n
-		}
-	}
-	return "prj_" + strconv.Itoa(max+1)
+	return memops.NextProjectID(metas)
 }

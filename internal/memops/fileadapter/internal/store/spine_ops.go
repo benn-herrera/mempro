@@ -3,8 +3,6 @@ package store
 import (
 	"fmt"
 	"sort"
-	"strconv"
-	"strings"
 
 	"mempro/internal/memops"
 )
@@ -148,39 +146,7 @@ func SpineRecordsByProject(paths MemproPaths, projectID string) ([]memops.SpineR
 	return out, nil
 }
 
-// NextThreadID returns the next available thr_<n> id for a spine in the
-// given state — max(existing n) + 1, or "thr_1" if records is empty. Records
-// whose ID does not match ThreadIDPattern are ignored when computing the
-// maximum; this lets the function tolerate (rare) older or hand-edited
-// states without ever returning an ID that collides with an existing one.
+// NextThreadID is memops.NextThreadID.
 func NextThreadID(records []memops.SpineRecord) string {
-	max := 0
-	for _, r := range records {
-		n, ok := parseSerialID(r.ID, "thr_")
-		if !ok {
-			continue
-		}
-		if n > max {
-			max = n
-		}
-	}
-	return "thr_" + strconv.Itoa(max+1)
-}
-
-// parseSerialID extracts the integer suffix of an id like "thr_<n>" or
-// "prj_<n>". Returns (n, true) for valid forms with n >= 1; (0, false)
-// otherwise.
-func parseSerialID(id, prefix string) (int, bool) {
-	if !strings.HasPrefix(id, prefix) {
-		return 0, false
-	}
-	rest := id[len(prefix):]
-	if rest == "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(rest)
-	if err != nil || n < 1 {
-		return 0, false
-	}
-	return n, true
+	return memops.NextThreadID(records)
 }

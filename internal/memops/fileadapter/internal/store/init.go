@@ -123,18 +123,16 @@ func Init(paths MemproPaths, opts InitOptions) error {
 	// Install-shipped templates: rewrite on every init to match the binary.
 	// These are not user content; they are bootstrap snapshots and the point
 	// of re-running init is to refresh them.
-	rewriteFiles := []struct {
-		path    string
-		content string
-	}{
-		{filepath.Join(paths.DirectivesDir, directive.DefaultsFile), seedDefaultsMD},
-		{paths.Readme, seedReadmeMD},
+	if err := writeAlways(paths.Readme, []byte(seedReadmeMD)); err != nil {
+		return fmt.Errorf("init: write %s: %w", filepath.Base(paths.Readme), err)
 	}
-	for _, s := range rewriteFiles {
-		if err := writeAlways(s.path, []byte(s.content)); err != nil {
-			return fmt.Errorf("init: write %s: %w", filepath.Base(s.path), err)
-		}
-		logf("init: wrote %s", s.path)
+	logf("init: wrote %s", paths.Readme)
+	seeded, err := directive.Seed(paths.DirectivesDir)
+	if err != nil {
+		return fmt.Errorf("init: %w", err)
+	}
+	for _, p := range seeded {
+		logf("init: wrote %s", p)
 	}
 
 	// .gitignore is rewrite-with-preservation: the seeded block is
@@ -149,17 +147,6 @@ func Init(paths MemproPaths, opts InitOptions) error {
 	}
 	if changed {
 		logf("init: wrote %s", paths.Gitignore)
-	}
-
-	// Accrual file: preserve if present. user.md holds the user's own
-	// user-wide directives; re-init cannot reconstruct it.
-	userMD := filepath.Join(paths.DirectivesDir, directive.UserFile)
-	createdUserMD, err := writeIfMissing(userMD, []byte(seedUserMD))
-	if err != nil {
-		return fmt.Errorf("init: write %s: %w", filepath.Base(userMD), err)
-	}
-	if createdUserMD {
-		logf("init: wrote %s", userMD)
 	}
 
 	createdPrimary, err := initGit(paths.Home, logf)
@@ -452,59 +439,10 @@ func CommitSignature(repo *git.Repository) *object.Signature {
 	}
 }
 
-// Seed content. Verbatim from the implementation spec for the init step.
-// See Init for the per-file rewrite-vs-preserve policy: install-shipped
-// templates (defaults.md, README.md) are rewritten on every init; the
-// .gitignore seeded block is rewritten with user lines preserved; the
-// accrual file user.md is preserved if present.
-
-const seedDefaultsMD = `---
-scope: defaults
-project: null
-parameters:
-  engagement.decay-turns: 8
-  engagement.decay-time: 7d
-  recall.symbolic-threshold: 0.4
-  recall.cross-project-threshold: 0.5
-  layer.b-top-k: 3
-  layer.budget.percentages:
-    E: 8
-    A1: 8
-    B: 50
-    C: 15
-    current_turn: 15
-  anchors.cap-per-thread: 6
-  history.cap-per-thread: 40
-  spine.entry-max-chars: 200
-  cross-project.digest-per-project-bytes: 150
-  dissect.pressure-threshold: 0.90
-last_modified: 2026-05-09T04:08:00-07:00
-modification_source: install
----
-
-# System defaults
-
-These are the baked-in default parameter values for the mempro runtime.
-Per spec §2.6, user.md and project-scoped overrides take precedence in that
-order; this file is the floor.
-
-This file is install-shipped and rewritten on every ` + "`mempro init`" + `
-to match the binary. Hand-editing is unsupported here — set overrides in
-` + "`user.md`" + ` or project directives instead (see spec §2.6).
-`
-
-const seedUserMD = `---
-scope: user
-project: null
-parameters: {}
-last_modified: 2026-05-09T04:08:00-07:00
-modification_source: install
----
-
-# User directives
-
-This file holds user-wide overrides. See spec §2.6 for precedence rules.
-`
+// Seed content. See Init for the per-file rewrite-vs-preserve policy:
+// README.md is rewritten on every init; the .gitignore seeded block is
+// rewritten with user lines preserved. The directive files are
+// directive.Seed's.
 
 const seedReadmeMD = "# mempro home\n" +
 	"\n" +

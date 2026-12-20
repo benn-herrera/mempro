@@ -11,6 +11,7 @@ import (
 
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/sqliteadapter"
 )
 
 // Table and Key name the config.toml setting that selects the backend:
@@ -22,6 +23,9 @@ const (
 
 // Git names the git-backed file store.
 const Git = "git"
+
+// SQLite names the SQLite store.
+const SQLite = "sqlite"
 
 // Default is the backend a store takes when the setting is absent.
 const Default = Git
@@ -59,7 +63,7 @@ func Open(dir, setting string) (memops.MemoryOps, error) {
 	if want == "" {
 		want = Default
 	}
-	if want != Git {
+	if want != Git && want != SQLite {
 		return nil, fmt.Errorf("[%s] %s = %q names no backend", Table, Key, setting)
 	}
 	found, err := detect(dir)
@@ -68,6 +72,9 @@ func Open(dir, setting string) (memops.MemoryOps, error) {
 	}
 	if found != "" && found != want {
 		return nil, fmt.Errorf("store %s holds a %s store; [%s] %s selects %s", dir, found, Table, Key, want)
+	}
+	if want == SQLite {
+		return sqliteadapter.New(dir, SQLite), nil
 	}
 	return fileadapter.New(dir, Git), nil
 }

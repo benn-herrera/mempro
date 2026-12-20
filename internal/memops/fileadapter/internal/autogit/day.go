@@ -8,17 +8,14 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter/internal/store"
 )
 
-// DayIndexOf is the single-clock day derivation the barrier and the
-// Mempro-Day trailer use: whole UTC calendar days since the Unix
-// epoch. Monotone with the Timeline clock (which the sim slaves to its
-// pinned clock), exact under UTC (no DST), and stable across processes
-// — everything the new-day poll needs. The absolute value is arbitrary;
-// only ordering and per-calendar-day equality are load-bearing.
+// DayIndexOf is memops.DayIndexOf: the day derivation the barrier and
+// the Mempro-Day trailer use.
 func DayIndexOf(t time.Time) int {
-	return int(t.UTC().Unix() / (24 * 60 * 60))
+	return memops.DayIndexOf(t)
 }
 
 // CurrentDay is DayIndexOf(clock.Timeline()) — "which day is it" on the

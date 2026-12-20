@@ -388,14 +388,15 @@ type MemoryOps interface {
 	// swallowed, so there is nothing to return and it can never fail a turn.
 	MaybeGC(ctx context.Context)
 
-	// MaybeDayBarrier is the new-day poll: it seals every
-	// COMPLETED day — strictly before the current clock day — that the
-	// substrate's permanent history has not yet sealed, running one day
-	// barrier per completed day (archival-if-pressure, day-grain
-	// permanent recovery point, per-turn-history rebirth). The poll is
-	// guarded and idempotent: once a day is sealed it can never re-fire
-	// (targets advance strictly forward), so calling it at session open
-	// AND before every turn is cheap — the common call is a no-op.
+	// MaybeDayBarrier is the new-day poll: it seals the day before the
+	// poll's clock day, when no day at or after it is sealed yet, running
+	// one day barrier (archival-if-pressure, day-grain permanent recovery
+	// point, per-turn-history rebirth). Days of a gap since the last seal
+	// are folded into that one seal, so there is at most one day-commit
+	// per day. The poll is guarded and idempotent: once a day is sealed it
+	// can never re-fire (targets advance strictly forward), so calling it
+	// at session open AND before every turn is cheap — the common call is
+	// a no-op.
 	//
 	// The returned result names any threads the barrier's archival drain
 	// removed (the caller evicts them from its in-memory working set)

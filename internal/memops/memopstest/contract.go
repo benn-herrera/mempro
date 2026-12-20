@@ -44,6 +44,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
+	t.Run("TornLogTail", func(t *testing.T) { tornLogTail(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
 
@@ -535,6 +536,48 @@ func daySeal(t *testing.T, b Backend) {
 	}
 	if len(second.DaysSealed) != 0 {
 		t.Errorf("second poll sealed %v again, want none", second.DaysSealed)
+	}
+}
+
+// tornLogTail: a torn final event-log line left by a crash is completed by
+// the next Reconcile, its bytes kept, so the lines written after it stand
+// on their own. Fails on a Reconcile that truncates the fragment or leaves
+// it for the next line to merge into.
+func tornLogTail(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	ops := openReady(t, b.Name, dir)
+	SeedThread(t, ops, projects[0], "before the crash")
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	const fragment = "2026-05-01T12:00:00Z thread.torn-mid-append thr=thr_"
+	path := filepath.Join(dir, filepath.FromSlash(eventlog.DayLogRel(pinnedAt)))
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open day log: %v", err)
+	}
+	if _, err := f.WriteString(fragment); err != nil {
+		t.Fatalf("tear day log: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close day log: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	if _, err := reopened.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if err := reopened.Log(ctx, memops.LogCategorySystem, "after-reconcile", "line"); err != nil {
+		t.Fatalf("Log: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read day log: %v", err)
+	}
+	if !slices.Contains(strings.Split(string(data), "\n"), fragment) {
+		t.Errorf("the torn fragment %q is not a line of its own after Reconcile:\n%s", fragment, data)
 	}
 }
 

@@ -38,7 +38,7 @@ func preserveJournalContent(paths store.MemproPaths, rep *memops.RecoveryReport,
 	}
 	rep.PreservedContentPath = dst
 	rep.PreservedTurn = turnID
-	logEvent(paths, "journal-recovered", fmt.Sprintf("turn=%s records=%d path=%s", turnID, len(records), filepath.Base(dst)))
+	logEvent(paths, memops.RecoveryJournalRecovered, memops.JournalRecoveredDetails(turnID, len(records), filepath.Base(dst)))
 	return nil
 }
 

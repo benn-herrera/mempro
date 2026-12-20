@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"mempro/internal/memops"
 )
 
 // OpKind is the operation class of an in-flight crash-recovery scope.
@@ -23,12 +25,12 @@ import (
 type OpKind string
 
 const (
-	OpTurn       OpKind = "turn"       // a turn is mid-flight (journal→commit window)
-	OpArchival   OpKind = "archival"   // deep-cold archival between turns
-	OpSleep      OpKind = "sleep"      // sleep-cycle consolidation (RebuildTrees, gc)
-	OpRecovery   OpKind = "recovery"   // recovery itself is running (re-entrancy guard)
-	OpBarrier    OpKind = "barrier"    // the day barrier B0-B6; Day carries the target day
-	OpRebaseline OpKind = "rebaseline" // mid-day daily nuke+recreate (re-baseline knob); never touches primary
+	OpTurn       OpKind = memops.ClearedOpTurn // a turn is mid-flight (journal→commit window)
+	OpArchival   OpKind = "archival"           // deep-cold archival between turns
+	OpSleep      OpKind = "sleep"              // sleep-cycle consolidation (RebuildTrees, gc)
+	OpRecovery   OpKind = "recovery"           // recovery itself is running (re-entrancy guard)
+	OpBarrier    OpKind = "barrier"            // the day barrier B0-B6; Day carries the target day
+	OpRebaseline OpKind = "rebaseline"         // mid-day daily nuke+recreate (re-baseline knob); never touches primary
 )
 
 // validOpKinds is the closed set of marker op values. A marker with any

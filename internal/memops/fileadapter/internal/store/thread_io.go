@@ -154,46 +154,17 @@ func LoadThreadFrontmatter(paths MemproPaths, threadID string) (memops.ThreadMet
 	return fm, nil
 }
 
-// ReadThreadBody assembles a thread's body from its turn-excerpts. It
-// reads only the ASSEMBLY window — at most the most-recent
-// ThreadTurnWindow excerpts — of the retained set: retention keeps every
-// excerpt for the chunk recall index, but assembly into context is
-// bounded by the window. Excerpts are read newest-first
-// (highest-numbered first); when byteBudget > 0, reading also stops once
-// the accumulated size reaches the budget, so a caller reads only ~budget
-// worth of recent excerpts. byteBudget <= 0 reads the whole assembly
-// window.
-//
-// The selected excerpts are returned joined in chronological order
-// (oldest→newest) with a blank line between, so the result reads
-// naturally top-to-bottom. A thread with no excerpts yet returns
-// ("", nil).
+// ReadThreadBody assembles a thread's body from its turn-excerpts'
+// assembly window, as memops.ThreadBody assembles it; byteBudget is
+// memops.ThreadBody's.
 func ReadThreadBody(paths MemproPaths, threadID string, byteBudget int) (string, error) {
-	// selected is newest-first; it is reversed for the chronological join.
-	var selected []string
-	total := 0
-	err := ExcerptsNewestFirst(paths, threadID, func(e memops.ThreadExcerpt) bool {
-		text := e.TrimmedText()
-		selected = append(selected, text)
-		total += len(text)
-		return byteBudget <= 0 || total < byteBudget
-	})
+	body, err := memops.ThreadBody(func(yield func(memops.ThreadExcerpt) bool) error {
+		return ExcerptsNewestFirst(paths, threadID, yield)
+	}, byteBudget)
 	if err != nil {
 		return "", fmt.Errorf("read thread body %s: %w", threadID, err)
 	}
-
-	var b strings.Builder
-	b.Grow(total + 2*len(selected))
-	for i := len(selected) - 1; i >= 0; i-- {
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(selected[i])
-	}
-	if b.Len() > 0 {
-		b.WriteByte('\n')
-	}
-	return b.String(), nil
+	return body, nil
 }
 
 // ExcerptsNewestFirst calls yield with each excerpt of a thread's assembly

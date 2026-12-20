@@ -6,6 +6,7 @@ import (
 
 	"mempro/internal/directive"
 	"mempro/internal/eventlog"
+	"mempro/internal/opstate"
 )
 
 // MemproPaths holds the canonical layout of $MEMPRO_HOME.
@@ -59,13 +60,13 @@ func makePaths(home string) MemproPaths {
 		Readme:        filepath.Join(home, "README.md"),
 		HomeVersion:   filepath.Join(home, homeVersionFileName),
 		Gitignore:     filepath.Join(home, ".gitignore"),
-		WorkingSet:    filepath.Join(home, "working-set.json"),
-		RecallCache:   filepath.Join(home, ".recall-cache"),
+		WorkingSet:    opstate.WorkingSetPath(home),
+		RecallCache:   opstate.RecallCacheDir(home),
 
 		OpMarker:         filepath.Join(home, "op-in-progress.json"),
-		TurnJournal:      filepath.Join(home, "turn-journal.jsonl"),
+		TurnJournal:      opstate.JournalPath(home),
 		DerivedWatermark: filepath.Join(home, "derived-watermark"),
-		RecoveryDir:      filepath.Join(home, "recovery"),
+		RecoveryDir:      opstate.RecoveryDir(home),
 		GitDaily:         filepath.Join(home, ".git-daily"),
 	}
 }

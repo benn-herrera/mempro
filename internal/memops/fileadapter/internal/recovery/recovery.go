@@ -226,7 +226,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// Phase 0 — orthogonal log-tail heal (additive, never truncates).
 	// Runs before anything else writes an event line, so a torn tail can
 	// never be merged into.
-	healed, err := healLogTails(paths)
+	healed, err := eventlog.HealTails(paths.LogsDir)
 	if err != nil {
 		return rep, nil, fmt.Errorf("recovery: heal log tails: %w", err)
 	}

@@ -46,13 +46,13 @@ var (
 //
 // Archival event vocabulary on the substrate event log:
 const (
-	archiveLogCategory = "archive"
+	archiveLogCategory = memops.LogCategoryArchive
 	// archiveActionArchived replaces the old archive.simulated-delete line.
 	// It carries bytes= for demand-sizing continuity (the body byte size of
 	// the archived thread's live window). The old archive.warning "NO
 	// recovery path" line is GONE — archival is now genuinely recoverable.
-	archiveActionArchived  = "archived"
-	archiveActionRecovered = "recovered"
+	archiveActionArchived  = memops.ArchiveArchived
+	archiveActionRecovered = memops.ArchiveRecovered
 	// archiveActionRecoveredRecord marks recovery of a DRIFT entry — a thread
 	// archived with an empty TreeHash (no on-disk directory body). Only its
 	// spine record is re-added; nothing is restored from git. A distinct
@@ -539,7 +539,7 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	for _, id := range archivable {
 		c := caps[id]
 		if err := eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionArchived,
-			fmt.Sprintf("thr=%s project=%s bytes=%d", id, c.rec.Project, c.bodySize)); err != nil {
+			memops.ArchivedDetails(id, c.rec.Project, c.bodySize)); err != nil {
 			return memops.ArchiveResult{}, fmt.Errorf("fileadapter: archive batch: log %s: %w", id, err)
 		}
 		result.Outcomes = append(result.Outcomes, memops.ArchiveOutcome{ThrID: id, Archived: true})
@@ -616,52 +616,13 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: load recovered frontmatter: %w", thrID, err)
 	}
 	now := clock.Timeline().Format(time.RFC3339)
-	// Stamp BOTH engagement-recency fields the decay scan reads so a
-	// just-recovered thread cannot immediately decay and close again, and
-	// so the rebuilt spine record does not silently diverge from the restored
-	// frontmatter (a spine↔frontmatter sync violation checkThreads would not
-	// catch — it compares only id/project).
-	//
-	//   - LastEngaged=now is the wall-clock recency signal (turn.decayEligible's
-	//     idle=sysRef-LastEngaged measure); recovery IS activity now, so it
-	//     cannot read as idle-past-decayTime.
-	//   - LastEngagedTurn is the turn-denominated recency the scan reads. This
-	//     adapter is session-agnostic (no current TurnNumber reaches it), so the
-	//     honest value is the frontmatter's own last_engaged_turn — the same
-	//     value written back below, keeping spine and frontmatter in agreement.
-	//     A stored turn from the pre-archival session is > a fresh session's low
-	//     TurnNumber, which decayEligible treats as "prior session, skip the turn
-	//     signal" — exactly the intended no-immediate-retire behavior. Leaving it
-	//     0 (the old bug) reads as "very old this session" and trips decay.
-	//   - AnchorsProjectedAtTurn: the frontmatter carries no dedicated field, so
-	//     the honest watermark is fm.TurnCount — the recovered Anchors reflect
-	//     the projection as of the thread's last owned turn (the createNewThread
-	//     / closure convention: project-at-turn-count). Leaving it 0 would falsely
-	//     read as "anchors never re-projected".
-	rec := memops.SpineRecord{
-		ID:                     thrID,
-		Project:                fm.Project,
-		Anchors:                fm.Anchors,
-		Summary:                fm.Summary,
-		Description:            fm.Description,
-		State:                  memops.ThreadWIP,
-		Created:                fm.Created,
-		LastEngaged:            now,
-		StateChanged:           now,
-		TurnCount:              fm.TurnCount,
-		RecallFires:            fm.RecallFires,
-		LastEngagedTurn:        fm.LastEngagedTurn,
-		AnchorsProjectedAtTurn: fm.TurnCount,
-	}
+	rec, fm := memops.RestoredThread(fm, now)
 	if err := store.AppendSpineRecord(a.paths, rec); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: append spine: %w", thrID, err)
 	}
 
 	// (6) Reflect the recovered state into the thread frontmatter so the spine
 	// and frontmatter agree (state/last_engaged), and keep the cache coherent.
-	fm.State = memops.ThreadWIP
-	fm.LastEngaged = now
-	fm.StateChanged = now
 	if err := store.SaveThreadFrontmatter(a.paths, thrID, fm); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: save frontmatter: %w", thrID, err)
 	}
@@ -689,7 +650,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 	a.resetTurnScope() // the recovery commit's Add(".") absorbed pending entries
 
 	if err := eventlog.Log(a.paths.LogsDir, archiveLogCategory, archiveActionRecovered,
-		fmt.Sprintf("thr=%s project=%s", thrID, rec.Project)); err != nil {
+		memops.RecoveredDetails(thrID, rec.Project)); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: log: %w", thrID, err)
 	}
 

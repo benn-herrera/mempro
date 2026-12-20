@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 // HealTail repairs a torn final line in an append-only log by appending
@@ -48,6 +50,64 @@ func HealTail(path string) error {
 		return fmt.Errorf("eventlog: HealTail fsync %s: %w", path, err)
 	}
 	return nil
+}
+
+// HealTails caps any torn final line in the day logs of logsDir with
+// HealTail and returns the names of the files it healed. Only top-level
+// *.log files are line-oriented; logs/archive/ holds rotated tarballs and
+// is not touched. An absent directory heals nothing.
+func HealTails(logsDir string) ([]string, error) {
+	entries, err := os.ReadDir(logsDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("eventlog: read logs dir: %w", err)
+	}
+	var healed []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		p := filepath.Join(logsDir, e.Name())
+		torn, err := tailIsTorn(p)
+		if err != nil {
+			return healed, err
+		}
+		if !torn {
+			continue
+		}
+		if err := HealTail(p); err != nil {
+			return healed, err
+		}
+		healed = append(healed, e.Name())
+	}
+	return healed, nil
+}
+
+// tailIsTorn reports whether path is non-empty and its last byte is not
+// a newline.
+func tailIsTorn(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("eventlog: open %s: %w", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, fmt.Errorf("eventlog: stat %s: %w", path, err)
+	}
+	if info.Size() == 0 {
+		return false, nil
+	}
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
+		return false, fmt.Errorf("eventlog: read last byte %s: %w", path, err)
+	}
+	return last[0] != '\n', nil
 }
 
 // ReadLinesTolerant reads path and returns its complete lines with the

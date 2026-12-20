@@ -339,25 +339,11 @@ func (a *FileAdapter) ListThreads(ctx context.Context, filter memops.ThreadFilte
 	if filter.Project == "" && len(filter.States) == 0 && filter.SinceTurn <= 0 {
 		return records, nil
 	}
-	stateSet := make(map[memops.ThreadState]struct{}, len(filter.States))
-	for _, s := range filter.States {
-		stateSet[s] = struct{}{}
-	}
 	out := make([]memops.SpineRecord, 0, len(records))
-	for i := range records {
-		r := records[i]
-		if filter.Project != "" && r.Project != filter.Project {
-			continue
+	for _, r := range records {
+		if filter.Match(r) {
+			out = append(out, r)
 		}
-		if len(stateSet) > 0 {
-			if _, ok := stateSet[r.State]; !ok {
-				continue
-			}
-		}
-		if filter.SinceTurn > 0 && r.TurnCount < filter.SinceTurn {
-			continue
-		}
-		out = append(out, r)
 	}
 	return out, nil
 }
@@ -739,8 +725,8 @@ func (a *FileAdapter) ResolveActiveProject(ctx context.Context, hints memops.Boo
 	}
 	if res.Step == memops.StepCreated {
 		a.touchTurnScope(store.ProjectMetaRel(res.Project.ID))
-		details := "id=" + res.Project.ID + " name=" + res.Project.Name
-		if err := a.Log(ctx, memops.LogCategoryProject, "created", details); err != nil {
+		details := memops.ProjectCreatedDetails(res.Project.ID, res.Project.Name)
+		if err := a.Log(ctx, memops.LogCategoryProject, memops.ProjectCreated, details); err != nil {
 			return memops.BootstrapResult{}, fmt.Errorf("fileadapter: resolve active project: %w", err)
 		}
 	}

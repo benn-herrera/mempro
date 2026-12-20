@@ -124,65 +124,6 @@ func logsPreserveDir(paths store.MemproPaths) string {
 	return filepath.Join(paths.RecoveryDir, logsPreserveDirName)
 }
 
-// healLogTails caps any torn final line in the daily event logs with a
-// single newline (eventlog.HealTail — additive, never truncates) and
-// returns the names of the files it healed. Only top-level *.log files
-// are line-oriented; logs/archive/ holds rotated tarballs and is not
-// touched.
-func healLogTails(paths store.MemproPaths) ([]string, error) {
-	entries, err := os.ReadDir(paths.LogsDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read logs dir: %w", err)
-	}
-	var healed []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
-			continue
-		}
-		p := filepath.Join(paths.LogsDir, e.Name())
-		torn, err := tailIsTorn(p)
-		if err != nil {
-			return healed, err
-		}
-		if !torn {
-			continue
-		}
-		if err := eventlog.HealTail(p); err != nil {
-			return healed, err
-		}
-		healed = append(healed, e.Name())
-	}
-	return healed, nil
-}
-
-// tailIsTorn reports whether path is non-empty and its last byte is not
-// a newline.
-func tailIsTorn(path string) (bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return false, fmt.Errorf("stat %s: %w", path, err)
-	}
-	if info.Size() == 0 {
-		return false, nil
-	}
-	last := make([]byte, 1)
-	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
-		return false, fmt.Errorf("read last byte %s: %w", path, err)
-	}
-	return last[0] != '\n', nil
-}
-
 // sweepTmpResidue quarantines atomic-write temp files (tmp-<base>
 // siblings left by store.WriteFileAtomic), UNCONDITIONALLY — see
 // Reconcile phase 1. Scope is the substrate's own residue pattern, not

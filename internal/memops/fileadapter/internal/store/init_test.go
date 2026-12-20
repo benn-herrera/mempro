@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"mempro/internal/directive"
 	"mempro/internal/version"
 )
 
@@ -217,7 +218,7 @@ func TestInitRefreshesShippedTemplates(t *testing.T) {
 		path string
 		want string
 	}{
-		{defaultsPath, seedDefaultsMD},
+		{defaultsPath, directive.DefaultsTemplate},
 		{paths.Readme, seedReadmeMD},
 	}
 	for _, c := range cases {

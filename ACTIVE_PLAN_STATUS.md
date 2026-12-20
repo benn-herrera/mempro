@@ -23,7 +23,7 @@
 | P17 | landed | expert | shipped | a2931f2ef1f935ebd ad1ac7f56ed58f7c7 a6364a82bde3e2499 |  |
 | P18 | landed | expert | shipped | a8680d9ca7f922163 |  |
 | P19 | landed | expert | shipped | adc82d52dc17a9d9b |  |
-| P20 | dispatchable | expert | shipped |  |  |
+| P20 | landed | expert | shipped | adbcf2be652ca6b5a |  |
 | P21 | dispatchable | expert | shipped |  |  |
 | P22 | dispatchable | expert | shipped |  |  |
 | P23 | dispatchable | expert | shipped |  |  |

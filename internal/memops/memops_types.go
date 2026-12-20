@@ -1,6 +1,7 @@
 package memops
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,6 +133,17 @@ type ThreadFilter struct {
 	// >= SinceTurn. Useful for finding recently active threads
 	// without loading every record.
 	SinceTurn int
+}
+
+// Match reports whether r passes the filter.
+func (f ThreadFilter) Match(r SpineRecord) bool {
+	if f.Project != "" && r.Project != f.Project {
+		return false
+	}
+	if len(f.States) > 0 && !slices.Contains(f.States, r.State) {
+		return false
+	}
+	return f.SinceTurn <= 0 || r.TurnCount >= f.SinceTurn
 }
 
 // RecallOptions governs ProposeRecall behavior. Promoted from

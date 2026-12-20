@@ -22,6 +22,10 @@ import "errors"
 // without treating the refusal as a fault.
 var ErrConflictingMarker = errors.New("conflicting in-flight marker")
 
+// ClearedOpTurn is RecoveryReport.ClearedOp for a turn whose scope was
+// open when the store was last closed.
+const ClearedOpTurn = "turn"
+
 // TurnContentKind distinguishes the two per-turn journal appends: the
 // user prompt (journaled before the model call) and the model response
 // (journaled before canonical writes).

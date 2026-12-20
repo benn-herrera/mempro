@@ -12,7 +12,6 @@
 package structcheck
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,10 +36,6 @@ type VerifyOptions struct {
 	Logger func(format string, args ...any)
 }
 
-// defaultEntryMaxChars is the default for spine.entry-max-chars. Used
-// when directives/defaults.md is missing or unparseable.
-const defaultEntryMaxChars = 200
-
 // Verify walks the canonical state at paths and returns a
 // memops.VerifyReport.
 //
@@ -57,7 +52,7 @@ func Verify(paths store.MemproPaths, opts VerifyOptions) (memops.VerifyReport, e
 
 	report := memops.VerifyReport{}
 
-	entryMax, dirWarn := readEntryMaxChars(paths.DirectivesDir)
+	entryMax, dirWarn := directive.EntryMaxChars(paths.DirectivesDir)
 	if dirWarn != nil {
 		report.Warnings = append(report.Warnings, *dirWarn)
 	}
@@ -365,73 +360,5 @@ func checkProjectMetas(report *memops.VerifyReport, projectsDir string) {
 			continue
 		}
 		verify.CheckProjectMeta(report, loc, name, meta)
-	}
-}
-
-// readEntryMaxChars reads spine.entry-max-chars from
-// directives/defaults.md. Falls back to defaultEntryMaxChars on any
-// failure: missing file, unreadable, missing key, malformed integer. A
-// non-nil Finding is returned on the recoverable parse-fail/missing path
-// so the caller can record a warning. A truly missing file returns (default, nil) — no warning,
-// since first-run scaffolding writes it and its absence is unusual but
-// not actionable from verify.
-//
-// TODO(phase-2-yaml): replace line-grep with a proper directives
-// loader once we have a YAML parser (or move directive params to TOML
-// per the project's data-format preference).
-func readEntryMaxChars(directivesDir string) (int, *memops.VerifyFinding) {
-	defaultsPath := filepath.Join(directivesDir, directive.DefaultsFile)
-	f, err := os.Open(defaultsPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			// Treat missing defaults.md as a warning so the user knows
-			// something is off without failing the check.
-			return defaultEntryMaxChars, &memops.VerifyFinding{
-				Path: filepath.Join(directive.DirName, directive.DefaultsFile),
-				Message: fmt.Sprintf("not found; falling back to default spine.entry-max-chars=%d",
-					defaultEntryMaxChars),
-			}
-		}
-		return defaultEntryMaxChars, &memops.VerifyFinding{
-			Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
-			Message: fmt.Sprintf("open: %v; falling back to default spine.entry-max-chars=%d", err, defaultEntryMaxChars),
-		}
-	}
-	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		const key = "spine.entry-max-chars:"
-		if !strings.HasPrefix(line, key) {
-			continue
-		}
-		raw := strings.TrimSpace(strings.TrimPrefix(line, key))
-		// Strip an optional trailing comment: "200  # default".
-		if hash := strings.Index(raw, "#"); hash >= 0 {
-			raw = strings.TrimSpace(raw[:hash])
-		}
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			return defaultEntryMaxChars, &memops.VerifyFinding{
-				Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
-				Field:   "spine.entry-max-chars",
-				Message: fmt.Sprintf("malformed value %q; falling back to default %d", raw, defaultEntryMaxChars),
-			}
-		}
-		return n, nil
-	}
-	if err := scanner.Err(); err != nil {
-		return defaultEntryMaxChars, &memops.VerifyFinding{
-			Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
-			Message: fmt.Sprintf("scan: %v; falling back to default spine.entry-max-chars=%d", err, defaultEntryMaxChars),
-		}
-	}
-	// Key not found at all — warn and fall back.
-	return defaultEntryMaxChars, &memops.VerifyFinding{
-		Path:    filepath.Join(directive.DirName, directive.DefaultsFile),
-		Field:   "spine.entry-max-chars",
-		Message: fmt.Sprintf("key not present; falling back to default %d", defaultEntryMaxChars),
 	}
 }
