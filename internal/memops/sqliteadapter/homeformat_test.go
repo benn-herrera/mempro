@@ -3,14 +3,17 @@ package sqliteadapter_test
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter"
+	"mempro/internal/version"
 )
 
 // format4Store turns the store in dir back into format 4: the archive
@@ -77,5 +80,29 @@ func TestStampHomeFormatAddsArchivePositions(t *testing.T) {
 	}
 	if _, err := reopened.RecoverThread(ctx, id); err != nil {
 		t.Errorf("RecoverThread after the migration: %v", err)
+	}
+}
+
+// TestHomeFormatOfUnfinishedInit: a database file with no store_state table,
+// as a first Init that failed after creating the file leaves, reads as no
+// store, and the next Init completes it. Fails on a HomeFormat that errors on
+// the missing table, which refuses `mempro init` before it can build the
+// schema.
+func TestHomeFormatOfUnfinishedInit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, sqliteadapter.DBFile), nil, 0o644); err != nil {
+		t.Fatalf("write empty database: %v", err)
+	}
+	a := sqliteadapter.New(dir, backend.SQLite)
+	t.Cleanup(func() { _ = a.Close(ctx) })
+	if found, format, err := a.HomeFormat(ctx); err != nil || found || format != 0 {
+		t.Fatalf("HomeFormat of an unfinished database = (%v, %d, %v), want (false, 0, nil)", found, format, err)
+	}
+	if err := a.Init(ctx, memops.InitOptions{Quiet: true}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if found, format, err := a.HomeFormat(ctx); err != nil || !found || format != version.CurrentHomeFormat {
+		t.Fatalf("HomeFormat after Init = (%v, %d, %v), want (true, %d, nil)", found, format, err, version.CurrentHomeFormat)
 	}
 }

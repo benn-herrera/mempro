@@ -248,8 +248,7 @@ func (a *Adapter) Init(ctx context.Context, opts memops.InitOptions) error {
 		a.db = db
 	}
 	var tables int
-	if err := a.db.QueryRowContext(ctx,
-		"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'store_state'").Scan(&tables); err != nil {
+	if err := a.db.QueryRowContext(ctx, storeStateTables).Scan(&tables); err != nil {
 		return fmt.Errorf("sqliteadapter: init: %w", err)
 	}
 	if tables > 0 {
@@ -298,16 +297,29 @@ func (a *Adapter) Close(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// storeStateTables counts the store_state tables a database holds: one once
+// Init has built the schema, none before.
+const storeStateTables = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'store_state'"
+
 // HomeFormat reads the home-format revision the database holds. A store
-// directory with no database holds no store yet: found=false, no error.
+// directory with no database, or a database with no store_state table (a
+// first Init that failed before its schema committed), holds no store yet:
+// found=false, no error.
 func (a *Adapter) HomeFormat(ctx context.Context) (bool, int, error) {
 	if _, err := os.Stat(a.dbPath()); errors.Is(err, fs.ErrNotExist) {
 		return false, 0, nil
 	}
 	var format sql.NullInt64
+	var tables int
 	err := a.read(ctx, func(q querier) error {
+		if err := q.QueryRowContext(ctx, storeStateTables).Scan(&tables); err != nil || tables == 0 {
+			return err
+		}
 		return q.QueryRowContext(ctx, "SELECT home_format FROM store_state").Scan(&format)
 	})
+	if err == nil && tables == 0 {
+		return false, 0, nil
+	}
 	if err != nil {
 		return false, 0, fmt.Errorf("sqliteadapter: read home format: %w", err)
 	}
