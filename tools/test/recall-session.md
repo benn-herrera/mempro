@@ -34,8 +34,7 @@ which live in `tools/test/recall_session.py` and are named here by ID.
 ### 1. Stage and start
 
 1. Run `MEMPRO_LIVE_CHAT_MODEL=Ornith-1.5-122B just stage-integration-test recall-test < /dev/null > .devpro-temp/recall-session-stage.log 2>&1`.
-   Put `STORE_BACKEND=sqlite` before `just` to stage a SQLite store; unset stages the default git
-   store. If it exits non-zero, quote the failing `stage-integration-test:` line and stop. Staging
+   If it exits non-zero, quote the failing `stage-integration-test:` line and stop. Staging
    fails when one of these is missing:
    - The chat endpoint's key is at `~/.api_keys/reaper.key`.
    - The embedding endpoint (`MEMPRO_LIVE_EMBEDDING_URL`, default `http://imp.local:4000/v1`) is
@@ -164,9 +163,8 @@ undetermined fails. The topic tag is the first tag-form line in the scan window 
 
 To read a thread's registry record by hand, in any window after `. ../env.sh`, run
 `HOME="$STAGE/user-home" <absolute repository root>/bin/mempro thread show thr_1`. `env.sh` sets
-`MEMPRO_HOME` but not `HOME`, and the staged `config.toml` is under the stage's `HOME`. It works
-under either backend; do not read `spine.jsonl` or the git history directly, which exist only
-under the git backend. It exits 2 for an unknown id.
+`MEMPRO_HOME` but not `HOME`, and the staged `config.toml` is under the stage's `HOME`. It exits 2
+for an unknown id.
 
 Use `just session-carries recall-test --text T [--regex] [--entry K]` and
 `just session-history recall-test [--entry K]` to inspect any turn by hand.

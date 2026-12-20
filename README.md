@@ -216,11 +216,8 @@ reads `MEMPRO_SERVICE_ADDR` from opencode's environment.
   model) and its `mempro: setup` line. opencode's log is in `$XDG_DATA_HOME/opencode/log/`, by
   default `~/.local/share/opencode/log/` (`opencode.log`); `opencode debug paths` prints the
   location.
-- Git backend only: each recorded turn is a commit in the day's turn repository:
-  `git --git-dir="$MEMPRO_HOME/.git-daily" log --oneline`
-  ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"). Under either backend,
-  `bin/mempro thread show <thr_id>` prints a thread's registry record
-  ([Other Commands](#other-commands)).
+- `bin/mempro thread show <thr_id>` prints a thread's registry record, and `bin/mempro store days`
+  and `bin/mempro store dump` read the store's history ([Other Commands](#other-commands)).
 
 ### What the demo does not do
 
@@ -259,8 +256,14 @@ provider-config edit and after re-running `mempro init`.
 `bin/mempro` also carries the store-maintenance commands (`index`, `verify`, `archive`,
 `version`); the full command surface: [`SPEC.md`](SPEC.md) §4.1.
 
-`bin/mempro thread show <thr_id>` prints the thread's registry record as one JSONL line, the same
-under either store backend. For an unknown id it exits 2 and names the id:
+`bin/mempro store days` lists the sealed days of permanent history, oldest first, one JSONL line
+per day (index, UTC date, life events); a store with no sealed day prints nothing.
+`bin/mempro store dump [--day YYYY-MM-DD]` prints the store's authoritative records, one JSONL line
+per record naming its kind and key; with `--day`, the records as they stood after that UTC day's
+seal. A day that is not sealed exits 2. Both are reads, safe while `serve` runs.
+
+`bin/mempro thread show <thr_id>` prints the thread's registry record as one JSONL line. For an
+unknown id it exits 2 and names the id:
 
 ```console
 $ bin/mempro thread show thr_nope; echo $?
@@ -312,7 +315,7 @@ just devpro-check-roadmap # ROADMAP.md's ticket layout, as the devpro board read
 just fmt                  # gofmt -w over cmd/ and internal/
 just fmt-check            # fail on gofmt drift
 just cover                # coverage report across all packages
-just bench                # recall hot-path benchmarks (pkg and bench_re arguments)
+just bench <pkg> [bench_re]  # benchmarks of the named package, optionally filtered by regexp
 just sim                  # acceptance simulation (see Sim Knobs)
 just sim-fidelity         # mock sim compared against the committed baseline (see Gates)
 just sim-baseline         # mock sim recorded as the committed baseline
@@ -372,11 +375,6 @@ just sim-tokenceiling-rung                        # live inference, 1 sim-day
 | `LIVE_EMBEDDING` | `true` / `false` (default `false`) | use the real embedder |
 | `LIVE_INFERENCE` | `true` / `false` (default `false`) | use real inference; refused past 1 sim-day |
 | `B1X4_COMPLETENESS_DURATION` | same forms as `DURATION`; default `4d` | span of `sim-completeness-rung` |
-| `STORE_BACKEND` | `git` / `sqlite`; empty (default) selects the default backend | the memory store's backend for the run |
-
-`STORE_BACKEND` is honored by `sim`, `sim-profile`, `sim-baseline`, `sim-fidelity`,
-`sim-completeness-rung`, `sim-tokenceiling-rung` and `stage-integration-test` (where it sets the
-staged store's backend), for example `just STORE_BACKEND=sqlite DURATION=1d sim-fidelity`.
 
 Knobs are `just` variables (`just DURATION=1d sim`; overrides go before the recipe name) or environment variables (`DURATION=1d just
 sim`). Both live toggles use the `reaper` endpoint from `internal/testsupport` (override with
@@ -408,32 +406,26 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) "Module map".
 
 ## Storage Layout
 
-Under the default git backend, memory is plain text in git under `~/.mempro/`. A `sqlite` store is
-one database file, `mempro.db`, in the same directory. Override the directory with `$MEMPRO_HOME`,
+The memory store is one SQLite database file, `mempro.db`, under `~/.mempro/`. Override the directory with `$MEMPRO_HOME`,
 set for `init`, `serve` and the plugin's service alike so all use one store; `--home` is a
 per-invocation testing override, not a setting to rely on.
 The tree: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"; outcomes: [`SPEC.md`](SPEC.md) §2.
 
 ### Backend
 
-`[store] backend` in `~/.config/mempro/config.toml` selects the backend: `"git"` (the default) or
-`"sqlite"` ([`SPEC.md`](SPEC.md) §8.2.2).
+SQLite is the only backend. `[store] backend` in `~/.config/mempro/config.toml` takes one value,
+`"sqlite"`, which is also the default when the setting is absent; any other value makes `init`,
+`serve` and every verb refuse to open the store, naming the value ([`SPEC.md`](SPEC.md) §8.2.2).
 
 ```toml
 [store]
 backend = "sqlite"
 ```
 
-- The setting takes effect when the store is created (`mempro init`).
-- A store keeps the backend it was created with. With the setting absent, `serve` and every verb
-  open the store's own backend.
-- A setting that names the other backend makes `serve` and every verb refuse to open the store,
-  naming both backends. Nothing converts a store from one backend to the other.
-
 ## Crash Recovery
 
 Contract: [`SPEC.md`](SPEC.md) §4.5.8, and §1.6 for turns opencode itself interrupted. Mechanism:
-[`ARCHITECTURE.md`](ARCHITECTURE.md) "Crash recovery and the turn and history repositories".
+[`ARCHITECTURE.md`](ARCHITECTURE.md) "SQLite backend".
 
 ## Status
 
@@ -456,8 +448,5 @@ writes" and "Storage non-negotiables".
 | Package | Author / Org | License | Use |
 |---|---|---|---|
 | `github.com/BurntSushi/toml` | BurntSushi | MIT | `version.toml` parsing |
-| `github.com/go-git/go-git/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit` — automatic git operations on `~/.mempro/` |
-| `github.com/go-git/go-billy/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit`, `internal/memops/fileadapter/internal/store` — filesystem layer under go-git |
-| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver for `internal/memops/sqliteadapter`, the store backend selected by `[store] backend = "sqlite"` |
+| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver for `internal/memops/sqliteadapter`, the memory store |
 | `github.com/spf13/cobra` | Steve Francia | Apache 2.0 | CLI subcommand dispatch (`cmd/`) |
-| `gopkg.in/yaml.v3` | Canonical Ltd. | MIT / Apache 2.0 | Thread frontmatter read/write |
