@@ -12,11 +12,14 @@
   - `just DURATION=1d sim-fidelity`: about 65 s.
   - `just DURATION=1w sim-fidelity` and `just DURATION=28d sim`: no duration is recorded for
     either. Run each in the background, once per package that names it.
+  - `just py-test`: about 6 s.
+  - `just STORE_BACKEND=sqlite DURATION=1d sim-fidelity`: about 25 s.
   - `just docs-check-links`, `just roadmap-check`, `just devpro-check-roadmap` and the
     `devpro-check-design*` recipes: seconds each.
 
   The `just test` and 1d `sim-fidelity` costs were measured for the plan that landed at
-  `253f927`.
+  `253f927`. The `just py-test` and SQLite 1d `sim-fidelity` costs were measured by the session at
+  P29, at `f52f978`.
 - No package edits `ACTIVE_PLAN.md`, `ACTIVE_PLAN_STATUS.md` or `ACTIVE_DESIGN/`.
 - Use the runner targets. The reference search is `git grep -l '<name>' -- '*.go'`
   ([Plan & Execute Process](../PROJECT_DOCS/CONVENTIONS/plan-execute-process/index.md)).
