@@ -445,8 +445,8 @@ writes" and "Storage non-negotiables".
 
 ## Third Party Acknowledgments
 
-| Package | Author / Org | License | Use |
-|---|---|---|---|
-| `github.com/BurntSushi/toml` | BurntSushi | MIT | `version.toml` parsing |
-| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver for `internal/memops/sqliteadapter`, the memory store |
-| `github.com/spf13/cobra` | Steve Francia | Apache 2.0 | CLI subcommand dispatch (`cmd/`) |
+| Package | Author / Org | License |
+|---|---|---|
+| `github.com/BurntSushi/toml` | BurntSushi | MIT |
+| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause |
+| `github.com/spf13/cobra` | Steve Francia | Apache 2.0 |

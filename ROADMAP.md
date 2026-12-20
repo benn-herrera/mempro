@@ -508,6 +508,29 @@ SPEC §3.11 requires a checkpoint after a project is created; the memory service
 
 Concrete, mostly single-package items; independent of the sequence above unless noted.
 
+### The capture relay falls through to IPv6 upstream addresses.
+`tools/test/capture_relay.py` opens a new upstream connection per request through
+`http.client.HTTPConnection`, which resolves the upstream host each time and tries every returned
+address, IPv6 first. The LAN inference endpoints accept only IPv4, so when a lookup of the
+`.local` name returns no usable IPv4 address the relay fails with `No route to host` and every
+chat request in that window returns 502, stalling a live session's turn. The relay resolves the
+upstream for IPv4 only, retries a lookup that returns no IPv4 address a few times within a couple
+of seconds, and then fails with a message naming the missing IPv4 address; it never falls through
+to IPv6. `tools/test/test_capture_relay.py` pins it with a resolver that returns only IPv6. Until
+then, a live session sets `MEMPRO_LIVE_URL` to the endpoint's IPv4 address.
+
+### The capture relay does not record embedding traffic.
+A live session's staged opencode sends embedding requests straight to the embedding endpoint, so a
+recall miss or a slow query embed shows only mempro's own log lines, not the exact input the
+endpoint received or how long the endpoint took. The relay process gains a second listener: chat
+stays on its port and forwards to the chat endpoint, embeddings get their own port and forward to
+the embedding endpoint, and the staged opencode configuration points each provider's `baseURL` at
+its port. Both write to the one `capture/` directory under one sequence, each record naming its
+upstream. Embedding requests are recorded in full; responses are recorded as status, input count,
+vector dimension, token usage and timing, with an optional short hash per vector instead of the
+vectors. Taken up after "The capture relay falls through to IPv6 upstream addresses.", which
+changes the same file.
+
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run
