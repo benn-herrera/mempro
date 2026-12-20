@@ -48,6 +48,7 @@ import (
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/memops/memopstest"
+	"mempro/internal/model"
 	"mempro/internal/turn"
 )
 
@@ -59,8 +60,8 @@ import (
 // for completeness; adding a crashpoint without an entry here fails the gate.
 var crashScenarioCoverage = map[string]string{
 	// W-TURN family — armed here through the real turn pipeline.
-	"turn.postJournalPreCanonical":                 "scenarios.TestCrashMatrix_WTurn",
-	"turn.betweenCanonicalRenames":                 "scenarios.TestCrashMatrix_WTurn (ArmOnHit k-sweep)",
+	"turn.postJournalPreCanonical":                 "scenarios.TestCrashMatrix_WTurn, scenarios.TestCrashMatrix_SQLiteTurn",
+	"turn.betweenCanonicalRenames":                 "scenarios.TestCrashMatrix_WTurn (ArmOnHit k-sweep), scenarios.TestCrashMatrix_SQLiteTurn",
 	"fileadapter.JournalTurn.preAppend":            "scenarios.TestCrashMatrix_WTurn",
 	"fileadapter.CommitTurn.postAddPreCommit":      "scenarios.TestCrashMatrix_WTurn",
 	"fileadapter.CommitTurn.postCommitPreTruncate": "scenarios.TestCrashMatrix_WTurn",
@@ -238,6 +239,20 @@ func storeOpener(t *testing.T, storeBackend, dir string) StoreOpener {
 	}
 }
 
+// threeThreadResponse engages thr_1..thr_3, so turn.betweenCanonicalRenames is
+// crossed three times.
+func threeThreadResponse() model.Response {
+	return NewMockResponseWithTag(
+		[]string{"thr_1", "thr_2", "thr_3"},
+		[]string{"alpha", "beta", "gamma", "probe"},
+		"engaging three threads at once.")
+}
+
+func oneThreadResponse() model.Response {
+	return NewMockResponseWithTag(
+		[]string{"thr_1"}, []string{"alpha", "probe"}, "engaging one thread.")
+}
+
 // TestCrashMatrix_WTurn is the integration-grade W-TURN matrix: it kills a
 // real turn (turn.RunWithInfo) at each turn/journal/commit/atomic-write
 // crashpoint, then models the restart (fresh store open, Reconcile) and runs the
@@ -267,10 +282,7 @@ func TestCrashMatrix_WTurn(t *testing.T) {
 			h := buildThreeThreadHome(t, backend.Default)
 			// Engage all three threads so betweenCanonicalRenames is crossed
 			// three times; the single-fire points still fire at their spot.
-			h.Mock.SetResponse(NewMockResponseWithTag(
-				[]string{"thr_1", "thr_2", "thr_3"},
-				[]string{"alpha", "beta", "gamma", "probe"},
-				"engaging three threads at once."))
+			h.Mock.SetResponse(threeThreadResponse())
 			oracle := SnapshotTurnOracle(t, h.Ops)
 
 			drive := func() {
@@ -402,26 +414,34 @@ func TestCrashMatrix_MorningInit(t *testing.T) {
 // restart and runs the post-recovery suite. A kill before the response is
 // journaled leaves the prompt journaled, and its bytes come back as the
 // recovered-journal artifact; a kill before the prompt is journaled, or
-// after the turn's commit, preserves nothing. Fails on a Reconcile that
-// drops a torn turn's journaled bytes, or one that treats a committed turn
-// as torn.
+// after the turn's commit, preserves nothing. A kill after the response is
+// journaled and before the turn's canonical writes complete (the
+// turn.postJournalPreCanonical and turn.betweenCanonicalRenames rows) rolls
+// the turn back whole and preserves the journal. Fails on a Reconcile that
+// drops a torn turn's journaled bytes, one that treats a committed turn as
+// torn, or a write that commits each turn write on its own after the first
+// (rows k2 and k3 leave a partial turn behind).
 func TestCrashMatrix_SQLiteTurn(t *testing.T) {
 	const prompt = "crash-probe turn"
 	cases := []struct {
 		name      string
 		point     string
 		hit       int // ArmOnHit(hit); 0 ⇒ fire on next crossing
+		response  func() model.Response
 		preserved bool
 	}{
-		{"journalPromptPreAppend", "sqliteadapter.JournalTurn.preAppend", 0, false},
-		{"journalResponsePreAppend", "sqliteadapter.JournalTurn.preAppend", 2, true},
-		{"commitPostCommitPreTruncate", "sqliteadapter.CommitTurn.postCommitPreTruncate", 0, false},
+		{"journalPromptPreAppend", "sqliteadapter.JournalTurn.preAppend", 0, oneThreadResponse, false},
+		{"journalResponsePreAppend", "sqliteadapter.JournalTurn.preAppend", 2, oneThreadResponse, true},
+		{"commitPostCommitPreTruncate", "sqliteadapter.CommitTurn.postCommitPreTruncate", 0, oneThreadResponse, false},
+		{"postJournalPreCanonical", "turn.postJournalPreCanonical", 0, oneThreadResponse, true},
+		{"betweenRenames.k1", "turn.betweenCanonicalRenames", 1, threeThreadResponse, true},
+		{"betweenRenames.k2", "turn.betweenCanonicalRenames", 2, threeThreadResponse, true},
+		{"betweenRenames.k3", "turn.betweenCanonicalRenames", 3, threeThreadResponse, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			h := buildThreeThreadHome(t, backend.SQLite)
-			h.Mock.SetResponse(NewMockResponseWithTag(
-				[]string{"thr_1"}, []string{"alpha", "probe"}, "engaging one thread."))
+			h.Mock.SetResponse(c.response())
 			oracle := SnapshotTurnOracle(t, h.Ops)
 			drive := func() {
 				_, _, _ = turn.RunWithInfo(context.Background(), h.State, nil, prompt, io.Discard)
