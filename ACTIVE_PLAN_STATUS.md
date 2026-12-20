@@ -34,4 +34,4 @@
 | P28 | dispatchable | expert | persistent |  |  |
 | P29 | dispatchable | expert | persistent |  |  |
 | P26a | dispatchable | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 |  |
-| P17a | dispatchable | expert | shipped | a9eaba4cdcfba157c |  |
+| P17a | landed | expert | shipped | a9eaba4cdcfba157c a907ca73ec82e4b1e |  |

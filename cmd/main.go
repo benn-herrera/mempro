@@ -142,7 +142,8 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 // reconciledOps opens the home through openHome — which gates the on-disk
 // format FIRST — and then runs the startup Reconcile before handing the
 // adapter to a CLI verb. Every verb that READS or REBUILDS substrate state
-// must open through here: operating on an unreconciled home would read
+// must open through here — except the diagnostics `version` and `thread
+// show`, which promise to write nothing: operating on an unreconciled home would read
 // torn canonical state back as truth (verify reporting phantom errors,
 // index rebuild baking crash debris into derived files). A Reconcile
 // failure refuses the verb; the recovery marker is left behind so a retry
