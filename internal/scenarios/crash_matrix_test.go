@@ -20,7 +20,8 @@ package scenarios
 //     the turn/journal/commit crashpoints are correctly PLACED — that a real
 //     kill at point X leaves the on-disk state the recovery cells assume —
 //     plus the ≤1-turn-loss-vs-oracle and recall-completeness dimensions the
-//     unit walks omit; and the two morning-init points.
+//     unit walks omit; the two morning-init points; and the SQLite
+//     backend's points, each walked under that backend.
 //
 // crashScenarioCoverage below is the greppable registry the coverage gate
 // enforces: every crashpoint.Register'd name MUST map to the scenario that
@@ -29,13 +30,19 @@ package scenarios
 // registered-point-without-scenario safety net.
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"maps"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
@@ -120,6 +127,14 @@ var crashScenarioCoverage = map[string]string{
 	// state and re-completes idempotently, exercised by the cell fixtures.
 	"recovery.stampRepair.preCommit": "recovery.TestCell9_ReentryAbsorbsStampIntoDaily (idempotent stamp re-drive)",
 	"recovery.adopt.preCommit":       "recovery.TestCell12_VerifyGateRefusesThenRetryConverges (idempotent adopt re-drive)",
+
+	// SQLite backend — each walked under the SQLite backend: the turn points
+	// through the real turn pipeline, the transaction points through the port.
+	"sqliteadapter.JournalTurn.preAppend":            "scenarios.TestCrashMatrix_SQLiteTurn",
+	"sqliteadapter.CommitTurn.postCommitPreTruncate": "scenarios.TestCrashMatrix_SQLiteTurn",
+	"sqliteadapter.MaybeDayBarrier.preCommit":        "scenarios.TestCrashMatrix_SQLiteTransactions",
+	"sqliteadapter.archive.preCommit":                "scenarios.TestCrashMatrix_SQLiteTransactions",
+	"sqliteadapter.RecoverThread.preCommit":          "scenarios.TestCrashMatrix_SQLiteTransactions",
 }
 
 // TestCrashPointCoverageGate is the mechanical coverage gate: it fails the suite if any
@@ -161,6 +176,7 @@ func TestCrashPointCoverageGate(t *testing.T) {
 		"archiveBatch.postStamp",
 		"recovery.done.preMarkerClear",
 		"morninginit.preBaseline",
+		"sqliteadapter.CommitTurn.postCommitPreTruncate",
 	} {
 		if !regSet[want] {
 			t.Errorf("crashpoint %q not registered at gate time — the scenarios package no "+
@@ -169,14 +185,15 @@ func TestCrashPointCoverageGate(t *testing.T) {
 	}
 }
 
-// buildThreeThreadHome runs a fresh scenario that creates thr_1..thr_3 via
-// *new-topic* turns and returns the settled harness, ready for one more
-// (crashing) turn. Each W-TURN case builds its own so the crash always lands
-// on the identical pre-crash baseline.
-func buildThreeThreadHome(t *testing.T) *Harness {
+// buildThreeThreadHome runs a fresh scenario on the named backend that
+// creates thr_1..thr_3 via *new-topic* turns and returns the settled
+// harness, ready for one more (crashing) turn. Each W-TURN case builds its
+// own so the crash always lands on the identical pre-crash baseline.
+func buildThreeThreadHome(t *testing.T, storeBackend string) *Harness {
 	t.Helper()
 	sc := Scenario{
-		Name: "crash-matrix-wturn-base",
+		Name:         "crash-matrix-wturn-base",
+		StoreBackend: storeBackend,
 		Steps: []Step{
 			{
 				UserInput: "first topic",
@@ -207,17 +224,17 @@ func buildThreeThreadHome(t *testing.T) *Harness {
 	if err := h.Ops.Checkpoint(ctx, "crash-matrix settle"); err != nil {
 		t.Fatalf("settle Checkpoint: %v", err)
 	}
-	if _, err := reconcileOnce(storeOpener(t, h.RunHome)); err != nil {
+	if _, err := reconcileOnce(storeOpener(t, storeBackend, h.RunHome)); err != nil {
 		t.Fatalf("settle Reconcile: %v", err)
 	}
 	return h
 }
 
-// storeOpener opens the default backend's store in dir afresh on each
-// call; the end of the test closes each store not already closed.
-func storeOpener(t *testing.T, dir string) StoreOpener {
+// storeOpener opens the named backend's store in dir afresh on each call;
+// the end of the test closes each store not already closed.
+func storeOpener(t *testing.T, storeBackend, dir string) StoreOpener {
 	return func() (memops.MemoryOps, func(context.Context) error) {
-		return memopstest.ReopenClosable(t, backend.Default, dir)
+		return memopstest.ReopenClosable(t, storeBackend, dir)
 	}
 }
 
@@ -247,7 +264,7 @@ func TestCrashMatrix_WTurn(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := buildThreeThreadHome(t)
+			h := buildThreeThreadHome(t, backend.Default)
 			// Engage all three threads so betweenCanonicalRenames is crossed
 			// three times; the single-fire points still fire at their spot.
 			h.Mock.SetResponse(NewMockResponseWithTag(
@@ -263,7 +280,7 @@ func TestCrashMatrix_WTurn(t *testing.T) {
 			if c.hit > 0 {
 				opts = append(opts, crashpoint.ArmOnHit(c.hit))
 			}
-			open := storeOpener(t, h.RunHome)
+			open := storeOpener(t, backend.Default, h.RunHome)
 			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
 
 			// A fresh open of the recovered store; in-memory state is gone.
@@ -294,7 +311,7 @@ func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := buildThreeThreadHome(t)
+			h := buildThreeThreadHome(t, backend.Default)
 			h.Mock.SetResponse(NewMockResponseWithTag(
 				[]string{"thr_1", "thr_2", "thr_3"},
 				[]string{"alpha", "beta", "gamma", "probe"},
@@ -311,7 +328,7 @@ func TestCrashMatrix_WTurnFileEvents(t *testing.T) {
 			if c.hit > 0 {
 				opts = append(opts, crashpoint.ArmOnHit(c.hit))
 			}
-			open := storeOpener(t, h.RunHome)
+			open := storeOpener(t, backend.Default, h.RunHome)
 			RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
 			AssertPostRecovery(t, open, &oracle)
 
@@ -369,7 +386,7 @@ func TestCrashMatrix_MorningInit(t *testing.T) {
 			}
 			// The crash lands inside the benign-morning Reconcile's morning-init;
 			// the restart's Reconcile completes it.
-			open := storeOpener(t, dir)
+			open := storeOpener(t, backend.Default, dir)
 			crashed, closeCrashed := open()
 			drive := func() {
 				_, _ = crashed.Reconcile(ctx)
@@ -378,4 +395,151 @@ func TestCrashMatrix_MorningInit(t *testing.T) {
 			AssertPostRecovery(t, open, nil)
 		})
 	}
+}
+
+// TestCrashMatrix_SQLiteTurn kills a real turn (turn.RunWithInfo) under the
+// SQLite backend at the adapter's turn crash points, then models the
+// restart and runs the post-recovery suite. A kill before the response is
+// journaled leaves the prompt journaled, and its bytes come back as the
+// recovered-journal artifact; a kill before the prompt is journaled, or
+// after the turn's commit, preserves nothing. Fails on a Reconcile that
+// drops a torn turn's journaled bytes, or one that treats a committed turn
+// as torn.
+func TestCrashMatrix_SQLiteTurn(t *testing.T) {
+	const prompt = "crash-probe turn"
+	cases := []struct {
+		name      string
+		point     string
+		hit       int // ArmOnHit(hit); 0 ⇒ fire on next crossing
+		preserved bool
+	}{
+		{"journalPromptPreAppend", "sqliteadapter.JournalTurn.preAppend", 0, false},
+		{"journalResponsePreAppend", "sqliteadapter.JournalTurn.preAppend", 2, true},
+		{"commitPostCommitPreTruncate", "sqliteadapter.CommitTurn.postCommitPreTruncate", 0, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := buildThreeThreadHome(t, backend.SQLite)
+			h.Mock.SetResponse(NewMockResponseWithTag(
+				[]string{"thr_1"}, []string{"alpha", "probe"}, "engaging one thread."))
+			oracle := SnapshotTurnOracle(t, h.Ops)
+			drive := func() {
+				_, _, _ = turn.RunWithInfo(context.Background(), h.State, nil, prompt, io.Discard)
+			}
+			var opts []crashpoint.ArmOption
+			if c.hit > 0 {
+				opts = append(opts, crashpoint.ArmOnHit(c.hit))
+			}
+			open := storeOpener(t, backend.SQLite, h.RunHome)
+			rep := RestartWithCrash(t, h.closeOps, open, c.point, drive, opts...)
+			if got := rep.PreservedContentPath != ""; got != c.preserved {
+				t.Errorf("recovery preserved journaled content: %v, want %v (report %+v)", got, c.preserved, rep)
+			}
+			if c.preserved {
+				data, err := os.ReadFile(rep.PreservedContentPath)
+				if err != nil {
+					t.Fatalf("read recovered journal: %v", err)
+				}
+				if !bytes.Contains(data, []byte(prompt)) {
+					t.Errorf("recovered journal %s lacks the journaled prompt %q", rep.PreservedContentPath, prompt)
+				}
+			}
+			AssertPostRecovery(t, open, &oracle)
+		})
+	}
+}
+
+// TestCrashMatrix_SQLiteTransactions kills the SQLite backend's day seal,
+// archival and restore before their commits, through the port: crash,
+// close, reopen, Reconcile, then the post-recovery suite. After it the
+// registry and the archive entries read as they did before the operation,
+// and the operation run again completes, the seal sealing the day exactly
+// once. Fails on a seal, archival or restore that writes outside its
+// transaction.
+func TestCrashMatrix_SQLiteTransactions(t *testing.T) {
+	ctx := context.Background()
+	seeded := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name  string
+		point string
+		// archived archives the thread before the operation runs.
+		archived bool
+		// op runs the operation on the thread and reports whether it
+		// completed.
+		op func(ops memops.MemoryOps, id string) error
+	}{
+		{"daySeal", "sqliteadapter.MaybeDayBarrier.preCommit", false, func(ops memops.MemoryOps, _ string) error {
+			res, err := ops.MaybeDayBarrier(ctx)
+			if err != nil {
+				return err
+			}
+			if want := []int{memops.DayIndexOf(seeded)}; !slices.Equal(res.DaysSealed, want) {
+				return fmt.Errorf("sealed %v, want %v", res.DaysSealed, want)
+			}
+			return nil
+		}},
+		{"archive", "sqliteadapter.archive.preCommit", false, func(ops memops.MemoryOps, id string) error {
+			res, err := ops.ArchiveThreads(ctx, []string{id})
+			if err != nil {
+				return err
+			}
+			if len(res.Outcomes) != 1 || !res.Outcomes[0].Archived {
+				return fmt.Errorf("outcomes %+v, want %s archived", res.Outcomes, id)
+			}
+			return nil
+		}},
+		{"restore", "sqliteadapter.RecoverThread.preCommit", true, func(ops memops.MemoryOps, id string) error {
+			_, err := ops.RecoverThread(ctx, id)
+			return err
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			now := seeded
+			t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
+			dir := t.TempDir()
+			ops, closeOps := memopstest.OpenInClosable(t, backend.SQLite, dir)
+			id := memopstest.SeedThread(t, ops, memops.DefaultProjectID, "first", "second").Spine.ID
+			memopstest.SeedThread(t, ops, memops.DefaultProjectID, "other")
+			if c.archived {
+				if _, err := ops.ArchiveThreads(ctx, []string{id}); err != nil {
+					t.Fatalf("ArchiveThreads %s: %v", id, err)
+				}
+			}
+			// The morning after the seeded day, when its seal is due.
+			now = seeded.Add(21 * time.Hour)
+			recsBefore, entriesBefore := registryAndArchive(t, ops)
+			oracle := SnapshotTurnOracle(t, ops)
+			open := storeOpener(t, backend.SQLite, dir)
+			RestartWithCrash(t, closeOps, open, c.point, func() { _ = c.op(ops, id) })
+			AssertPostRecovery(t, open, &oracle)
+
+			reopened, _ := open()
+			recs, entries := registryAndArchive(t, reopened)
+			if !reflect.DeepEqual(recs, recsBefore) {
+				t.Errorf("registry changed by an operation killed before its commit\n got %+v\nwant %+v", recs, recsBefore)
+			}
+			if !reflect.DeepEqual(entries, entriesBefore) {
+				t.Errorf("archive entries changed by an operation killed before its commit\n got %+v\nwant %+v", entries, entriesBefore)
+			}
+			if err := c.op(reopened, id); err != nil {
+				t.Errorf("%s run again after recovery: %v", c.name, err)
+			}
+		})
+	}
+}
+
+// registryAndArchive reads the thread registry and the archive entries.
+func registryAndArchive(t *testing.T, ops memops.MemoryOps) ([]memops.SpineRecord, []memops.ArchiveEntry) {
+	t.Helper()
+	ctx := context.Background()
+	recs, err := ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	entries, err := ops.ListArchivedThreads(ctx)
+	if err != nil {
+		t.Fatalf("ListArchivedThreads: %v", err)
+	}
+	return recs, entries
 }

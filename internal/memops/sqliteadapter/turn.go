@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"mempro/internal/atomicfile"
+	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
@@ -21,6 +22,11 @@ import (
 // record names the turn.
 
 func (a *Adapter) journal() string { return opstate.JournalPath(a.dir) }
+
+var (
+	cpJournalPreAppend = crashpoint.Register("sqliteadapter.JournalTurn.preAppend")
+	cpCommitPostCommit = crashpoint.Register("sqliteadapter.CommitTurn.postCommitPreTruncate")
+)
 
 // checkTurnScope refuses a turn verb while the journal belongs to another
 // turn.
@@ -69,6 +75,7 @@ func (a *Adapter) JournalTurn(ctx context.Context, turnID string, kind memops.Tu
 	if err := a.checkTurnScope(turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: JournalTurn %s: %w", turnID, err)
 	}
+	crashpoint.At(cpJournalPreAppend)
 	if err := opstate.AppendJournal(a.journal(), turnID, journalKind, content); err != nil {
 		return fmt.Errorf("sqliteadapter: JournalTurn: %w", err)
 	}
@@ -94,6 +101,7 @@ func (a *Adapter) CommitTurn(ctx context.Context, turnID, reason string) error {
 	if err := a.commitTx(ctx, turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: CommitTurn %s: %w", turnID, err)
 	}
+	crashpoint.At(cpCommitPostCommit)
 	if err := a.logStore(memops.StoreTurnCommitted, "turn="+turnID); err != nil {
 		return fmt.Errorf("sqliteadapter: CommitTurn %s: log: %w", turnID, err)
 	}

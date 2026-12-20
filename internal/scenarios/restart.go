@@ -158,7 +158,7 @@ func AssertPostRecovery(t testing.TB, open StoreOpener, oracle *TurnOracle) {
 		if !rep.Quiet() {
 			t.Errorf("AssertPostRecovery: convergence Reconcile %d recovered again — recovery not idempotent: %+v", i+1, rep)
 		}
-		if prevCells != nil && equalStringSlices(prevCells, rep.CellsHit) {
+		if i > 0 && equalStringSlices(prevCells, rep.CellsHit) {
 			stable = true
 			break
 		}

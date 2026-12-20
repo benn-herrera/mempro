@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/crashpoint"
 	"mempro/internal/dedup"
 	"mempro/internal/directive"
 	"mempro/internal/eventlog"
@@ -25,6 +26,12 @@ import (
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
 	"mempro/internal/verify"
+)
+
+var (
+	cpSealPreCommit    = crashpoint.Register("sqliteadapter.MaybeDayBarrier.preCommit")
+	cpArchivePreCommit = crashpoint.Register("sqliteadapter.archive.preCommit")
+	cpRestorePreCommit = crashpoint.Register("sqliteadapter.RecoverThread.preCommit")
 )
 
 // ---------- Day seal ----------
@@ -82,6 +89,7 @@ func (a *Adapter) MaybeDayBarrier(ctx context.Context) (memops.DayBarrierResult,
 			return err
 		}
 		res.DayCommitDuration = clock.Since(sealStart)
+		crashpoint.At(cpSealPreCommit)
 		return nil
 	})
 	if err != nil {
@@ -478,6 +486,7 @@ func archiveIn(ctx context.Context, q querier, threadIDs []string, day int) ([]a
 			return nil, nil, err
 		}
 	}
+	crashpoint.At(cpArchivePreCommit)
 	return archived, outcomes, nil
 }
 
@@ -605,7 +614,11 @@ func (a *Adapter) RecoverThread(ctx context.Context, thrID string) (memops.Spine
 			return err
 		}
 		project = rec.Project
-		return rebuildDerived(ctx, q, nil)
+		if err := rebuildDerived(ctx, q, nil); err != nil {
+			return err
+		}
+		crashpoint.At(cpRestorePreCommit)
+		return nil
 	})
 	if err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("sqliteadapter: recover thread %s: %w", thrID, err)

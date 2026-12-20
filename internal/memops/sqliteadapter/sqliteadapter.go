@@ -46,6 +46,9 @@ type Adapter struct {
 	// tx is the open turn's transaction: the first write after a journal
 	// is armed opens it, and CommitTurn or ReleaseTurn ends it.
 	tx *sql.Tx
+	// standalone is a write's own transaction while it runs. A panic out of
+	// the write leaves it open; Close abandons it.
+	standalone *sql.Tx
 	// armed is the turn whose journal holds records, or "".
 	armed string
 }
@@ -165,7 +168,10 @@ func (a *Adapter) write(ctx context.Context, op string, fn func(q querier) error
 	if err != nil {
 		return err
 	}
-	if err := fn(tx); err != nil {
+	a.standalone = tx
+	err = fn(tx)
+	a.standalone = nil
+	if err != nil {
 		return errors.Join(err, rollback(tx))
 	}
 	if err := tx.Commit(); err != nil {
@@ -265,8 +271,8 @@ func (a *Adapter) Init(ctx context.Context, opts memops.InitOptions) error {
 	return nil
 }
 
-// Close abandons an open turn's transaction, as a crash would, and closes
-// the database.
+// Close abandons an open transaction, as a crash would, and closes the
+// database.
 func (a *Adapter) Close(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -274,6 +280,10 @@ func (a *Adapter) Close(ctx context.Context) error {
 	if a.tx != nil {
 		errs = append(errs, rollback(a.tx))
 		a.tx = nil
+	}
+	if a.standalone != nil {
+		errs = append(errs, rollback(a.standalone))
+		a.standalone = nil
 	}
 	if a.db != nil {
 		errs = append(errs, a.db.Close())
