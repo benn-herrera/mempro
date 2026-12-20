@@ -372,6 +372,16 @@ Concurrency cap: 4.
     day.
   - `TestStoreVerbsLeaveStoreUnchanged`; fails on a verb that reconciles, writes the format
     revision or logs.
+- **One home per form.**
+  - The directive key (the slash-separated path under `directives/`) is built in one place,
+    `sqliteadapter`'s `directiveFiles`. `DumpRecords` and `sealDirectives` both read through it.
+    A seal therefore reads every directive file before it writes, and inserts in sorted-path
+    order. The rows a seal writes and their contents are unchanged; only their `hid` order
+    within one seal may differ.
+  - `cmd/thread.go` `thread show` opens the store through `cmd/store.go`'s `openStoreForRead`
+    rather than repeating its read-open sequence inline.
+  - `cmd/store_test.go` and `cmd/thread_test.go` share one helper for the store-listing diff
+    loop, beside `storeListing`.
 - **Done-line:** `just test` passes.
 
 ## P4 `ContentID` computes the git blob id itself; go-git leaves the module graph

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"maps"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -107,6 +106,22 @@ func storeListing(t *testing.T, home string) map[string]storeFileState {
 	return listing
 }
 
+// assertListingUnchanged reports each path added, changed or removed
+// between two storeListing results.
+func assertListingUnchanged(t *testing.T, before, after map[string]storeFileState) {
+	t.Helper()
+	for path, st := range after {
+		if prev, ok := before[path]; !ok || prev != st {
+			t.Errorf("changed or added: %s", path)
+		}
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			t.Errorf("removed: %s", path)
+		}
+	}
+}
+
 // TestThreadShowLeavesStoreUnchanged fails on a verb that runs Reconcile,
 // stamps the format or writes an event-log line.
 func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
@@ -131,18 +146,7 @@ func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
 				t.Fatalf("thread show %s: %v\n%s", id, err, stderr)
 			}
 
-			if after := storeListing(t, home); !maps.Equal(before, after) {
-				for path, st := range after {
-					if prev, ok := before[path]; !ok || prev != st {
-						t.Errorf("changed or added: %s", path)
-					}
-				}
-				for path := range before {
-					if _, ok := after[path]; !ok {
-						t.Errorf("removed: %s", path)
-					}
-				}
-			}
+			assertListingUnchanged(t, before, storeListing(t, home))
 		})
 	}
 }

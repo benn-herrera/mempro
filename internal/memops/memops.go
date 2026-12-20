@@ -360,6 +360,20 @@ type MemoryOps interface {
 	// pre-journal on the per-turn check).
 	MaybeDayBarrier(ctx context.Context) (DayBarrierResult, error)
 
+	// ListSealedDays returns every sealed day in ascending order, each with
+	// the life events recorded with it, ordered by instant, then kind, id
+	// and event. Read-only.
+	ListSealedDays(ctx context.Context) ([]SealedDay, error)
+
+	// DumpRecords calls yield with each authoritative record (StoreRecord)
+	// ordered by kind, in StoreRecordKinds order, then by key ascending. A
+	// nil day yields the current state; a day yields the records as they
+	// stood after that day's seal, and ErrDayNotSealed when it is not
+	// sealed. Derived records and tracked-file content are never yielded. A
+	// yield error stops the dump and is returned. yield must not call the
+	// port. Read-only.
+	DumpRecords(ctx context.Context, day *int, yield func(StoreRecord) error) error
+
 	// ---------- Crash-stability ----------
 
 	// Reconcile recovers the store to its last commit point after any

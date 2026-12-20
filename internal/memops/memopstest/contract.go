@@ -3,7 +3,10 @@ package memopstest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -49,6 +52,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
 	t.Run("SealAnchoredOnCommittedTurns", func(t *testing.T) { sealAnchoredOnCommittedTurns(t, b) })
+	t.Run("SealedDaysAndDump", func(t *testing.T) { sealedDaysAndDump(t, b) })
 	t.Run("TornLogTail", func(t *testing.T) { tornLogTail(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
@@ -729,6 +733,179 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 			t.Errorf("poll after the first turn on day %d sealed %v, want exactly [%d]", day, res.DaysSealed, day)
 		}
 	})
+}
+
+// sealedDaysAndDump: two threads created on day 1, sealed; one engaged and
+// the other archived on day 2, sealed; the engaged one engaged again on day
+// 3, unsealed. The sealed days list ascending with the life events the log
+// recorded on each; a day's dump holds each record as written before its
+// seal, the archived thread only before the seal after its archival, and the
+// day-3 write only in the current dump; day 3 is refused as unsealed. Fails
+// on a dump that reads current rows for a past day or keeps a tombstoned
+// key, or on a day list out of order or missing its events.
+func sealedDaysAndDump(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	project := projects[0]
+
+	a := SeedThread(t, ops, project, "a, turn one")
+	gone := SeedThread(t, ops, project, "archived, turn one")
+	aID, goneID := a.Spine.ID, gone.Spine.ID
+	for _, id := range []string{aID, goneID} {
+		if err := ops.Log(ctx, memops.LogCategoryThread, "created", id+" project="+project); err != nil {
+			t.Fatalf("Log thread.created %s: %v", id, err)
+		}
+	}
+	day1 := memops.DayIndexOf(pinnedAt)
+	*now = nextMorning
+	sealOnce(t, ops, day1)
+
+	engaged := threadWrite(aID, project, 2, "a, turn two")
+	if err := ops.EngageThread(ctx, engaged); err != nil {
+		t.Fatalf("EngageThread day 2: %v", err)
+	}
+	if _, err := ops.ArchiveThreads(ctx, []string{goneID}); err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	day2 := day1 + 1
+	archivedAt := *now
+	*now = nextMorning.AddDate(0, 0, 1)
+	sealOnce(t, ops, day2)
+
+	later := threadWrite(aID, project, 3, "a, turn three")
+	if err := ops.EngageThread(ctx, later); err != nil {
+		t.Fatalf("EngageThread day 3: %v", err)
+	}
+
+	days, err := ops.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays: %v", err)
+	}
+	created := pinnedAt.Format(time.RFC3339)
+	wantDays := []memops.SealedDay{
+		{Day: day1, Events: []memops.LifecycleEvent{
+			{Kind: "thread", ID: aID, Event: "created", At: created},
+			{Kind: "thread", ID: goneID, Event: "created", At: created},
+		}},
+		{Day: day2, Events: []memops.LifecycleEvent{
+			{Kind: "thread", ID: goneID, Event: "archived", At: archivedAt.Format(time.RFC3339)},
+		}},
+	}
+	if !reflect.DeepEqual(days, wantDays) {
+		t.Errorf("ListSealedDays\n got %+v\nwant %+v", days, wantDays)
+	}
+
+	excerptKey := func(id string, turn int) string {
+		return memops.StoreRecordExcerpt + " " + fmt.Sprintf("%s/%07d", id, turn)
+	}
+	threadKeys := func(w memops.ThreadWrite) map[string]any {
+		return map[string]any{
+			memops.StoreRecordThread + " " + w.Spine.ID:     w.Spine,
+			memops.StoreRecordThreadMeta + " " + w.Spine.ID: w.Meta,
+		}
+	}
+	want1 := threadKeys(a)
+	maps.Copy(want1, threadKeys(gone))
+	want1[excerptKey(aID, 1)] = "a, turn one"
+	want1[excerptKey(goneID, 1)] = "archived, turn one"
+
+	want2 := threadKeys(engaged)
+	want2[excerptKey(aID, 1)] = "a, turn one"
+	want2[excerptKey(aID, 2)] = "a, turn two"
+	want2[memops.StoreRecordArchiveEntry+" "+goneID] = goneID
+
+	wantNow := maps.Clone(want2)
+	maps.Copy(wantNow, threadKeys(later))
+	wantNow[excerptKey(aID, 3)] = "a, turn three"
+
+	checkDump(t, "day 1", dumpOf(t, ops, &day1), want1)
+	checkDump(t, "day 2", dumpOf(t, ops, &day2), want2)
+	checkDump(t, "current", dumpOf(t, ops, nil), wantNow)
+
+	day3 := day2 + 1
+	yielded := 0
+	err = ops.DumpRecords(ctx, &day3, func(memops.StoreRecord) error { yielded++; return nil })
+	if !errors.Is(err, memops.ErrDayNotSealed) {
+		t.Errorf("DumpRecords of unsealed day %d: got %v, want ErrDayNotSealed", day3, err)
+	}
+	if yielded != 0 {
+		t.Errorf("DumpRecords of unsealed day %d yielded %d records, want none", day3, yielded)
+	}
+}
+
+// sealOnce polls the day seal and fails unless it sealed exactly day.
+func sealOnce(t *testing.T, ops memops.MemoryOps, day int) {
+	t.Helper()
+	res, err := ops.MaybeDayBarrier(context.Background())
+	if err != nil {
+		t.Fatalf("MaybeDayBarrier: %v", err)
+	}
+	if !slices.Equal(res.DaysSealed, []int{day}) {
+		t.Fatalf("MaybeDayBarrier sealed %v, want [%d]", res.DaysSealed, day)
+	}
+}
+
+// dumpOf returns DumpRecords' records for day, directives left out, by
+// "<kind> <key>".
+func dumpOf(t *testing.T, ops memops.MemoryOps, day *int) map[string]memops.StoreRecord {
+	t.Helper()
+	out := map[string]memops.StoreRecord{}
+	err := ops.DumpRecords(context.Background(), day, func(r memops.StoreRecord) error {
+		if r.Kind != memops.StoreRecordDirective {
+			out[r.Kind+" "+r.Key] = r
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("DumpRecords: %v", err)
+	}
+	return out
+}
+
+// checkDump compares a dump with want, by "<kind> <key>": a registry
+// record or thread metadata compares by value, an excerpt by its text, an
+// archive entry by the thread id it names.
+func checkDump(t *testing.T, name string, got map[string]memops.StoreRecord, want map[string]any) {
+	t.Helper()
+	if g, w := slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)); !slices.Equal(g, w) {
+		t.Errorf("%s dump keys\n got %q\nwant %q", name, g, w)
+		return
+	}
+	for k, w := range want {
+		r := got[k]
+		switch r.Kind {
+		case memops.StoreRecordThread:
+			var v memops.SpineRecord
+			decodeRecord(t, k, r.Record, &v)
+			if !reflect.DeepEqual(v, w) {
+				t.Errorf("%s dump %s\n got %+v\nwant %+v", name, k, v, w)
+			}
+		case memops.StoreRecordThreadMeta:
+			var v memops.ThreadMeta
+			decodeRecord(t, k, r.Record, &v)
+			if !reflect.DeepEqual(v, w) {
+				t.Errorf("%s dump %s\n got %+v\nwant %+v", name, k, v, w)
+			}
+		case memops.StoreRecordExcerpt:
+			if r.Text != w {
+				t.Errorf("%s dump %s text %q, want %q", name, k, r.Text, w)
+			}
+		case memops.StoreRecordArchiveEntry:
+			var v memops.ArchiveEntry
+			decodeRecord(t, k, r.Record, &v)
+			if v.ThrID != w {
+				t.Errorf("%s dump %s names %q, want %q", name, k, v.ThrID, w)
+			}
+		}
+	}
+}
+
+func decodeRecord(t *testing.T, key string, data []byte, v any) {
+	t.Helper()
+	if err := json.Unmarshal(data, v); err != nil {
+		t.Fatalf("decode %s %q: %v", key, data, err)
+	}
 }
 
 // tornLogTail: a torn final event-log line left by a crash is completed by

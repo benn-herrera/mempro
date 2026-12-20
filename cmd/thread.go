@@ -4,13 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"mempro/internal/log"
-	"mempro/internal/memops/backend"
-	"mempro/internal/version"
 )
 
 // threadNotFoundExit is the exit status of `thread show` for an id no
@@ -38,29 +35,11 @@ so it is safe while the memory service runs.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		thrID := args[0]
 		ctx := context.Background()
-		s, err := readSettings()
-		if err != nil {
-			return err
-		}
-		home, err := backend.ResolveHome(flagHome)
-		if err != nil {
-			return err
-		}
-		// openStore, not openHome or reconciledOps: both write (event log,
-		// Reconcile). The gate runs here without those writes.
-		ops, err := openStore(home, s)
+		ops, err := openStoreForRead(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeStore(ops, &err)
-		decision, err := checkHomeFormat(ctx, ops)
-		if err != nil {
-			return err
-		}
-		if decision.NewerAccepted {
-			fmt.Fprintf(os.Stderr, "WARNING: --allow-newer-home read a home at format %d with a mempro that writes %d\n",
-				decision.Format, version.CurrentHomeFormat)
-		}
 		rec, found, err := ops.FindThread(ctx, thrID)
 		if err != nil {
 			return err

@@ -8,10 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -264,33 +261,26 @@ func checkRecords(ctx context.Context, q querier, rep *memops.VerifyReport, entr
 // sealDirectives copies into history the bytes of every directive file that
 // differs from its latest history row.
 func (a *Adapter) sealDirectives(ctx context.Context, q querier, day int) error {
-	dir := directive.Dir(a.dir)
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
+	files, err := a.directiveFiles()
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
 		var same bool
 		err = q.QueryRowContext(ctx, `SELECT coalesce((SELECT content = ? FROM directive_history WHERE path = ?
-			ORDER BY hid DESC LIMIT 1), 0)`, data, rel).Scan(&same)
-		if err != nil || same {
+			ORDER BY hid DESC LIMIT 1), 0)`, f.data, f.path).Scan(&same)
+		if err != nil {
 			return err
 		}
-		_, err = q.ExecContext(ctx, "INSERT INTO directive_history (day, prov, path, content) SELECT ?, prov, ?, ? FROM store_state",
-			day, rel, data)
-		return err
-	})
+		if same {
+			continue
+		}
+		if _, err := q.ExecContext(ctx, "INSERT INTO directive_history (day, prov, path, content) SELECT ?, prov, ?, ? FROM store_state",
+			day, f.path, f.data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type prunedThread struct {
