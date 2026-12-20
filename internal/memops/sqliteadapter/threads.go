@@ -80,7 +80,12 @@ func putThread(ctx context.Context, q querier, w memops.ThreadWrite) error {
 	return putRecord(ctx, q, w.Spine)
 }
 
+// putMeta stores meta. A thread without symbols is stored with an empty
+// list, never null, so it reads back empty as under the git backend.
 func putMeta(ctx context.Context, q querier, meta memops.ThreadMeta) error {
+	if meta.HistorySymbols == nil {
+		meta.HistorySymbols = []memops.HistorySymbol{}
+	}
 	rec, err := encode(meta)
 	if err != nil {
 		return err
