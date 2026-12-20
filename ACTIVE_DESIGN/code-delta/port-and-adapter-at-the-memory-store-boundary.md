@@ -134,9 +134,10 @@
   - Seal anchored on committed turns, not creation: create the store with the clock pinned to a
     later date, then pin it to an earlier day N. Commit a turn on day N and poll on day N+1:
     `DaysSealed` holds N. Fails on a seal anchored on the creation day, which never seals a day
-    before it. Second store: create it on day N−3, make a standalone write
-    (`ResolveActiveProject`) on day N−3, commit the first turn on day N, and poll on day N+1.
-    `DaysSealed` holds N and no earlier day. Fails on an anchor that a standalone write moves.
+    before it. Second store: create it with the clock pinned to a later date, make a standalone
+    write (`ResolveActiveProject`) on day N−3, and poll on day N−2: `DaysSealed` is empty. Then
+    commit the first turn on day N and poll on day N+1: `DaysSealed` holds N and no earlier day.
+    Fails on an anchor that a standalone write moves (it seals N−3 at the N−2 poll).
 - New — the harness project-creation comparison (see "Harness through the port"), deleted once
   the switch lands. Fails on a `ResolveActiveProject` path that builds a different project record
   than the harness has run against.
