@@ -570,6 +570,56 @@ stage-integration-test NAME: build
       MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
       tools/test/stage-integration-test.sh {{ quote(NAME) }}
 
+# Opened through Terminal so the tmux server carries Terminal's Local Network permission.
+# Afterwards closes only the window tmux-up.command ran in, found by the tty it recorded,
+# and quits Terminal only when this recipe launched it.
+[doc("Start stage NAME's tmux server from Terminal and wait for its session; leaves no Terminal window behind")]
+stage-tmux-up NAME:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stage={{ quote(justfile_directory() / ".devpro-temp" / NAME) }}
+    name={{ quote(NAME) }}
+    if [[ ! -x "${stage}/tmux-up.command" ]]; then
+      printf 'stage-tmux-up: %s/tmux-up.command missing; run just stage-integration-test %s\n' "${stage}" "${name}" >&2
+      exit 1
+    fi
+    terminal_was_running=0
+    if pgrep -xq Terminal; then terminal_was_running=1; fi
+    command rm -f "${stage}/tmux-up.tty"
+    open "${stage}/tmux-up.command"
+    function tmux_up_done() {
+      [[ -s "${stage}/tmux-up.tty" ]] && tmux -L "${name}" has-session -t "${name}" 2>/dev/null
+    }
+    for _ in $(seq 60); do
+      if tmux_up_done; then break; fi
+      sleep 0.5
+    done
+    if ! tmux_up_done; then
+      printf 'stage-tmux-up: tmux-up.command did not finish with session %s on socket %s within 30s; its Terminal window is left open\n' "${name}" "${name}" >&2
+      exit 1
+    fi
+    osascript - "$(< "${stage}/tmux-up.tty")" <<'EOF'
+    on run argv
+      tell application "Terminal"
+        repeat with w in windows
+          repeat with t in tabs of w
+            if tty of t is item 1 of argv then
+              repeat 50 times
+                if not busy of t then exit repeat
+                delay 0.1
+              end repeat
+              close w
+              return
+            end if
+          end repeat
+        end repeat
+      end tell
+    end run
+    EOF
+    if (( terminal_was_running == 0 )); then
+      osascript -e 'quit app "Terminal"'
+    fi
+
 # The session-* recipes read a stage while a live session runs against it; each takes the
 # stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger
 # protocol and the files read are in the docstring of tools/test/staged_session.py.

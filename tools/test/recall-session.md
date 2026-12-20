@@ -45,7 +45,7 @@ which live in `tools/test/recall_session.py` and are named here by ID.
      later line. The stage uncomments it in its own copy.
 
    Staging checks all three. Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
-2. Run `open .devpro-temp/recall-test/tmux-up.command`. It starts a tmux server on its own socket,
+2. Run `just stage-tmux-up recall-test`. It starts a tmux server on its own socket,
    `recall-test`. Every tmux tool call takes socket name `recall-test` (the shell form is
    `tmux -L recall-test`); the default socket is a different server. Confirm that tmux session
    `recall-test` exists on that socket.

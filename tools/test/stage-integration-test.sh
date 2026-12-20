@@ -205,6 +205,8 @@ function write_tmux_up() {
     printf '# Its own socket: a server already running on the default one, started outside Terminal, lacks that permission.\n'
     printf 'tmux -L %q has-session -t %q 2>/dev/null || tmux -L %q new-session -d -s %q -x 180 -y 50 -c %q\n' \
       "${name}" "${name}" "${name}" "${name}" "${stage}/project"
+    printf '# Last, so `just stage-tmux-up` finds the Terminal window that ran this script only once it is done.\n'
+    printf 'tty > %q\n' "${stage}/tmux-up.tty"
   } > "${file}"
   chmod 0755 "${file}"
 }
@@ -354,7 +356,7 @@ function main() {
   preflight_opencode_models "${stage}"
   check_preflight_capture "${stage}"
   report_agents
-  note "staged ${stage}; open ${stage}/tmux-up.command from Terminal (tmux socket $(basename "${stage}"): tmux -L $(basename "${stage}") attach), source ${stage}/env.sh in each pane, and run capture-relay before opencode-mempro"
+  note "staged ${stage}; run just stage-tmux-up $(basename "${stage}") (tmux socket $(basename "${stage}"): tmux -L $(basename "${stage}") attach), source ${stage}/env.sh in each pane, and run capture-relay before opencode-mempro"
 }
 
 # Not `[[ … ]] && main`: sourced, that returns 1, and the set -e above ends the sourcing shell.
