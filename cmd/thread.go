@@ -35,7 +35,7 @@ so it is safe while the memory service runs.`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
 	SilenceErrors: false,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		thrID := args[0]
 		ctx := context.Background()
 		s, err := readSettings()
@@ -53,6 +53,7 @@ so it is safe while the memory service runs.`,
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		decision, err := checkHomeFormat(ctx, ops)
 		if err != nil {
 			return err
@@ -70,7 +71,7 @@ so it is safe while the memory service runs.`,
 		}
 		if !found {
 			log.Error("no thread %s", thrID)
-			os.Exit(threadNotFoundExit)
+			exitClosed(ops, threadNotFoundExit)
 		}
 		line, err := json.Marshal(rec)
 		if err != nil {

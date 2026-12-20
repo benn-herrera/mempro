@@ -47,6 +47,22 @@ func openStore(home string, s settings) (memops.MemoryOps, error) {
 	return backend.Open(home, name)
 }
 
+// closeStore closes ops and joins Close's error into *err. A verb defers it
+// right after opening the store.
+func closeStore(ops memops.MemoryOps, err *error) {
+	*err = errors.Join(*err, ops.Close(context.Background()))
+}
+
+// exitClosed closes ops, reports a Close failure, and exits with code. The
+// verbs whose exit status carries their result use it because os.Exit skips
+// deferred calls.
+func exitClosed(ops memops.MemoryOps, code int) {
+	if err := ops.Close(context.Background()); err != nil {
+		log.Error("%v", err)
+	}
+	os.Exit(code)
+}
+
 // checkHomeFormat reads the home's on-disk format revision and runs the
 // on-disk format gate over it. READ-ONLY: it never stamps and never logs.
 //
@@ -84,7 +100,7 @@ func openHome(s settings) (memops.MemoryOps, error) {
 	}
 	decision, err := checkHomeFormat(ctx, ops)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, ops.Close(ctx))
 	}
 
 	// Greenfield: no home on disk yet. There is no layout to adopt forward
@@ -98,7 +114,7 @@ func openHome(s settings) (memops.MemoryOps, error) {
 
 	if decision.StampFormat != 0 {
 		if err := ops.StampHomeFormat(ctx, decision.StampFormat); err != nil {
-			return nil, fmt.Errorf("stamp home format: %w", err)
+			return nil, errors.Join(fmt.Errorf("stamp home format: %w", err), ops.Close(ctx))
 		}
 	}
 	// LogBootstrap FIRST among the event writes: it carries the log-tail
@@ -169,7 +185,8 @@ func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
 	}
 	rep, err := ops.Reconcile(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("substrate reconcile failed — refusing to operate on an unreconciled home (rerun retries recovery): %w", err)
+		err = fmt.Errorf("substrate reconcile failed — refusing to operate on an unreconciled home (rerun retries recovery): %w", err)
+		return nil, errors.Join(err, ops.Close(context.Background()))
 	}
 	if !rep.Quiet() {
 		fmt.Fprintf(os.Stderr, "recovery: unclean shutdown repaired before opening (cells: %s); see event log\n",

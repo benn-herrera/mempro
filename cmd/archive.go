@@ -29,7 +29,7 @@ var archiveListCmd = &cobra.Command{
 	Long: `Print every archived topic's lookup entry, sorted by thr_id.
 Recovered topics RETAIN their entry and are marked RECOVERED.
 Read-only — never writes a file.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: the index may hold an unstamped entry a
 		// crash left behind; Reconcile's stamp-repair pass fixes it before
 		// the listing reads it.
@@ -37,6 +37,7 @@ Read-only — never writes a file.`,
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		entries, err := ops.ListArchivedThreads(context.Background())
 		if err != nil {
 			return err
@@ -59,7 +60,7 @@ match.`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
 	SilenceErrors: false,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		thrID := args[0]
 		// Reconcile-first: recovery from the archive commits to an
 		// unreconciled worktree otherwise, and an unstamped entry must be
@@ -68,6 +69,7 @@ match.`,
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		rec, err := ops.RecoverThread(context.Background(), thrID)
 		if err != nil {
 			switch {

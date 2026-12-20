@@ -43,7 +43,7 @@
 | P35 | landed | expert | shipped | a40ac3bc554044f1f |  |
 | P36 | landed | mechanical | shipped | a90b69a7082930035 |  |
 | P37 | landed | expert | shipped | a337408c0560129b9 |  |
-| P38 | dispatchable | mechanical | shipped |  |  |
+| P38 | landed | mechanical | shipped | a0a022593bbd26ecd |  |
 | P39 | landed | mechanical | persistent | ae58a8f33722c7f51 |  |
 | P40 | landed | expert | persistent | a58f5b0c48edf337e |  |
 | P41 | landed | mechanical | persistent | a0351cc7bc6bb7ce9 |  |

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -30,13 +29,14 @@ var indexRebuildCmd = &cobra.Command{
 	Long: `Read spine.jsonl and rewrite symbols.jsonl plus per-project
 digest.json files atomically. Idempotent: a rebuild after a clean
 rebuild produces no changes.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: rebuilding derived files from a torn
 		// canonical tree would bake crash debris into symbols.jsonl.
 		ops, err := reconciledOps()
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		opts := memops.IndexBuildOptions{
 			Quiet:  indexFlagQuiet,
 			Logger: stderrLogger(),
@@ -52,13 +52,14 @@ var indexCheckCmd = &cobra.Command{
 disk. Prints any drift to stdout. Exits 0 when all derived files match
 the rebuild output; exits 1 when drift is detected. Never writes
 anything.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: drift measured against torn canonical
 		// state is noise, not signal.
 		ops, err := reconciledOps()
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		opts := memops.IndexBuildOptions{
 			Quiet:  indexFlagQuiet,
 			Logger: stderrLogger(),
@@ -79,7 +80,7 @@ anything.`,
 		if !result.OK() {
 			// Exit non-zero without printing the cobra usage line —
 			// drift is a normal outcome, not an invocation error.
-			os.Exit(1)
+			exitClosed(ops, 1)
 		}
 		if indexFlagVerbose && !indexFlagQuiet {
 			log.Info("index: check ok")

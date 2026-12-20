@@ -50,7 +50,7 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		}
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
-			return fmt.Errorf("serve: %w", err)
+			return errors.Join(fmt.Errorf("serve: %w", err), ops.Close(context.WithoutCancel(cmd.Context())))
 		}
 		svc := memservice.New(ops, embedding)
 		srv := &http.Server{Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -75,7 +75,8 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if errors.Is(serveErr, http.ErrServerClosed) {
 			serveErr = nil
 		}
-		return errors.Join(serveErr, svc.Stop(context.WithoutCancel(ctx)))
+		stopErr := svc.Stop(context.WithoutCancel(ctx))
+		return errors.Join(serveErr, stopErr, ops.Close(context.WithoutCancel(ctx)))
 	},
 }
 

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -23,7 +22,7 @@ cross-references, and derived-file drift (delegated to
 Output ordering is stable: errors first, warnings second, drift third,
 followed by a one-line summary. Exits 1 if any error or drift entry is
 reported, 0 otherwise.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: verifying an unreconciled home reports
 		// crash debris as phantom schema/cross-ref errors. Reconcile may
 		// repair (marker-gated rollback, log-tail heal) before the
@@ -33,6 +32,7 @@ reported, 0 otherwise.`,
 		if err != nil {
 			return err
 		}
+		defer closeStore(ops, &err)
 		report, err := ops.Verify(context.Background())
 		if err != nil {
 			return err
@@ -41,7 +41,7 @@ reported, 0 otherwise.`,
 			printReport(report)
 		}
 		if report.HasErrors() {
-			os.Exit(1)
+			exitClosed(ops, 1)
 		}
 		return nil
 	},

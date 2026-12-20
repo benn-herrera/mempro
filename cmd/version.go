@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -55,7 +56,11 @@ func homeStampLabel(home string) string {
 	if err != nil {
 		return version.HomeFormatLabel(false, 0, err)
 	}
-	return version.HomeFormatLabel(ops.HomeFormat(context.Background()))
+	found, format, err := ops.HomeFormat(context.Background())
+	if cerr := ops.Close(context.Background()); cerr != nil {
+		err = errors.Join(err, cerr)
+	}
+	return version.HomeFormatLabel(found, format, err)
 }
 
 func init() {
