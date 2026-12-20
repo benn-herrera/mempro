@@ -90,11 +90,16 @@ backend's derived-stale rule, so composition reads the same digests under both b
 unsealed. That is the git backend's barrier, so the two backends seal the same days and write the
 same `store.day-sealed` lines.
 
-The seal is anchored on the store's last committed write, not on its creation. The store records
-the clock day of its latest commit, read from `internal/clock`. A day is sealable once that day is
-on or before it, as the git backend anchors on its turn repository's latest commit. The clock at
-creation plays no part, so a store created under one clock and used under another seals by the
-clock it is used under. The seal runs in one transaction, in this order:
+The seal is anchored the way the git backend's is, on its turn repository's latest commit:
+- the store records a commit day, read from `internal/clock`, at `Init` and at each
+  `CommitTurn`. A standalone write outside a turn (a project created by `ResolveActiveProject`,
+  for one) does not move it, just as such a write never lands in the git turn repository;
+- before the store's first seal, a day is sealable once the commit day is on or before it;
+- after the first seal, the seal follows the last sealed day and no longer consults the commit
+  day, as the git backend follows its last sealed day. A write after midnight never holds back
+  yesterday's seal.
+
+A store created under one clock and used under another seals by the clock of its committed turns. The seal runs in one transaction, in this order:
 1. archival under size pressure (`memops.SelectArchivalCandidates`);
 2. tracked-file retention (`dedup.Retain`);
 3. rebuild the derived tables, so the rebuilt rows reach history in the next step;

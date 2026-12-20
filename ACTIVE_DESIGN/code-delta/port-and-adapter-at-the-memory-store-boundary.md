@@ -131,9 +131,12 @@
     write scope open, so the next commit stages paths the reset removed.
   - Day seal: two polls after midnight seal the day once (`DaysSealed` holds it, then is empty).
     Fails on a seal that is not idempotent.
-  - Seal anchored on use, not creation: create the store with the clock pinned to a later date,
-    then pin it to an earlier day N. Commit a turn on day N and poll on day N+1: `DaysSealed`
-    holds N. Fails on a seal anchored on the creation day, which never seals a day before it.
+  - Seal anchored on committed turns, not creation: create the store with the clock pinned to a
+    later date, then pin it to an earlier day N. Commit a turn on day N and poll on day N+1:
+    `DaysSealed` holds N. Fails on a seal anchored on the creation day, which never seals a day
+    before it. Second store: create it on day N−3, make a standalone write
+    (`ResolveActiveProject`) on day N−3, commit the first turn on day N, and poll on day N+1.
+    `DaysSealed` holds N and no earlier day. Fails on an anchor that a standalone write moves.
 - New — the harness project-creation comparison (see "Harness through the port"), deleted once
   the switch lands. Fails on a `ResolveActiveProject` path that builds a different project record
   than the harness has run against.
