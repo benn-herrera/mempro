@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/compose"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
 	"mempro/internal/model"
@@ -176,7 +177,7 @@ func (t *Turn) AddModelText(text string) {
 // It reads only state, so a request no open turn accounts for is composed
 // the same way as one that a turn does.
 func ComposeContext(ctx context.Context, state *State) (string, []model.Message, error) {
-	ws, err := state.Ops.ComposeWorkingSet(ctx, memops.WorksetInput{
+	ws, err := compose.WorkingSet(ctx, state.Ops, memops.WorksetInput{
 		ActiveProject:  state.ActiveProject,
 		ActiveThreads:  state.ActiveThreads,
 		DormantThreads: state.DormantThreads,

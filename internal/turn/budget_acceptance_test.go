@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/compose"
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
@@ -297,7 +298,7 @@ func TestA5LayerCExceedsOldCeiling(t *testing.T) {
 	}
 
 	ops := fileadapter.NewFileAdapter(paths)
-	ws, err := ops.ComposeWorkingSet(context.Background(), memops.WorksetInput{
+	ws, err := compose.WorkingSet(context.Background(), ops, memops.WorksetInput{
 		ActiveProject:  meta,
 		DormantThreads: dormant,
 		Budget:         memops.DefaultBudget(),

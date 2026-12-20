@@ -270,33 +270,6 @@ func TestProposeRecall_PassThrough(t *testing.T) {
 	}
 }
 
-func TestComposeWorkingSet_PassThrough(t *testing.T) {
-	a := newAdapter(t)
-	ctx := context.Background()
-
-	// Seed a project meta and one thread; A1 reads the project's spine
-	// records and renders display lines.
-	meta := memops.ProjectMeta{ID: "prj_1", Name: "alpha", Created: rfc3339Now(), LastActive: rfc3339Now()}
-	if err := store.SaveProjectMeta(a.paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
-	}
-	rec := validSpine("thr_1", "prj_1")
-	w := memops.ThreadWrite{Spine: rec, Meta: validFrontmatter(rec)}
-	if err := a.CreateThread(ctx, w); err != nil {
-		t.Fatalf("seed thread: %v", err)
-	}
-
-	out, err := a.ComposeWorkingSet(ctx, memops.WorksetInput{
-		ActiveProject: meta,
-	})
-	if err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
-	}
-	if !strings.Contains(out.LayerA1, "thr_1") {
-		t.Fatalf("LayerA1 should mention thr_1; got %q", out.LayerA1)
-	}
-}
-
 func TestResolveActiveProject_LogsProjectCreated(t *testing.T) {
 	a := newAdapter(t)
 	ctx := context.Background()

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mempro/internal/autogit"
+	"mempro/internal/compose"
 	"mempro/internal/dedup"
 	"mempro/internal/memops"
 	"mempro/internal/store"
@@ -478,7 +479,7 @@ func VerifyArchiveResolvable(h *Harness) error {
 // VerifyNoBudgetOverflow asserts the render-time truncation contract held:
 // after composition, each rendered working-set layer is within its Budget byte
 // allocation. It re-composes via the harness's live session (h.Ops /
-// h.State) — the same ComposeWorkingSet the turn drives — and compares each
+// h.State) — the same compose.WorkingSet the turn drives — and compares each
 // layer's byte length against the derived per-layer cap. workset.Compose
 // truncates every layer to its cap, so a violation means a future change
 // bypassed that truncation (the bypass this invariant exists to catch).
@@ -504,7 +505,7 @@ func VerifyNoBudgetOverflow(h *Harness) error {
 	if budget.Total == 0 {
 		budget = memops.DefaultBudget()
 	}
-	ws, err := h.Ops.ComposeWorkingSet(context.Background(), memops.WorksetInput{
+	ws, err := compose.WorkingSet(context.Background(), h.Ops, memops.WorksetInput{
 		ActiveProject:  h.State.ActiveProject,
 		ActiveThreads:  h.State.ActiveThreads,
 		DormantThreads: h.State.DormantThreads,

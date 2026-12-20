@@ -174,13 +174,12 @@ type RecallCandidate struct {
 
 // ---------- Working set ----------
 
-// WorksetInput carries the per-turn inputs for ComposeWorkingSet.
-// Promoted from workset.State minus the MemproPaths field (paths
-// are the adapter's secret).
+// WorksetInput carries the per-turn inputs for working-set composition
+// (internal/compose).
 //
 // ActiveThreads / DormantThreads are ordered: index 0 is the most
 // recently engaged thread. The turn package owns the LRU update path;
-// the adapter trusts the ordering it receives.
+// composition trusts the ordering it receives.
 type WorksetInput struct {
 	// ActiveProject is the project meta for the current session.
 	ActiveProject ProjectMeta
@@ -191,23 +190,23 @@ type WorksetInput struct {
 	ActiveThreads []string
 
 	// DormantThreads is Layer C membership (spine display lines),
-	// most-recently-engaged first. Bounded by the caller; the
-	// adapter honors the supplied order.
+	// most-recently-engaged first. Bounded by the caller;
+	// composition honors the supplied order.
 	DormantThreads []string
 
 	// Budget is the byte budget for layer composition. Zero-valued
-	// → adapter default.
+	// → DefaultBudget.
 	Budget Budget
 }
 
 // WorksetLayers is the rendered per-layer content for one turn,
 // ready to be assembled into a system prompt by internal/prompt.
-// Mirrors the working-set layer surface (E / A1 / A2 / B / C) on the port
-// side; the application layer copies it field-by-field into
+// Mirrors the working-set layer surface (E / A1 / A2 / B / C); the
+// application layer copies it field-by-field into
 // prompt.SystemPromptElements at the prompt-assembly seam.
 //
 // The two types stay distinct on purpose: WorksetLayers is the
-// substrate's output (whatever the composer produced); SystemPromptElements
+// composer's output; SystemPromptElements
 // is the prompt template's input contract. They happen to have identical
 // fields today; future prompt-template inputs that aren't layer content
 // (e.g. directive overrides) belong in SystemPromptElements and not here.

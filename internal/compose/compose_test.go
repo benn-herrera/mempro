@@ -1,14 +1,12 @@
-// Tests for the substrate-fetch half of ComposeWorkingSet. The pure
-// rendering half is covered in internal/workset/workset_test.go; these
-// tests confirm the adapter loads each layer's substrate state
-// correctly and that warnings route through the event log.
+// Tests for the loading half of WorkingSet. The pure rendering half is
+// covered in internal/workset/workset_test.go; these tests confirm each
+// layer's inputs are loaded through the port and that warnings route
+// through the event log.
 
-package fileadapter
+package compose_test
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -16,55 +14,53 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"mempro/internal/clock"
+	"mempro/internal/compose"
 	"mempro/internal/dedup"
+	"mempro/internal/directive"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/store"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/workset"
 )
+
+// fixture is a fresh git-backend store opened through memopstest, and its
+// directory.
+type fixture struct {
+	ops memops.MemoryOps
+	dir string
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	ops, dir := memopstest.Open(t, backend.Git)
+	return fixture{ops: ops, dir: dir}
+}
 
 // TestComposeWorkingSet_LayerE_DirectivesAndConventions seeds the three
 // directive files plus a conventions file and verifies Layer E content.
 func TestComposeWorkingSet_LayerE_DirectivesAndConventions(t *testing.T) {
-	a := newAdapter(t)
+	f := newFixture(t)
 	ctx := context.Background()
 
-	meta := memops.ProjectMeta{ID: "prj_1", Name: "alpha", Created: rfc3339Now(), LastActive: rfc3339Now()}
-	if err := store.SaveProjectMeta(a.paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
-	}
-	// store.Init seeds defaults.md and user.md with template content;
-	// rewrite them with marker bodies so the test asserts on known data.
-	defaults := "---\nscope: defaults\n---\nDEFAULTS_BODY\n"
-	user := "USER_BODY_NO_FRONTMATTER\n"
-	if err := os.WriteFile(filepath.Join(a.paths.DirectivesDir, "defaults.md"), []byte(defaults), 0o644); err != nil {
-		t.Fatalf("write defaults.md: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(a.paths.DirectivesDir, "user.md"), []byte(user), 0o644); err != nil {
-		t.Fatalf("write user.md: %v", err)
-	}
-	projectDir := filepath.Join(a.paths.DirectivesDir, "prj_1")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatalf("mkdir projectDir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(projectDir, "project.md"),
-		[]byte("---\nscope: project\n---\nPROJECT_BODY\n"), 0o644); err != nil {
-		t.Fatalf("write project.md: %v", err)
-	}
+	meta := resolveProject(t, f, "alpha")
+	// Init seeds defaults.md and user.md with template content; rewrite
+	// them with marker bodies so the test asserts on known data.
+	writeFile(t, filepath.Join(directive.Dir(f.dir), directive.DefaultsFile), "---\nscope: defaults\n---\nDEFAULTS_BODY\n")
+	writeFile(t, filepath.Join(directive.Dir(f.dir), directive.UserFile), "USER_BODY_NO_FRONTMATTER\n")
+	writeFile(t, filepath.Join(directive.Dir(f.dir), meta.ID, directive.ProjectFile), "---\nscope: project\n---\nPROJECT_BODY\n")
 
-	convDir := t.TempDir()
-	convPath := filepath.Join(convDir, "CONVENTIONS.md")
-	if err := os.WriteFile(convPath, []byte("CONVENTIONS_BODY\n"), 0o644); err != nil {
-		t.Fatalf("write conventions: %v", err)
-	}
+	convPath := filepath.Join(t.TempDir(), "CONVENTIONS.md")
+	writeFile(t, convPath, "CONVENTIONS_BODY\n")
 	meta.ConventionsPaths = []string{convPath}
-	if err := store.SaveProjectMeta(a.paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
-	}
 
-	out, err := a.ComposeWorkingSet(ctx, memops.WorksetInput{ActiveProject: meta})
+	out, err := compose.WorkingSet(ctx, f.ops, memops.WorksetInput{ActiveProject: meta})
 	if err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
+		t.Fatalf("WorkingSet: %v", err)
 	}
 	for _, want := range []string{"DEFAULTS_BODY", "USER_BODY_NO_FRONTMATTER", "PROJECT_BODY", "CONVENTIONS_BODY"} {
 		if !strings.Contains(out.LayerE, want) {
@@ -82,56 +78,40 @@ func TestComposeWorkingSet_LayerE_DirectivesAndConventions(t *testing.T) {
 // that an unreadable conventions path is emitted to the event log as a
 // workset.warning entry.
 func TestComposeWorkingSet_LayerE_MissingConventionsLogsWarning(t *testing.T) {
-	a := newAdapter(t)
-	ctx := context.Background()
+	f := newFixture(t)
 
 	meta := memops.ProjectMeta{
-		ID: "prj_1", Name: "alpha", Created: rfc3339Now(), LastActive: rfc3339Now(),
+		ID: "prj_1", Name: "alpha",
 		ConventionsPaths: []string{"/nonexistent/path/CONVENTIONS.md"},
 	}
-	if err := store.SaveProjectMeta(a.paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
+	if _, err := compose.WorkingSet(context.Background(), f.ops, memops.WorksetInput{ActiveProject: meta}); err != nil {
+		t.Fatalf("WorkingSet: %v", err)
 	}
-
-	if _, err := a.ComposeWorkingSet(ctx, memops.WorksetInput{ActiveProject: meta}); err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
-	}
-	assertEventLogContains(t, a.paths, "workset", "warning", "conventions")
+	assertEventLogContains(t, f, "workset", "warning", "conventions")
 }
 
 // TestComposeWorkingSet_LayerA2_DigestsSortedByLastActive seeds two
 // non-active projects with digests and verifies the A2 layer renders
 // them sorted by LastActive desc.
 func TestComposeWorkingSet_LayerA2_DigestsSortedByLastActive(t *testing.T) {
-	a := newAdapter(t)
+	f := newFixture(t)
 	ctx := context.Background()
 
-	active := memops.ProjectMeta{ID: "prj_1", Name: "active", Created: rfc3339Now(), LastActive: rfc3339Now()}
-	if err := store.SaveProjectMeta(a.paths, active); err != nil {
-		t.Fatalf("create active: %v", err)
+	active := resolveProjectAt(t, f, "active", time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
+	older := resolveProjectAt(t, f, "older", time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC))
+	newer := resolveProjectAt(t, f, "newer", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	if active.ID != "prj_1" || older.ID != "prj_2" || newer.ID != "prj_3" {
+		t.Fatalf("precondition: projects created as %s, %s, %s; want prj_1, prj_2, prj_3", active.ID, older.ID, newer.ID)
 	}
-	older := memops.ProjectMeta{ID: "prj_2", Name: "older", Created: rfc3339Now(), LastActive: "2026-04-01T00:00:00Z"}
-	if err := store.SaveProjectMeta(a.paths, older); err != nil {
-		t.Fatalf("create older: %v", err)
+	memopstest.SeedThread(t, f.ops, older.ID, "older excerpt")
+	memopstest.SeedThread(t, f.ops, newer.ID, "newer excerpt")
+	if err := f.ops.RegenerateDerivedState(ctx, memops.IndexBuildOptions{Quiet: true}); err != nil {
+		t.Fatalf("RegenerateDerivedState: %v", err)
 	}
-	newer := memops.ProjectMeta{ID: "prj_3", Name: "newer", Created: rfc3339Now(), LastActive: "2026-05-01T00:00:00Z"}
-	if err := store.SaveProjectMeta(a.paths, newer); err != nil {
-		t.Fatalf("create newer: %v", err)
-	}
-	writeDigest(t, a.paths, memops.ProjectDigest{
-		Project: "prj_2", DisplayName: "older",
-		ThreadCount: 2, RecentAnchors: []string{"a", "b", "c", "d", "e", "f"},
-		OneLineSummary: "older summary",
-	})
-	writeDigest(t, a.paths, memops.ProjectDigest{
-		Project: "prj_3", DisplayName: "newer",
-		ThreadCount: 1, RecentAnchors: []string{"x", "y"},
-		OneLineSummary: "newer summary",
-	})
 
-	out, err := a.ComposeWorkingSet(ctx, memops.WorksetInput{ActiveProject: active})
+	out, err := compose.WorkingSet(ctx, f.ops, memops.WorksetInput{ActiveProject: active})
 	if err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
+		t.Fatalf("WorkingSet: %v", err)
 	}
 	lines := strings.Split(strings.TrimRight(out.LayerA2, "\n"), "\n")
 	if len(lines) != 2 {
@@ -145,6 +125,23 @@ func TestComposeWorkingSet_LayerA2_DigestsSortedByLastActive(t *testing.T) {
 	}
 	if strings.Contains(out.LayerA2, "prj_1") {
 		t.Errorf("active project leaked into A2: %q", out.LayerA2)
+	}
+}
+
+// TestComposeWorkingSet_PassThrough: Layer A1 renders the active
+// project's registry records.
+func TestComposeWorkingSet_PassThrough(t *testing.T) {
+	f := newFixture(t)
+	seedTurns(t, f, "thr_1", "body")
+
+	out, err := compose.WorkingSet(context.Background(), f.ops, memops.WorksetInput{
+		ActiveProject: memops.ProjectMeta{ID: "prj_1", Name: "alpha"},
+	})
+	if err != nil {
+		t.Fatalf("WorkingSet: %v", err)
+	}
+	if !strings.Contains(out.LayerA1, "thr_1") {
+		t.Fatalf("LayerA1 should mention thr_1; got %q", out.LayerA1)
 	}
 }
 
@@ -162,21 +159,21 @@ const (
 // in the other thread expands nothing; and src/copy.go, holding the same
 // content and walked later, renders as a size note.
 func TestComposeWorkingSet_InPlaceAcrossThreads(t *testing.T) {
-	a := newAdapter(t)
-	seedTurns(t, a, "thr_1", "t1", "t2", "t3", "t4", "t5", "t6")
-	seedTurns(t, a, "thr_2", "u1", "u2")
+	f := newFixture(t)
+	seedTurns(t, f, "thr_1", "t1", "t2", "t3", "t4", "t5", "t6")
+	seedTurns(t, f, "thr_2", "u1", "u2")
 	final := revision(5)
-	recordFiles(t, a, "thr_2", 2, 1, readEvent("src/a.go", revision(0)), readEvent("src/copy.go", final))
+	recordFiles(t, f, "thr_2", 2, 1, readEvent("src/a.go", revision(0)), readEvent("src/copy.go", final))
 	for turn := 2; turn <= 6; turn++ {
-		recordFiles(t, a, "thr_1", turn, turn, writeEvent("src/a.go", revision(turn-1)))
+		recordFiles(t, f, "thr_1", turn, turn, writeEvent("src/a.go", revision(turn-1)))
 	}
 
-	out := composeLayerB(t, a, "thr_1", "thr_2")
+	out := composeLayerB(t, f, "thr_1", "thr_2")
 
 	want := []memops.FileExpansion{
-		diffRecord(t, a, "thr_1", 4, "src/a.go", revision(2), revision(3), final),
-		diffRecord(t, a, "thr_1", 5, "src/a.go", revision(3), revision(4), final),
-		diffRecord(t, a, "thr_1", 6, "src/a.go", revision(4), final, final),
+		diffRecord(t, f, "thr_1", 4, "src/a.go", revision(2), revision(3), final),
+		diffRecord(t, f, "thr_1", 5, "src/a.go", revision(3), revision(4), final),
+		diffRecord(t, f, "thr_1", 6, "src/a.go", revision(4), final, final),
 		{ThreadID: "thr_1", Turn: 6, Project: "prj_1", Path: "src/a.go", Kind: "literal",
 			ID: dedup.ContentID([]byte(final)), Size: len(final), PathSize: len(final)},
 	}
@@ -205,15 +202,15 @@ func TestComposeWorkingSet_InPlaceAcrossThreads(t *testing.T) {
 // and y.go hold the same content; x.go's position is more recent but lies
 // in an excerpt the walk does not reach, so y.go renders the literal.
 func TestComposeWorkingSet_SharedIDUnwalkedPositionRendersAtOtherPath(t *testing.T) {
-	a := newAdapter(t)
+	f := newFixture(t)
 	shared := lines(100, 's')
-	seedTurns(t, a, "thr_1", "UNWALKED")
-	recordFiles(t, a, "thr_1", 1, 9, readEvent("x.go", shared))
-	appendSizedTurn(t, a, "thr_1", 2, 0)
-	seedTurns(t, a, "thr_2", "y")
-	recordFiles(t, a, "thr_2", 1, 1, readEvent("y.go", shared))
+	seedTurns(t, f, "thr_1", "UNWALKED")
+	recordFiles(t, f, "thr_1", 1, 9, readEvent("x.go", shared))
+	appendSizedTurn(t, f, "thr_1", 2, 0)
+	seedTurns(t, f, "thr_2", "y")
+	recordFiles(t, f, "thr_2", 1, 1, readEvent("y.go", shared))
 
-	out := composeLayerB(t, a, "thr_1", "thr_2")
+	out := composeLayerB(t, f, "thr_1", "thr_2")
 
 	assertReport(t, out, []memops.FileExpansion{{
 		ThreadID: "thr_2", Turn: 1, Project: "prj_1", Path: "y.go", Kind: "literal",
@@ -228,19 +225,19 @@ func TestComposeWorkingSet_SharedIDUnwalkedPositionRendersAtOtherPath(t *testing
 // limit renders no literal and no diff; a 1024-byte file, under
 // 0.25 × 4097 bytes, renders its literal.
 func TestComposeWorkingSet_ShareThresholdBoundary(t *testing.T) {
-	a := newAdapter(t)
-	seedTurns(t, a, "thr_1", "t1", "t2", "t3")
+	f := newFixture(t)
+	seedTurns(t, f, "thr_1", "t1", "t2", "t3")
 	atMax := lines(testLiteralMax, 'a')
 	changed := "b" + atMax[1:]
 	under := lines(1024, 'c')
-	recordFiles(t, a, "thr_1", 2, 2, readEvent("at.go", atMax))
-	recordFiles(t, a, "thr_1", 3, 3, writeEvent("at.go", changed), readEvent("under.go", under))
-	entries, err := store.ReadTrackedIndex(a.paths, "thr_1")
+	recordFiles(t, f, "thr_1", 2, 2, readEvent("at.go", atMax))
+	recordFiles(t, f, "thr_1", 3, 3, writeEvent("at.go", changed), readEvent("under.go", under))
+	entries, err := f.ops.LoadTrackedFiles(context.Background(), "thr_1")
 	if err != nil || len(entries) != 2 || len(entries[0].Changes) != 1 || !entries[0].Changes[0].Diff {
 		t.Fatalf("precondition: at.go must hold a kept diff; index %+v, err %v", entries, err)
 	}
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
 	assertReport(t, out, []memops.FileExpansion{{
 		ThreadID: "thr_1", Turn: 3, Project: "prj_1", Path: "under.go", Kind: "literal",
@@ -259,14 +256,14 @@ func TestComposeWorkingSet_ShareThresholdBoundary(t *testing.T) {
 // not fit. Both blobs are corrupt, so reading either would log
 // dedup.error; neither is read.
 func TestComposeWorkingSet_LoadsOnlyRenderedExpansions(t *testing.T) {
-	a := newAdapter(t)
-	seedWalkFixture(t, a)
-	corruptBlob(t, a, "thr_1", lines(100, 'e'))
-	corruptBlob(t, a, "thr_1", lines(900, 'l'))
+	f := newFixture(t)
+	seedWalkFixture(t, f)
+	corruptBlob(t, f, "thr_1", lines(100, 'e'))
+	corruptBlob(t, f, "thr_1", lines(900, 'l'))
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
-	if log := readEventLog(t, a); strings.Contains(log, "dedup.error") {
+	if log := readEventLog(t, f); strings.Contains(log, "dedup.error") {
 		t.Errorf("compose read a blob it did not render:\n%s", log)
 	}
 	if !strings.Contains(out.LayerB, "not shown: 900 bytes] late.go") {
@@ -282,7 +279,7 @@ func TestComposeWorkingSet_LoadsOnlyRenderedExpansions(t *testing.T) {
 // adds no report record. Its charge drops back to the note's, which leaves
 // room for the older excerpt.
 func TestComposeWorkingSet_ReadFailureRendersSizeNote(t *testing.T) {
-	a := newAdapter(t)
+	f := newFixture(t)
 	content := lines(100, 'x')
 	note := workset.Expansion{Kind: workset.ExpansionLiteral, Path: "x.go",
 		ID: dedup.ContentID([]byte(content)), Size: len(content), Omitted: true}
@@ -294,14 +291,14 @@ func TestComposeWorkingSet_ReadFailureRendersSizeNote(t *testing.T) {
 	if olderLen > extra {
 		t.Fatalf("precondition: the older excerpt (%d bytes) must fit in the content's %d extra bytes", olderLen, extra)
 	}
-	seedTurns(t, a, "thr_1", older)
-	recordFiles(t, a, "thr_1", 2, 2, readEvent("x.go", content))
-	appendSizedTurn(t, a, "thr_1", 2, workset.ExpansionLen(note)+extra)
-	corruptBlob(t, a, "thr_1", content)
+	seedTurns(t, f, "thr_1", older)
+	recordFiles(t, f, "thr_1", 2, 2, readEvent("x.go", content))
+	appendSizedTurn(t, f, "thr_1", 2, workset.ExpansionLen(note)+extra)
+	corruptBlob(t, f, "thr_1", content)
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
-	if log := readEventLog(t, a); !strings.Contains(log, "dedup.error") {
+	if log := readEventLog(t, f); !strings.Contains(log, "dedup.error") {
 		t.Errorf("no dedup.error logged:\n%s", log)
 	}
 	if !strings.Contains(out.LayerB, "not shown: 100 bytes] x.go") || strings.Contains(out.LayerB, "[end file") {
@@ -317,10 +314,10 @@ func TestComposeWorkingSet_ReadFailureRendersSizeNote(t *testing.T) {
 // cases at a 4096-byte share.
 func TestComposeWorkingSet_OverflowRule(t *testing.T) {
 	t.Run("an expansion that does not fit becomes a size note and the walk continues", func(t *testing.T) {
-		a := newAdapter(t)
-		seedTurns(t, a, "thr_1", "t1", "TURN TWO", strings.Repeat("x", 3000))
-		recordFiles(t, a, "thr_1", 3, 3, readEvent("f.go", lines(1000, 'f')))
-		out := composeLayerB(t, a, "thr_1")
+		f := newFixture(t)
+		seedTurns(t, f, "thr_1", "t1", "TURN TWO", strings.Repeat("x", 3000))
+		recordFiles(t, f, "thr_1", 3, 3, readEvent("f.go", lines(1000, 'f')))
+		out := composeLayerB(t, f, "thr_1")
 		if !strings.Contains(out.LayerB, "not shown: 1000 bytes] f.go") {
 			t.Errorf("f.go has no size note:\n%s", out.LayerB)
 		}
@@ -330,18 +327,18 @@ func TestComposeWorkingSet_OverflowRule(t *testing.T) {
 		assertReport(t, out, nil)
 	})
 	t.Run("a bare excerpt that does not fit ends the walk", func(t *testing.T) {
-		a := newAdapter(t)
-		seedTurns(t, a, "thr_1", "TURN ONE", strings.Repeat("y", 2000), strings.Repeat("x", 3000))
-		out := composeLayerB(t, a, "thr_1")
+		f := newFixture(t)
+		seedTurns(t, f, "thr_1", "TURN ONE", strings.Repeat("y", 2000), strings.Repeat("x", 3000))
+		out := composeLayerB(t, f, "thr_1")
 		if strings.Contains(out.LayerB, "## Turn 2") || strings.Contains(out.LayerB, "TURN ONE") {
 			t.Errorf("the walk went past turn 3:\n%s", out.LayerB)
 		}
 	})
 	t.Run("the newest excerpt is taken alone over the share", func(t *testing.T) {
-		a := newAdapter(t)
-		seedTurns(t, a, "thr_1", "TURN ONE", strings.Repeat("z", 5000))
-		recordFiles(t, a, "thr_1", 2, 2, readEvent("tiny.go", "tiny\n"))
-		out := composeLayerB(t, a, "thr_1")
+		f := newFixture(t)
+		seedTurns(t, f, "thr_1", "TURN ONE", strings.Repeat("z", 5000))
+		recordFiles(t, f, "thr_1", 2, 2, readEvent("tiny.go", "tiny\n"))
+		out := composeLayerB(t, f, "thr_1")
 		if !strings.Contains(out.LayerB, "## Turn 2") || strings.Contains(out.LayerB, "TURN ONE") {
 			t.Errorf("want the newest excerpt alone:\n%s", out.LayerB)
 		}
@@ -354,11 +351,11 @@ func TestComposeWorkingSet_OverflowRule(t *testing.T) {
 		assertReport(t, out, nil)
 	})
 	t.Run("the newest excerpt's notes that do not fit are dropped and its text is not cut", func(t *testing.T) {
-		a := newAdapter(t)
-		seedTurns(t, a, "thr_1", "t1")
-		recordFiles(t, a, "thr_1", 2, 2, readEvent("f.go", lines(100, 'f')))
-		body := appendSizedTurn(t, a, "thr_1", 2, 10)
-		out := composeLayerB(t, a, "thr_1")
+		f := newFixture(t)
+		seedTurns(t, f, "thr_1", "t1")
+		recordFiles(t, f, "thr_1", 2, 2, readEvent("f.go", lines(100, 'f')))
+		body := appendSizedTurn(t, f, "thr_1", 2, 10)
+		out := composeLayerB(t, f, "thr_1")
 		if strings.Contains(out.LayerB, "truncated") || !strings.HasSuffix(out.LayerB, body) {
 			t.Errorf("the newest excerpt's text is cut:\n%s", out.LayerB)
 		}
@@ -368,11 +365,11 @@ func TestComposeWorkingSet_OverflowRule(t *testing.T) {
 		assertReport(t, out, nil)
 	})
 	t.Run("an older excerpt whose text fits but whose notes do not is not admitted", func(t *testing.T) {
-		a := newAdapter(t)
-		seedTurns(t, a, "thr_1", "OLDER")
-		recordFiles(t, a, "thr_1", 1, 1, readEvent("f.go", lines(100, 'f')))
-		body := appendSizedTurn(t, a, "thr_1", 2, workset.ExcerptTextLen("## Turn 1\n\nOLDER")+5)
-		out := composeLayerB(t, a, "thr_1")
+		f := newFixture(t)
+		seedTurns(t, f, "thr_1", "OLDER")
+		recordFiles(t, f, "thr_1", 1, 1, readEvent("f.go", lines(100, 'f')))
+		body := appendSizedTurn(t, f, "thr_1", 2, workset.ExcerptTextLen("## Turn 1\n\nOLDER")+5)
+		out := composeLayerB(t, f, "thr_1")
 		if strings.Contains(out.LayerB, "OLDER") || strings.Contains(out.LayerB, "f.go") {
 			t.Errorf("the older excerpt was admitted:\n%s", out.LayerB)
 		}
@@ -386,17 +383,17 @@ func TestComposeWorkingSet_OverflowRule(t *testing.T) {
 // shares plus two bytes, three threads each filled to their share, with
 // the separator charged, render without the Layer B cut.
 func TestComposeWorkingSet_ThreeFullThreadsFitLayerB(t *testing.T) {
-	a := newAdapter(t)
+	f := newFixture(t)
 	ids := []string{"thr_1", "thr_2", "thr_3"}
 	var bodies []string
 	for _, id := range ids {
-		seedTurns(t, a, id, "OLD")
+		seedTurns(t, f, id, "OLD")
 		// Charged without the separator, the older excerpt would fit.
 		left := workset.ExcerptTextLen("## Turn 1\n\nOLD") + 2 - len(workset.ThreadSeparator)
-		bodies = append(bodies, appendSizedTurn(t, a, id, 2, left))
+		bodies = append(bodies, appendSizedTurn(t, f, id, 2, left))
 	}
 
-	out := composeWithLayerB(t, a, 3*testShare+2, ids...)
+	out := composeWithLayerB(t, f, 3*testShare+2, ids...)
 
 	if strings.Contains(out.LayerB, "truncated") || len(out.LayerB) > 3*testShare+2 {
 		t.Errorf("Layer B (%d bytes) is cut or over budget:\n%s", len(out.LayerB), out.LayerB)
@@ -412,15 +409,15 @@ func TestComposeWorkingSet_ThreeFullThreadsFitLayerB(t *testing.T) {
 // large is at or above DiffLiteralThreshold of its shrunk current size,
 // so it does not render.
 func TestComposeWorkingSet_ShrunkFileDiffGate(t *testing.T) {
-	a := newAdapter(t)
-	seedTurns(t, a, "thr_1", "t1", "t2", "t3", "t4")
+	f := newFixture(t)
+	seedTurns(t, f, "thr_1", "t1", "t2", "t3", "t4")
 	v1 := revision(0)
 	v2 := strings.Replace(strings.Replace(v1, "line 05: stable", "line 05: edited", 1), "line 12: stable", "line 12: edited", 1)
 	v3 := v2[:strings.Index(v2, "line 06")]
-	recordFiles(t, a, "thr_1", 2, 2, writeEvent("s.go", v1))
-	recordFiles(t, a, "thr_1", 3, 3, writeEvent("s.go", v2))
-	recordFiles(t, a, "thr_1", 4, 4, writeEvent("s.go", v3))
-	entries, err := store.ReadTrackedIndex(a.paths, "thr_1")
+	recordFiles(t, f, "thr_1", 2, 2, writeEvent("s.go", v1))
+	recordFiles(t, f, "thr_1", 3, 3, writeEvent("s.go", v2))
+	recordFiles(t, f, "thr_1", 4, 4, writeEvent("s.go", v3))
+	entries, err := f.ops.LoadTrackedFiles(context.Background(), "thr_1")
 	if err != nil || len(entries) != 1 || len(entries[0].Changes) == 0 {
 		t.Fatalf("precondition: index %+v, err %v", entries, err)
 	}
@@ -429,7 +426,7 @@ func TestComposeWorkingSet_ShrunkFileDiffGate(t *testing.T) {
 		t.Fatalf("precondition: turn 3's change must be a kept diff at or above the gate for %d bytes: %+v", len(v3), kept)
 	}
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
 	for _, x := range out.FileExpansions.Expansions {
 		if x.Kind == "diff" {
@@ -448,15 +445,15 @@ func TestComposeWorkingSet_ShrunkFileDiffGate(t *testing.T) {
 // does not parse logs workset.warning; the thread still renders, without
 // expansions.
 func TestComposeWorkingSet_CorruptIndexWarnsAndRendersThread(t *testing.T) {
-	a := newAdapter(t)
-	seedTurns(t, a, "thr_1", "STILL HERE")
-	if err := os.WriteFile(store.TrackedIndexPath(a.paths, "thr_1"), []byte("{not json\n"), 0o644); err != nil {
+	f := newFixture(t)
+	seedTurns(t, f, "thr_1", "STILL HERE")
+	if err := fileadaptertest.CorruptTrackedIndex(f.dir, "thr_1"); err != nil {
 		t.Fatalf("corrupt index: %v", err)
 	}
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
-	assertEventLogContains(t, a.paths, "workset", "warning", "thr_1")
+	assertEventLogContains(t, f, "workset", "warning", "thr_1")
 	if !strings.Contains(out.LayerB, "STILL HERE") {
 		t.Errorf("thread not rendered:\n%s", out.LayerB)
 	}
@@ -466,24 +463,22 @@ func TestComposeWorkingSet_CorruptIndexWarnsAndRendersThread(t *testing.T) {
 // TestComposeWorkingSet_LeavesExcerptsByteIdentical: compose rewrites no
 // excerpt and no folio.
 func TestComposeWorkingSet_LeavesExcerptsByteIdentical(t *testing.T) {
-	a := newAdapter(t)
-	seedWalkFixture(t, a)
-	// Settling as retired binds the excerpts into folio.jsonl; turn 5,
+	f := newFixture(t)
+	seedWalkFixture(t, f)
+	// Settling as retired binds the excerpts into the folio; turn 5,
 	// appended after, stays a loose file, so both tiers are under test.
-	if settled, err := store.SettleExcerptTiers(a.paths, "thr_1", true); err != nil || settled.Bound == 0 {
-		t.Fatalf("SettleExcerptTiers: %+v, %v", settled, err)
+	if bound, err := fileadaptertest.SettleRetired(f.dir, "thr_1"); err != nil || bound == 0 {
+		t.Fatalf("SettleRetired: bound %d, %v", bound, err)
 	}
-	if err := store.AppendThreadTurn(a.paths, "thr_1", 5, "## Turn 5\n\nloose"); err != nil {
-		t.Fatalf("AppendThreadTurn: %v", err)
-	}
-	before := snapshotExcerpts(t, a, "thr_1")
+	appendTurn(t, f, "thr_1", 5, "## Turn 5\n\nloose")
+	before := excerptFiles(t, f, "thr_1")
 	if len(before) == 0 {
 		t.Fatal("precondition: no excerpt files")
 	}
 
-	composeLayerB(t, a, "thr_1")
+	composeLayerB(t, f, "thr_1")
 
-	after := snapshotExcerpts(t, a, "thr_1")
+	after := excerptFiles(t, f, "thr_1")
 	if !maps.Equal(before, after) {
 		t.Errorf("excerpt files changed:\nbefore %v\nafter  %v", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
 	}
@@ -493,11 +488,11 @@ func TestComposeWorkingSet_LeavesExcerptsByteIdentical(t *testing.T) {
 // planned in the walk fixture, only small.go renders; late.go's size
 // note and early.go, cut by the walk, add no record.
 func TestComposeWorkingSet_ReportListsRenderedOnly(t *testing.T) {
-	a := newAdapter(t)
-	seedWalkFixture(t, a)
+	f := newFixture(t)
+	seedWalkFixture(t, f)
 	small := lines(50, 's')
 
-	out := composeLayerB(t, a, "thr_1")
+	out := composeLayerB(t, f, "thr_1")
 
 	assertReport(t, out, []memops.FileExpansion{{
 		ThreadID: "thr_1", Turn: 4, Project: "prj_1", Path: "small.go", Kind: "literal",
@@ -506,50 +501,123 @@ func TestComposeWorkingSet_ReportListsRenderedOnly(t *testing.T) {
 }
 
 // TestComposeWorkingSet_LayerB_MissingThreadLogsWarning verifies that
-// an active thread id with no spine record / no thread file emits a
-// workset.warning event-log line.
+// an active thread id with no registry record and no stored thread emits
+// a workset.warning event-log line.
 func TestComposeWorkingSet_LayerB_MissingThreadLogsWarning(t *testing.T) {
-	a := newAdapter(t)
-	ctx := context.Background()
+	f := newFixture(t)
 
-	meta := memops.ProjectMeta{ID: "prj_1", Name: "alpha", Created: rfc3339Now(), LastActive: rfc3339Now()}
-	if err := store.SaveProjectMeta(a.paths, meta); err != nil {
-		t.Fatalf("SaveProjectMeta: %v", err)
-	}
-
-	out, err := a.ComposeWorkingSet(ctx, memops.WorksetInput{
-		ActiveProject: meta,
+	out, err := compose.WorkingSet(context.Background(), f.ops, memops.WorksetInput{
+		ActiveProject: memops.ProjectMeta{ID: "prj_1", Name: "alpha"},
 		ActiveThreads: []string{"thr_does_not_exist"},
 	})
 	if err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
+		t.Fatalf("WorkingSet: %v", err)
 	}
 	if out.LayerB != "" {
 		t.Errorf("LayerB should be empty when only thread is missing; got %q", out.LayerB)
 	}
-	assertEventLogContains(t, a.paths, "workset", "warning", "thr_does_not_exist")
+	assertEventLogContains(t, f, "workset", "warning", "thr_does_not_exist")
 }
 
 // ---- helpers ----
 
+// seededAt is the timestamp every seeded thread record carries.
+const seededAt = "2026-05-18T12:00:00Z"
+
 // seedTurns creates thread id in prj_1 with one excerpt per body, turn 1
 // first.
-func seedTurns(t *testing.T, a *FileAdapter, id string, bodies ...string) {
+func seedTurns(t *testing.T, f fixture, id string, bodies ...string) {
 	t.Helper()
-	seedThread(t, a, id, "prj_1", fmt.Sprintf("## Turn 1\n\n%s", bodies[0]))
+	spine := memops.SpineRecord{
+		ID:           id,
+		Project:      "prj_1",
+		Anchors:      []string{"alpha", "beta", "gamma", "delta"},
+		Summary:      "test thread",
+		State:        memops.ThreadActive,
+		Created:      seededAt,
+		LastEngaged:  seededAt,
+		StateChanged: seededAt,
+		TurnCount:    1,
+	}
+	meta := memops.ThreadMeta{
+		ID:           id,
+		Project:      spine.Project,
+		Anchors:      spine.Anchors,
+		Summary:      spine.Summary,
+		State:        spine.State,
+		Created:      seededAt,
+		LastEngaged:  seededAt,
+		StateChanged: seededAt,
+		TurnCount:    1,
+	}
+	w := memops.ThreadWrite{Spine: spine, Meta: meta, TurnExcerpt: fmt.Sprintf("## Turn 1\n\n%s", bodies[0])}
+	if err := f.ops.CreateThread(context.Background(), w); err != nil {
+		t.Fatalf("CreateThread %s: %v", id, err)
+	}
 	for i, body := range bodies[1:] {
-		if err := store.AppendThreadTurn(a.paths, id, i+2, fmt.Sprintf("## Turn %d\n\n%s", i+2, body)); err != nil {
-			t.Fatalf("AppendThreadTurn: %v", err)
-		}
+		appendTurn(t, f, id, i+2, fmt.Sprintf("## Turn %d\n\n%s", i+2, body))
+	}
+}
+
+// appendTurn writes excerpt as turn of thread id, its other metadata
+// unchanged.
+func appendTurn(t *testing.T, f fixture, id string, turn int, excerpt string) {
+	t.Helper()
+	ctx := context.Background()
+	meta, err := f.ops.LoadThreadMeta(ctx, id)
+	if err != nil {
+		t.Fatalf("LoadThreadMeta %s: %v", id, err)
+	}
+	spine, found, err := f.ops.FindThread(ctx, id)
+	if err != nil || !found {
+		t.Fatalf("FindThread %s: found=%v err=%v", id, found, err)
+	}
+	meta.TurnCount, spine.TurnCount = turn, turn
+	if err := f.ops.EngageThread(ctx, memops.ThreadWrite{Spine: spine, Meta: meta, TurnExcerpt: excerpt}); err != nil {
+		t.Fatalf("EngageThread %s turn %d: %v", id, turn, err)
+	}
+}
+
+// resolveProject creates the project named name through the port and
+// returns its metadata.
+func resolveProject(t *testing.T, f fixture, name string) memops.ProjectMeta {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
+	}
+	res, err := f.ops.ResolveActiveProject(context.Background(), memops.BootstrapHints{Dir: dir})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject %s: %v", name, err)
+	}
+	return res.Project
+}
+
+// resolveProjectAt is resolveProject with the clock pinned at at, so the
+// project is created, and last active, then.
+func resolveProjectAt(t *testing.T, f fixture, name string, at time.Time) memops.ProjectMeta {
+	t.Helper()
+	restore := clock.SetTimeline(func() time.Time { return at })
+	defer restore()
+	return resolveProject(t, f, name)
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
 	}
 }
 
 // recordFiles records one turn's file events at minute past noon, so a
 // larger minute is more recent.
-func recordFiles(t *testing.T, a *FileAdapter, id string, turn, minute int, events ...memops.FileEvent) {
+func recordFiles(t *testing.T, f fixture, id string, turn, minute int, events ...memops.FileEvent) {
 	t.Helper()
 	at := fmt.Sprintf("2026-05-18T12:%02d:00Z", minute)
-	if err := a.RecordFileEvents(context.Background(), id, turn, at, events); err != nil {
+	if err := f.ops.RecordFileEvents(context.Background(), id, turn, at, events); err != nil {
 		t.Fatalf("RecordFileEvents %s turn %d: %v", id, turn, err)
 	}
 }
@@ -583,17 +651,16 @@ func lines(n int, c byte) string {
 // stops at turn 3. Turn 4 plans late.go (900 bytes, which does not fit
 // after the excerpt) and small.go (50 bytes, which does); turn 2 plans
 // early.go, which the walk never reaches.
-func seedWalkFixture(t *testing.T, a *FileAdapter) {
+func seedWalkFixture(t *testing.T, f fixture) {
 	t.Helper()
-	seedTurns(t, a, "thr_1", "t1", "early", strings.Repeat("m", 1500), strings.Repeat("n", 3300))
-	recordFiles(t, a, "thr_1", 2, 2, readEvent("early.go", lines(100, 'e')))
-	recordFiles(t, a, "thr_1", 4, 4, readEvent("late.go", lines(900, 'l')), readEvent("small.go", lines(50, 's')))
+	seedTurns(t, f, "thr_1", "t1", "early", strings.Repeat("m", 1500), strings.Repeat("n", 3300))
+	recordFiles(t, f, "thr_1", 2, 2, readEvent("early.go", lines(100, 'e')))
+	recordFiles(t, f, "thr_1", 4, 4, readEvent("late.go", lines(900, 'l')), readEvent("small.go", lines(50, 's')))
 }
 
-func corruptBlob(t *testing.T, a *FileAdapter, id, content string) {
+func corruptBlob(t *testing.T, f fixture, id, content string) {
 	t.Helper()
-	path := store.TrackedBlobPath(a.paths, id, dedup.ContentID([]byte(content)))
-	if err := os.WriteFile(path, []byte("corrupt"), 0o644); err != nil {
+	if err := fileadaptertest.CorruptTrackedContent(f.dir, id, dedup.ContentID([]byte(content))); err != nil {
 		t.Fatalf("corrupt blob: %v", err)
 	}
 }
@@ -601,57 +668,55 @@ func corruptBlob(t *testing.T, a *FileAdapter, id, content string) {
 // appendSizedTurn appends turn to thread id with a body, returned, sized so
 // that at testShare the turn's excerpt text leaves left bytes after the
 // thread header, the thread separator and itself.
-func appendSizedTurn(t *testing.T, a *FileAdapter, id string, turn, left int) string {
+func appendSizedTurn(t *testing.T, f fixture, id string, turn, left int) string {
 	t.Helper()
-	fm, err := store.LoadThreadFrontmatter(a.paths, id)
+	fm, err := f.ops.LoadThreadMeta(context.Background(), id)
 	if err != nil {
-		t.Fatalf("LoadThreadFrontmatter %s: %v", id, err)
+		t.Fatalf("LoadThreadMeta %s: %v", id, err)
 	}
 	prefix := fmt.Sprintf("## Turn %d\n\n", turn)
 	textLen := testShare - len(workset.RenderThreadHeader(id, fm)) - len(workset.ThreadSeparator) - left
 	body := id + strings.Repeat("b", textLen-workset.ExcerptTextLen(prefix+id))
-	if err := store.AppendThreadTurn(a.paths, id, turn, prefix+body); err != nil {
-		t.Fatalf("AppendThreadTurn: %v", err)
-	}
+	appendTurn(t, f, id, turn, prefix+body)
 	return body
 }
 
 // composeLayerB composes with ids as Layer B, each at testShare.
-func composeLayerB(t *testing.T, a *FileAdapter, ids ...string) memops.WorksetLayers {
+func composeLayerB(t *testing.T, f fixture, ids ...string) memops.WorksetLayers {
 	t.Helper()
-	return composeWithLayerB(t, a, testShare*len(ids), ids...)
+	return composeWithLayerB(t, f, testShare*len(ids), ids...)
 }
 
 // composeWithLayerB composes with ids as Layer B at a LayerB of layerB.
-func composeWithLayerB(t *testing.T, a *FileAdapter, layerB int, ids ...string) memops.WorksetLayers {
+func composeWithLayerB(t *testing.T, f fixture, layerB int, ids ...string) memops.WorksetLayers {
 	t.Helper()
 	budget := memops.DefaultBudget()
 	budget.LayerB = layerB
 	budget.BTopK = len(ids)
-	out, err := a.ComposeWorkingSet(context.Background(), memops.WorksetInput{
+	out, err := compose.WorkingSet(context.Background(), f.ops, memops.WorksetInput{
 		ActiveProject: memops.ProjectMeta{ID: "prj_1"},
 		ActiveThreads: ids,
 		Budget:        budget,
 	})
 	if err != nil {
-		t.Fatalf("ComposeWorkingSet: %v", err)
+		t.Fatalf("WorkingSet: %v", err)
 	}
 	return out
 }
 
 // diffRecord is the report record of the kept diff from content from to
 // content to, of a path whose current content is current. Its size is
-// the stored diff file's.
-func diffRecord(t *testing.T, a *FileAdapter, thread string, turn int, path, from, to, current string) memops.FileExpansion {
+// the stored diff's.
+func diffRecord(t *testing.T, f fixture, thread string, turn int, path, from, to, current string) memops.FileExpansion {
 	t.Helper()
 	fromID, toID := dedup.ContentID([]byte(from)), dedup.ContentID([]byte(to))
-	info, err := os.Stat(store.TrackedDiffPath(a.paths, thread, fromID, toID))
+	diff, err := f.ops.LoadTrackedDiff(context.Background(), thread, fromID, toID)
 	if err != nil {
-		t.Fatalf("stat stored diff: %v", err)
+		t.Fatalf("load stored diff: %v", err)
 	}
 	return memops.FileExpansion{
 		ThreadID: thread, Turn: turn, Project: "prj_1", Path: path, Kind: "diff",
-		From: fromID, To: toID, Size: int(info.Size()), PathSize: len(current),
+		From: fromID, To: toID, Size: len(diff), PathSize: len(current),
 	}
 }
 
@@ -675,76 +740,51 @@ func assertReport(t *testing.T, out memops.WorksetLayers, want []memops.FileExpa
 	}
 }
 
-// snapshotExcerpts returns the bytes of every file under a thread's
-// turns/ directory and its folio, keyed by path.
-func snapshotExcerpts(t *testing.T, a *FileAdapter, id string) map[string]string {
+func excerptFiles(t *testing.T, f fixture, id string) map[string]string {
 	t.Helper()
-	snap := map[string]string{}
-	err := filepath.WalkDir(store.ThreadTurnsDir(a.paths, id), func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		snap[path] = string(data)
-		return err
-	})
+	files, err := fileadaptertest.ExcerptFiles(f.dir, id)
 	if err != nil {
-		t.Fatalf("walk turns: %v", err)
+		t.Fatalf("ExcerptFiles: %v", err)
 	}
-	folio, err := os.ReadFile(store.ThreadFolioPath(a.paths, id))
-	if err != nil {
-		t.Fatalf("read folio: %v", err)
-	}
-	snap["folio.jsonl"] = string(folio)
-	return snap
+	return files
 }
 
-func writeDigest(t *testing.T, paths store.MemproPaths, d memops.ProjectDigest) {
+// readEventLog returns every event-log file's lines, concatenated.
+func readEventLog(t *testing.T, f fixture) string {
 	t.Helper()
-	dir := filepath.Join(paths.ProjectsDir, d.Project)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir digest dir: %v", err)
-	}
-	data, err := json.MarshalIndent(d, "", "  ")
+	logs := eventlog.Dir(f.dir)
+	entries, err := os.ReadDir(logs)
 	if err != nil {
-		t.Fatalf("marshal digest: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "digest.json"), data, 0o644); err != nil {
-		t.Fatalf("write digest: %v", err)
-	}
-}
-
-// assertEventLogContains scans every *.log file under the LogsDir and
-// fails if no line matches all three substring needles. Used to verify
-// adapter-side warnings hit the canonical destination.
-func assertEventLogContains(t *testing.T, paths store.MemproPaths, needles ...string) {
-	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("event log dir missing — no warning emitted")
-		}
 		t.Fatalf("read logs dir: %v", err)
 	}
+	var b strings.Builder
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(logs, e.Name()))
 		if err != nil {
-			t.Fatalf("read log: %v", err)
+			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
-		for _, line := range strings.Split(string(data), "\n") {
-			matched := true
-			for _, n := range needles {
-				if !strings.Contains(line, n) {
-					matched = false
-					break
-				}
+		b.Write(data)
+	}
+	return b.String()
+}
+
+// assertEventLogContains fails if no event-log line contains every one
+// of needles.
+func assertEventLogContains(t *testing.T, f fixture, needles ...string) {
+	t.Helper()
+	for _, line := range strings.Split(readEventLog(t, f), "\n") {
+		matched := true
+		for _, n := range needles {
+			if !strings.Contains(line, n) {
+				matched = false
+				break
 			}
-			if matched {
-				return
-			}
+		}
+		if matched {
+			return
 		}
 	}
 	t.Errorf("expected event-log line containing %v; not found", needles)

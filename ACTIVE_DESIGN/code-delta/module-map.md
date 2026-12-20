@@ -11,8 +11,9 @@
   - `internal/memops/backend`: the setting's names, home resolution (from
     `store.ResolvePaths`/`PathsForHome`), detection and opening;
   - `internal/memops/memopstest`;
-  - `internal/memops/fileadapter/fileadaptertest`: footprint probes and the archived-bytes
-    corruption hook;
+  - `internal/memops/fileadapter/fileadaptertest`: footprint probes, the archived-bytes corruption
+    hook, and the storage hooks that tests outside the adapter need: tracked-content and
+    tracked-index corruption, settling excerpts into the folio, and listing excerpt files;
   - `internal/compose`, `internal/opstate` and `internal/atomicfile`. `atomicfile` is
     write-temp-fsync-rename with no crash points. The git backend's `WriteFileAtomic` keeps its
     crash points and its `tmp-` naming, on which recovery's debris sweep depends.

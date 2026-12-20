@@ -1,18 +1,13 @@
-// workset_compose.go is the substrate-fetch half of MemoryOps.ComposeWorkingSet.
-// It loads everything workset.Compose needs from the file substrate
-// (spine, project metas, digests, directive markdown, conventions
-// files, thread frontmatters, the excerpts and file content that fit each
-// thread's share) into a substrate-free workset.Inputs, then hands off to
-// workset.Compose for pure rendering.
+// Package compose builds one turn's working-set layers. It loads
+// everything workset.Compose needs through the MemoryOps port (registry
+// records, project metas and digests, directives, thread metadata, the
+// excerpts and file content that fit each thread's share) and the active
+// project's conventions files from disk, then hands the plain
+// workset.Inputs to workset.Compose for rendering.
 //
-// Per-substrate-source failures (a missing digest, an unreadable thread)
-// are non-fatal: the affected layer contribution is silently omitted on
-// the workset side and a workset.warning event-log line is emitted here
-// so the loss is observable. This mirrors the C3 pattern for recall:
-// substrate I/O + its warnings live in the adapter; the application
-// package consumes pre-fetched plain types.
-
-package fileadapter
+// A failed read is not fatal: the affected contribution is omitted and a
+// workset.warning event-log line records the loss.
+package compose
 
 import (
 	"context"
@@ -23,23 +18,17 @@ import (
 
 	"mempro/internal/dedup"
 	"mempro/internal/memops"
-	"mempro/internal/store"
 	"mempro/internal/workset"
 )
 
-// ComposeWorkingSet builds the layer-by-layer working-set content for
-// one turn. Non-fatal substrate-fetch warnings are emitted to the event
-// log as workset.warning lines (the substrate's canonical destination);
-// any caller-supplied a.Logger is also notified.
-func (a *FileAdapter) ComposeWorkingSet(ctx context.Context, in memops.WorksetInput) (memops.WorksetLayers, error) {
+// WorkingSet builds the layer-by-layer working-set content for one turn.
+// A zero in.Budget composes at memops.DefaultBudget.
+func WorkingSet(ctx context.Context, ops memops.MemoryOps, in memops.WorksetInput) (memops.WorksetLayers, error) {
 	if err := ctx.Err(); err != nil {
 		return memops.WorksetLayers{}, err
 	}
 	logf := func(format string, args ...any) {
-		_ = a.Log(ctx, memops.LogCategoryWorkset, "warning", memops.SanitizeDetail(fmt.Sprintf(format, args...)))
-		if a.Logger != nil {
-			a.Logger(format, args...)
-		}
+		_ = ops.Log(ctx, memops.LogCategoryWorkset, "warning", memops.SanitizeDetail(fmt.Sprintf(format, args...)))
 	}
 
 	budget := in.Budget
@@ -47,7 +36,7 @@ func (a *FileAdapter) ComposeWorkingSet(ctx context.Context, in memops.WorksetIn
 		budget = memops.DefaultBudget()
 	}
 
-	directives, err := a.LoadDirectives(ctx, in.ActiveProject)
+	directives, err := ops.LoadDirectives(ctx, in.ActiveProject)
 	if err != nil {
 		logf("workset: layer E: %v", err)
 	}
@@ -57,17 +46,17 @@ func (a *FileAdapter) ComposeWorkingSet(ctx context.Context, in memops.WorksetIn
 		DormantThreads:     in.DormantThreads,
 		Budget:             budget,
 		Directives:         directives,
-		Conventions:        a.loadConventions(in.ActiveProject, logf),
-		ActiveProjectSpine: a.loadActiveSpine(in.ActiveProject.ID, logf),
-		OtherProjects:      a.loadOtherProjectDigests(ctx, in.ActiveProject.ID, logf),
-		DormantSpine:       a.loadDormantSpine(in.DormantThreads, logf),
+		Conventions:        loadConventions(in.ActiveProject, logf),
+		ActiveProjectSpine: loadActiveSpine(ctx, ops, in.ActiveProject.ID, logf),
+		OtherProjects:      loadOtherProjectDigests(ctx, ops, in.ActiveProject.ID, logf),
+		DormantSpine:       loadDormantSpine(ctx, ops, in.DormantThreads, logf),
 	}
 	var report memops.FileExpansionReport
-	inputs.ActiveThreadData, report = a.loadActiveThreadData(ctx, in.ActiveThreads, budget, logf)
+	inputs.ActiveThreadData, report = loadActiveThreadData(ctx, ops, in.ActiveThreads, budget, logf)
 
 	params, err := workset.Compose(inputs, workset.ComposeOptions{Logger: logf})
 	if err != nil {
-		return memops.WorksetLayers{}, fmt.Errorf("fileadapter: compose working set: %w", err)
+		return memops.WorksetLayers{}, fmt.Errorf("compose working set: %w", err)
 	}
 	return memops.WorksetLayers{
 		LayerE:         params.LayerE,
@@ -81,11 +70,15 @@ func (a *FileAdapter) ComposeWorkingSet(ctx context.Context, in memops.WorksetIn
 
 // ---------- Layer A1 fetch ----------
 
-// loadActiveSpine returns the current project's spine records. A read
-// failure logs a warning and yields a nil slice; workset renders Layer
-// A1 empty in that case.
-func (a *FileAdapter) loadActiveSpine(projectID string, logf func(string, ...any)) []memops.SpineRecord {
-	records, err := store.SpineRecordsByProject(a.paths, projectID)
+// loadActiveSpine returns the active project's registry records. An empty
+// projectID, which ListThreads would read as no filter, and a read failure,
+// which logs a warning, both yield a nil slice; workset renders Layer A1
+// empty in that case.
+func loadActiveSpine(ctx context.Context, ops memops.MemoryOps, projectID string, logf func(string, ...any)) []memops.SpineRecord {
+	if projectID == "" {
+		return nil
+	}
+	records, err := ops.ListThreads(ctx, memops.ThreadFilter{Project: projectID})
 	if err != nil {
 		logf("workset: layer A1: load spine for %s: %v", projectID, err)
 		return nil
@@ -97,7 +90,7 @@ func (a *FileAdapter) loadActiveSpine(projectID string, logf func(string, ...any
 
 // loadConventions reads each ConventionsPaths entry into a
 // ConventionFile. An unreadable file is warned and skipped.
-func (a *FileAdapter) loadConventions(active memops.ProjectMeta, logf func(string, ...any)) []workset.ConventionFile {
+func loadConventions(active memops.ProjectMeta, logf func(string, ...any)) []workset.ConventionFile {
 	if len(active.ConventionsPaths) == 0 {
 		return nil
 	}
@@ -116,11 +109,11 @@ func (a *FileAdapter) loadConventions(active memops.ProjectMeta, logf func(strin
 // ---------- Layer A2 fetch ----------
 
 // loadOtherProjectDigests returns the digest entries for every project
-// except the active one and the default escape-hatch. A missing digest
-// file is silent (the project simply has no A2 line); a present-but-
-// malformed digest is warned and skipped.
-func (a *FileAdapter) loadOtherProjectDigests(ctx context.Context, activeID string, logf func(string, ...any)) []workset.ProjectDigestEntry {
-	metas, err := store.ListProjects(a.paths)
+// except the active one and the default escape-hatch. A project with no
+// digest is silent (it simply has no A2 line); an unreadable digest is
+// warned and skipped.
+func loadOtherProjectDigests(ctx context.Context, ops memops.MemoryOps, activeID string, logf func(string, ...any)) []workset.ProjectDigestEntry {
+	metas, err := ops.ListProjects(ctx)
 	if err != nil {
 		logf("workset: layer A2: list projects: %v", err)
 		return nil
@@ -130,7 +123,7 @@ func (a *FileAdapter) loadOtherProjectDigests(ctx context.Context, activeID stri
 		if m.ID == activeID || m.ID == memops.DefaultProjectID {
 			continue
 		}
-		digest, found, err := a.LoadProjectDigest(ctx, m.ID)
+		digest, found, err := ops.LoadProjectDigest(ctx, m.ID)
 		if err != nil {
 			logf("workset: layer A2: %v", err)
 			continue
@@ -146,12 +139,12 @@ func (a *FileAdapter) loadOtherProjectDigests(ctx context.Context, activeID stri
 // ---------- Layer B fetch ----------
 
 // loadActiveThreadData loads the Layer B threads, up to BTopK, in two
-// passes: every thread's frontmatter and tracked-file index, one
-// dedup.Plan across them, then each thread's budgeted walk. The returned
-// map is keyed by id; a thread whose frontmatter or excerpts fail to load
-// is warned and absent (workset skips it). The report lists the
-// expansions the walks rendered as content.
-func (a *FileAdapter) loadActiveThreadData(ctx context.Context, ids []string, budget memops.Budget, logf func(string, ...any)) (map[string]workset.ThreadData, memops.FileExpansionReport) {
+// passes: every thread's metadata and tracked-file index, one dedup.Plan
+// across them, then each thread's budgeted walk. The returned map is
+// keyed by id; a thread whose metadata or excerpts fail to load is warned
+// and absent (workset skips it). The report lists the expansions the
+// walks rendered as content.
+func loadActiveThreadData(ctx context.Context, ops memops.MemoryOps, ids []string, budget memops.Budget, logf func(string, ...any)) (map[string]workset.ThreadData, memops.FileExpansionReport) {
 	if len(ids) == 0 || budget.LayerB <= 0 {
 		return nil, memops.FileExpansionReport{}
 	}
@@ -165,12 +158,12 @@ func (a *FileAdapter) loadActiveThreadData(ctx context.Context, ids []string, bu
 	metas := make([]memops.ThreadMeta, 0, limit)
 	threads := make([]dedup.PlanThread, 0, limit)
 	for _, id := range ids[:limit] {
-		fm, err := store.LoadThreadFrontmatter(a.paths, id)
+		fm, err := ops.LoadThreadMeta(ctx, id)
 		if err != nil {
 			logf("workset: layer B: %s: load frontmatter: %v", id, err)
 			continue
 		}
-		entries, err := a.LoadTrackedFiles(ctx, id)
+		entries, err := ops.LoadTrackedFiles(ctx, id)
 		if err != nil {
 			logf("workset: layer B: %s: tracked files: %v", id, err)
 			entries = nil
@@ -183,7 +176,7 @@ func (a *FileAdapter) loadActiveThreadData(ctx context.Context, ids []string, bu
 	out := make(map[string]workset.ThreadData, len(threads))
 	literals := map[string]bool{}
 	for i, t := range threads {
-		excerpts, rendered, err := a.walkThreadExcerpts(ctx, t.ID, metas[i], perThread, plan, literals)
+		excerpts, rendered, err := walkThreadExcerpts(ctx, ops, t.ID, metas[i], perThread, plan, literals)
 		if err != nil {
 			logf("workset: layer B: %s: read excerpts: %v", t.ID, err)
 			continue
@@ -206,11 +199,11 @@ func (a *FileAdapter) loadActiveThreadData(ctx context.Context, ids []string, bu
 // literal rendered. A note whose content fails to read stays a note. Sizes
 // come from the plan, so only content that renders is read, and the thread
 // overruns its share only when the newest excerpt's text alone does.
-func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memops.ThreadMeta, share int, plan map[dedup.ExcerptPosition][]dedup.Expansion, literals map[string]bool) ([]workset.Excerpt, []memops.FileExpansion, error) {
+func walkThreadExcerpts(ctx context.Context, ops memops.MemoryOps, id string, fm memops.ThreadMeta, share int, plan map[dedup.ExcerptPosition][]dedup.Expansion, literals map[string]bool) ([]workset.Excerpt, []memops.FileExpansion, error) {
 	remaining := share - len(workset.RenderThreadHeader(id, fm)) - len(workset.ThreadSeparator)
 	var excerpts []workset.Excerpt
 	var rendered []memops.FileExpansion
-	err := a.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
+	err := ops.WalkThreadExcerptsNewestFirst(ctx, id, func(e memops.ThreadExcerpt) bool {
 		planned := plan[dedup.ExcerptPosition{ThreadID: id, Turn: e.TurnNumber}]
 		text := e.TrimmedText()
 		textLen := workset.ExcerptTextLen(text)
@@ -243,9 +236,9 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 			if extra > remaining {
 				continue
 			}
-			content, err := a.readExpansion(ctx, p)
+			content, err := readExpansion(ctx, ops, p)
 			if err != nil {
-				_ = a.Log(ctx, memops.LogCategoryDedup, "error", memops.SanitizeDetail(err.Error()))
+				_ = ops.Log(ctx, memops.LogCategoryDedup, "error", memops.SanitizeDetail(err.Error()))
 				continue
 			}
 			full.Content = content
@@ -268,13 +261,13 @@ func (a *FileAdapter) walkThreadExcerpts(ctx context.Context, id string, fm memo
 
 // readExpansion loads a planned expansion's bytes and checks they are the
 // size the index recorded, which the walk charged.
-func (a *FileAdapter) readExpansion(ctx context.Context, p dedup.Expansion) (string, error) {
+func readExpansion(ctx context.Context, ops memops.MemoryOps, p dedup.Expansion) (string, error) {
 	var data []byte
 	var err error
 	if p.Kind == dedup.ExpansionDiff {
-		data, err = a.LoadTrackedDiff(ctx, p.ThreadID, p.From, p.To)
+		data, err = ops.LoadTrackedDiff(ctx, p.ThreadID, p.From, p.To)
 	} else {
-		data, err = a.LoadTrackedContent(ctx, p.ThreadID, p.ID)
+		data, err = ops.LoadTrackedContent(ctx, p.ThreadID, p.ID)
 	}
 	if err != nil {
 		return "", fmt.Errorf("expansion %s %s: %w", p.Kind, p.Path, err)
@@ -303,16 +296,16 @@ func fileExpansionRecord(p dedup.Expansion) memops.FileExpansion {
 
 // ---------- Layer C fetch ----------
 
-// loadDormantSpine looks up each dormant thread's spine record. A
+// loadDormantSpine looks up each dormant thread's registry record. A
 // missing record is warned and the id is absent from the returned map
 // (workset skips it).
-func (a *FileAdapter) loadDormantSpine(ids []string, logf func(string, ...any)) map[string]memops.SpineRecord {
+func loadDormantSpine(ctx context.Context, ops memops.MemoryOps, ids []string, logf func(string, ...any)) map[string]memops.SpineRecord {
 	if len(ids) == 0 {
 		return nil
 	}
 	out := make(map[string]memops.SpineRecord, len(ids))
 	for _, id := range ids {
-		rec, found, err := store.FindSpineRecord(a.paths, id)
+		rec, found, err := ops.FindThread(ctx, id)
 		if err != nil {
 			logf("workset: layer C: find %s: %v", id, err)
 			continue

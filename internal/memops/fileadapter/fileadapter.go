@@ -51,8 +51,8 @@ type FileAdapter struct {
 	// backend is the backend name the store.* event lines carry.
 	backend string
 
-	// Logger is a supplementary sink for non-fatal warnings (workset
-	// layer-render failures, log-compaction misses, etc.). nil-safe.
+	// Logger is a supplementary sink for non-fatal warnings
+	// (log-compaction misses, etc.). nil-safe.
 	//
 	// The adapter is responsible for emitting its substrate's canonical
 	// events to the event log regardless of whether Logger is set; this
@@ -607,11 +607,6 @@ func indexOptionsFromMemops(o memops.IndexBuildOptions) index.Options {
 		Warner: o.Warner,
 	}
 }
-
-// ---------- Working set ----------
-//
-// ComposeWorkingSet and its substrate-fetch helpers live in
-// workset_compose.go so the fetch surface is visible as a unit.
 
 // ---------- Event log ----------
 

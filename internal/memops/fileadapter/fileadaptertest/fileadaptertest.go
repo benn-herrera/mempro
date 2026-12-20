@@ -80,6 +80,61 @@ func writeLooseBlob(objPath string, data []byte) error {
 	return nil
 }
 
+// CorruptTrackedContent overwrites the stored bytes of threadID's tracked
+// content whose content id is id, so they no longer hash to it.
+func CorruptTrackedContent(dir, threadID, id string) error {
+	path := store.TrackedBlobPath(store.PathsForHome(dir), threadID, id)
+	if err := os.WriteFile(path, []byte("corrupt"), 0o644); err != nil {
+		return fmt.Errorf("fileadaptertest: corrupt tracked content: %w", err)
+	}
+	return nil
+}
+
+// CorruptTrackedIndex overwrites threadID's tracked-file index with bytes
+// that do not parse.
+func CorruptTrackedIndex(dir, threadID string) error {
+	path := store.TrackedIndexPath(store.PathsForHome(dir), threadID)
+	if err := os.WriteFile(path, []byte("{not json\n"), 0o644); err != nil {
+		return fmt.Errorf("fileadaptertest: corrupt tracked index: %w", err)
+	}
+	return nil
+}
+
+// SettleRetired binds every excerpt of threadID into its folio, as a
+// retired thread holds them, and returns how many it bound.
+func SettleRetired(dir, threadID string) (int, error) {
+	settled, err := store.SettleExcerptTiers(store.PathsForHome(dir), threadID, true)
+	if err != nil {
+		return 0, fmt.Errorf("fileadaptertest: settle %s: %w", threadID, err)
+	}
+	return settled.Bound, nil
+}
+
+// ExcerptFiles returns the bytes of every stored file holding threadID's
+// excerpts, its loose excerpt files and its folio, keyed by path.
+func ExcerptFiles(dir, threadID string) (map[string]string, error) {
+	paths := store.PathsForHome(dir)
+	files := map[string]string{}
+	err := filepath.WalkDir(store.ThreadTurnsDir(paths, threadID), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[path] = string(data)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: walk excerpt files: %w", err)
+	}
+	folio := store.ThreadFolioPath(paths, threadID)
+	data, err := os.ReadFile(folio)
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: read folio: %w", err)
+	}
+	files[folio] = string(data)
+	return files, nil
+}
+
 func writeBlob(w *objfile.Writer, data []byte) error {
 	if err := w.WriteHeader(plumbing.BlobObject, int64(len(data))); err != nil {
 		return err

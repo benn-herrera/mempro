@@ -9,12 +9,9 @@
 // # Substrate-free
 //
 // Compose is a pure function over plain Go types (see Inputs). It does
-// no file I/O and imports no substrate packages — all substrate reads
-// live in the adapter (memops/fileadapter.ComposeWorkingSet) which
-// pre-fetches the data and hands it to Compose. This mirrors the
-// recall/scoring split: substrate access is the
-// adapter's responsibility; the application layer composes pure
-// content.
+// no file I/O and imports no substrate packages — every read lives in
+// internal/compose, which loads the data through the MemoryOps port and
+// hands it to Compose.
 package workset
 
 import (
@@ -38,8 +35,8 @@ import (
 //   - ActiveProjectSpine is filtered to the active project.
 //   - OtherProjects excludes the active project and the default project.
 //   - ActiveThreadData is keyed by thread id; entries absent from the
-//     map are treated as missing-on-substrate and skipped (the adapter
-//     handles the warning logging when it can't load one).
+//     map are treated as missing-on-substrate and skipped (internal/compose
+//     logs the warning when it can't load one).
 //   - DormantSpine is likewise a lookup; missing ids skip.
 type Inputs struct {
 	ActiveProject  memops.ProjectMeta
@@ -48,12 +45,14 @@ type Inputs struct {
 	Budget         memops.Budget
 
 	// Layer E: directive bodies (frontmatter already stripped by the
-	// adapter) and arbitrary convention-file bodies in render order.
+	// port's LoadDirectives) and arbitrary convention-file bodies in
+	// render order.
 	Directives  []memops.DirectiveSection
 	Conventions []ConventionFile
 
 	// Layer A1: spine records for the active project in canonical order
-	// (id ascending, matching store.SpineRecordsByProject).
+	// (id ascending, as internal/compose reads them through the port's
+	// ListThreads).
 	ActiveProjectSpine []memops.SpineRecord
 
 	// Layer A2: other-project digests already filtered (no active, no
@@ -62,7 +61,7 @@ type Inputs struct {
 
 	// Layer B: full thread data for active threads. Map keyed by
 	// thread id; a missing key is treated as substrate-missing and
-	// silently skipped — the adapter has already logged the warning.
+	// silently skipped — internal/compose has already logged the warning.
 	ActiveThreadData map[string]ThreadData
 
 	// Layer C: spine records for dormant threads, keyed by id. A
@@ -86,7 +85,7 @@ type ProjectDigestEntry struct {
 }
 
 // ThreadData is the per-thread input for Layer B rendering: metadata and
-// the excerpts the adapter's budgeted walk took, oldest first, each with
+// the excerpts internal/compose's budgeted walk took, oldest first, each with
 // the expansions planned at its position.
 type ThreadData struct {
 	Meta     memops.ThreadMeta
@@ -131,8 +130,8 @@ type Expansion struct {
 //
 // This is deliberately the *aggregate* render-outcome signal, not a
 // per-entry one: substrate-fetch failures (a missing thread file, an
-// unreadable digest) are diagnosed and logged entry-by-entry by the
-// adapter as it fetches (memops/fileadapter, workset.warning event
+// unreadable digest) are diagnosed and logged entry-by-entry by
+// internal/compose as it reads through the port (workset.warning event
 // lines). The pure renderer's exclusive, non-duplicative contribution
 // is "the whole layer collapsed to empty despite having something to
 // render" — which only it is positioned to observe.
@@ -145,7 +144,7 @@ type ComposeOptions struct {
 // per-project cap as well.
 //
 // If a renderer cannot produce output for a layer, that layer is empty
-// — substrate-fetch warnings are the adapter's responsibility (it
+// — substrate-fetch warnings are internal/compose's responsibility (it
 // already logged them on the way in). The only hard error returned is
 // an unset ActiveProject.ID — without it there is no spine to render
 // and downstream prompt assembly is malformed.
@@ -306,7 +305,7 @@ func renderLayerB(in Inputs, budget memops.Budget) string {
 	if budget.BTopK > 0 && limit > budget.BTopK {
 		limit = budget.BTopK
 	}
-	// Per-thread share. The adapter's walk sizes each thread, with its
+	// Per-thread share. internal/compose's walk sizes each thread, with its
 	// ThreadSeparator, to it; the truncation here is the backstop for an
 	// always-taken newest excerpt whose text alone overruns the share.
 	perThread := PerThreadBudget(budget.LayerB, limit)
@@ -343,7 +342,7 @@ const minPerThreadBudget = 4096
 
 // PerThreadBudget is the per-thread byte share for Layer B given the
 // total Layer B budget and the number of threads chosen for rendering.
-// The adapter walks each thread's excerpts against the same share the
+// internal/compose walks each thread's excerpts against the same share the
 // renderer truncates to, so substrate I/O matches render budget. n ≤ 0
 // returns the full budget unchanged.
 func PerThreadBudget(layerB, n int) int {
@@ -359,7 +358,7 @@ func PerThreadBudget(layerB, n int) int {
 
 // renderThreadBody renders one active thread as its header followed by
 // each excerpt in chronological order. Its length is exactly the header's
-// plus each excerpt's, so the adapter can size the walk with the same
+// plus each excerpt's, so internal/compose can size the walk with the same
 // functions.
 func renderThreadBody(id string, data ThreadData) string {
 	var b strings.Builder

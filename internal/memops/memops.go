@@ -45,13 +45,14 @@
 // # What is on the port and what is not
 //
 // Catalogued: thread CRUD, project CRUD, recall queries, symbol-index
-// rebuild/check, working-set composition, context-modification event
-// emission, bootstrap and verification.
+// rebuild/check, the reads working-set composition needs,
+// context-modification event emission, bootstrap and verification.
 //
 // Deliberately not on the port:
 //
 //   - The per-delta pipeline itself (application-layer control flow that
 //     composes primitives from the port).
+//   - Working-set composition (internal/compose, over the port's reads).
 //   - Normalize / DominantSource (pure functions that do not depend on
 //     substrate state — they live in package memops alongside the domain
 //     model, not on the MemoryOps port).
@@ -289,22 +290,6 @@ type MemoryOps interface {
 	// write and compares it to what is currently materialized, reporting
 	// any drift. Never mutates. Folds in index.Check.
 	CheckDerivedState(ctx context.Context, opts IndexBuildOptions) (CheckResult, error)
-
-	// ---------- Working set composition ----------
-
-	// ComposeWorkingSet builds the layer-by-layer working-set
-	// content the prompt assembler needs for one turn. Folds in
-	// workset.Compose. The caller supplies the per-session inputs
-	// (active project, Layer B/C membership, byte budget); the
-	// adapter consults its substrate for everything else (spine,
-	// directives, cross-project digests, thread bodies).
-	//
-	// Layer-level failures are not returned as errors; the layer
-	// renders empty and the failure is logged via the adapter's
-	// configured logger. The only hard error is a missing
-	// ActiveProject.ID — without it the spine cannot be projected
-	// and the prompt is malformed.
-	ComposeWorkingSet(ctx context.Context, in WorksetInput) (WorksetLayers, error)
 
 	// ---------- Session working set ----------
 

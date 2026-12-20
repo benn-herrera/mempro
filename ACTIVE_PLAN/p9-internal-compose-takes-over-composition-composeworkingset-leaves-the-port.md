@@ -22,8 +22,19 @@
      Point `turn/phases.go`, `scenarios/invariants.go` and `budget_acceptance_test.go` at it. Run
      the done-line.
   2. Delete `ComposeWorkingSet` from the port, from `fileadapter`, and from `memops_types.go`
-     where it is port-only. Delete `workset_compose.go`. Move `workset_compose_test.go` to
-     `internal/compose`; it runs against a port opened by `memopstest` and keeps its
-     expectations. Fix the comment at `workset/workset.go:13`. Run the done-line again.
+     where it is port-only. Delete `workset_compose.go`. Fix the comment at
+     `workset/workset.go:13`.
+
+     Move `workset_compose_test.go` to `internal/compose`, which also runs against a port opened
+     by `memopstest`:
+     - It keeps every assertion and its `TestComposeWorkingSet_*` names.
+     - It seeds through the port: `CreateThread`/`EngageThread`, `ResolveActiveProject` under a
+       pinned clock, `memopstest.SeedThread` plus `RegenerateDerivedState` for digests, and
+       `LoadTrackedDiff` for a size.
+     - Storage faults and folio state come from `fileadaptertest`: `CorruptTrackedContent`,
+       `CorruptTrackedIndex`, `SettleRetired` and `ExcerptFiles`. Importing `store` instead would
+       fail P19's precondition.
+
+     Run the done-line again.
 - **Done-line (both points):** `just build`, `just test` pass.
 
