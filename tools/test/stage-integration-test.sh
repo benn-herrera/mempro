@@ -6,8 +6,8 @@
 #
 # Contained: opencode's config, data (database, logs), state and cache, and the memory
 # store, live under the stage. HOME is left alone so provider setups that read it keep
-# working; the one consumer of HOME pointed under the stage is `mempro serve`, through
-# the mempro-serve function env.sh defines.
+# working; the two consumers of HOME pointed under the stage are `mempro init`, run here,
+# and `mempro serve`, through the mempro-serve function env.sh defines.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -101,9 +101,9 @@ function stage_tree() {
 # The copy drops those two delimiter lines. A provider already declared outside a comment
 # is left as it is.
 function declare_embedding_provider() {
-  local file="${1}" provider="${MEMPRO_LIVE_EMBEDDING_PROVIDER}" count opener closer declared
+  local file="${1}" provider="${MEMPRO_LIVE_EMBEDDING_PROVIDER}" scan count opener closer declared
   [[ -f "${file}" ]] || die "no ${file} to declare provider ${provider} in"
-  read -r count opener closer declared < <(awk -v want="\"${provider}\": {" '
+  scan="$(awk -v want="\"${provider}\": {" '
     { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line) }
     !comment && line == want { declared = 1 }
     prev == "/*" && line == want { count++; opener = NR - 1 }
@@ -112,14 +112,17 @@ function declare_embedding_provider() {
     comment && line ~ /\*\/$/ { comment = 0 }
     { prev = line }
     END { print count + 0, opener + 0, closer + 0, declared + 0 }
-  ' "${file}")
+  ' "${file}")" || die "could not scan ${file} for provider ${provider}"
+  read -r count opener closer declared <<< "${scan}"
   if ((declared)); then
     note "${file} already declares provider ${provider}"
     return
   fi
   ((count == 1 && closer > 0)) \
     || die "${file} neither declares provider ${provider} nor holds it in one /* */ block opening on the line above \"${provider}\": {"
-  awk -v opener="${opener}" -v closer="${closer}" 'NR != opener && NR != closer' "${file}" > "${file}.tmp"
+  # The file holds API keys: its replacement is created private, whatever the caller's umask.
+  (umask 077 && awk -v opener="${opener}" -v closer="${closer}" 'NR != opener && NR != closer' "${file}" > "${file}.tmp") \
+    || die "could not rewrite ${file}"
   command mv "${file}.tmp" "${file}"
   note "uncommented provider ${provider} in ${file}"
 }
@@ -202,8 +205,9 @@ function write_tmux_up() {
   {
     printf '#!/bin/zsh\n'
     printf "# Starts the %s tmux server from Terminal, so its panes carry Terminal's Local Network permission.\n" "${name}"
-    printf 'tmux has-session -t %q 2>/dev/null || tmux new-session -d -s %q -x 180 -y 50 -c %q\n' \
-      "${name}" "${name}" "${stage}/project"
+    printf '# Its own socket: a server already running on the default one, started outside Terminal, lacks that permission.\n'
+    printf 'tmux -L %q has-session -t %q 2>/dev/null || tmux -L %q new-session -d -s %q -x 180 -y 50 -c %q\n' \
+      "${name}" "${name}" "${name}" "${name}" "${stage}/project"
   } > "${file}"
   chmod 0755 "${file}"
 }
@@ -300,9 +304,11 @@ function preflight_opencode_models() {
 }
 
 # Every config source opencode reports must sit under user-home/; anything else (the
-# enclosing repo's .opencode/, a system or MDM directory) fails the stage.
+# enclosing repo's .opencode/, a system or MDM directory) fails the stage. The staged
+# opencode.jsonc must be among them: opencode drops a file it cannot parse from its
+# sources without failing.
 function preflight_opencode_config() {
-  local stage="${1}" config paths outside
+  local stage="${1}" jsonc="${1}/user-home/.config/opencode/opencode.jsonc" config paths outside
   config="$(cd "${stage}/project" && timeout "${OPENCODE_TIMEOUT}" "${OPENCODE_MEMPRO_BIN}" debug config < /dev/null)" \
     || die "opencode debug config failed under the staged env"
   paths="$(grep -oE '"(path|directory)": *"/[^"]*"' <<< "${config}" | sed -E 's/^[^:]*: *"(.*)"$/\1/' | sort -u)"
@@ -310,6 +316,7 @@ function preflight_opencode_config() {
   # grep -v exits 1 when every path is contained: that is the passing case.
   outside="$(grep -vF "${stage}/user-home/" <<< "${paths}" || true)"
   [[ -z "${outside}" ]] || die "opencode loads config from outside ${stage}/user-home/:"$'\n'"${outside}"
+  grep -qxF "${jsonc}" <<< "${paths}" || die "opencode did not load ${jsonc} (it may not parse)"
   note "opencode config sources, all under user-home/:"
   printf '%s\n' "${paths}" >&2
 }
@@ -349,12 +356,15 @@ function main() {
   # exits with it, so nothing staged attaches to, or leaves behind, a background service.
   timeout "${OPENCODE_TIMEOUT}" "${OPENCODE_MEMPRO_BIN}" service set disabled true < /dev/null
   HOME="${stage}/user-home" "${MEMPRO_BIN}" init --quiet < /dev/null
+  preflight_opencode_config "${stage}"
   start_preflight_relay "${stage}"
   preflight_opencode_models "${stage}"
-  preflight_opencode_config "${stage}"
   check_preflight_capture "${stage}"
   report_agents
-  note "staged ${stage}; open ${stage}/tmux-up.command from Terminal, source ${stage}/env.sh in each pane, and run capture-relay before opencode-mempro"
+  note "staged ${stage}; open ${stage}/tmux-up.command from Terminal (tmux socket $(basename "${stage}"): tmux -L $(basename "${stage}") attach), source ${stage}/env.sh in each pane, and run capture-relay before opencode-mempro"
 }
 
-main "$@"
+# Not `[[ … ]] && main`: sourced, that returns 1, and the set -e above ends the sourcing shell.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi
