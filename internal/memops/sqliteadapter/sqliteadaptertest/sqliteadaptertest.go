@@ -7,12 +7,26 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 
 	_ "modernc.org/sqlite"
 
 	"mempro/internal/memops/sqliteadapter"
 )
+
+// DBPresent reports whether dir holds the store's database file.
+func DBPresent(dir string) (bool, error) {
+	info, err := os.Stat(filepath.Join(dir, sqliteadapter.DBFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("sqliteadaptertest: stat database: %w", err)
+	}
+	return info.Mode().IsRegular(), nil
+}
 
 // CorruptArchivedBytes alters the archived bytes of threadID in the store
 // directory dir, so that restoring the thread fails its integrity check.

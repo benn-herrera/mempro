@@ -55,23 +55,28 @@ func ResolveHome(flagHome string) (string, error) {
 
 // Open opens the store in dir with the backend dir already holds, or,
 // where dir holds no store, with the backend setting names. An empty
-// setting means the setting is absent and selects Default. Open refuses
-// a setting that names no backend, a directory holding both backends'
-// markers, and a store whose backend differs from the setting.
+// setting means the setting is absent: it names no backend, so a store
+// keeps its own, and a directory holding no store gets Default. Open
+// refuses a setting that names no backend, a directory holding both
+// backends' markers, and a store whose backend differs from a non-empty
+// setting.
 func Open(dir, setting string) (memops.MemoryOps, error) {
-	want := setting
-	if want == "" {
-		want = Default
-	}
-	if want != Git && want != SQLite {
+	if setting != "" && setting != Git && setting != SQLite {
 		return nil, fmt.Errorf("[%s] %s = %q names no backend", Table, Key, setting)
 	}
 	found, err := detect(dir)
 	if err != nil {
 		return nil, err
 	}
-	if found != "" && found != want {
-		return nil, fmt.Errorf("store %s holds a %s store; [%s] %s selects %s", dir, found, Table, Key, want)
+	want := found
+	if want == "" {
+		want = setting
+	}
+	if want == "" {
+		want = Default
+	}
+	if setting != "" && found != "" && found != setting {
+		return nil, fmt.Errorf("store %s holds a %s store; [%s] %s selects %s", dir, found, Table, Key, setting)
 	}
 	if want == SQLite {
 		return sqliteadapter.New(dir, SQLite), nil
