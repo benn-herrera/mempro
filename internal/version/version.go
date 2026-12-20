@@ -26,7 +26,7 @@ import (
 )
 
 // Substrate is the version of the runtime + MemoryOps port.
-const Substrate = "0.2.11"
+const Substrate = "0.2.12"
 
 // CurrentHomeFormat is the home on-disk format revision this binary
 // writes and accepts.

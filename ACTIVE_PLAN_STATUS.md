@@ -10,11 +10,11 @@
 | P4 | landed | mechanical | shipped | a72651f6ded920749 |  |
 | P5 | landed | mechanical | persistent | a58d5fe9de6a6507c |  |
 | P6 | landed | mechanical | persistent | a6a47508891580df8 |  |
-| P7 | dispatchable | mechanical | persistent |  |  |
+| P7 | in progress | mechanical | persistent | ab8ded3c8615a7a2a |  |
 | P8 | landed | mechanical | persistent | a5a65da0e556b2940 |  |
 | P9 | dispatchable | expert | persistent |  |  |
 | P10 | in progress | expert | persistent | ac1d7ea75922900e6 |  |
-| P11 | in progress | mechanical | shipped | aef8cf0b5d9554f65 |  |
+| P11 | landed | mechanical | shipped | aef8cf0b5d9554f65 |  |
 | P12 | dispatchable | expert | persistent |  |  |
 | P13 | dispatchable | expert | persistent |  |  |
 | P14 | drafted | expert | persistent |  | burndown items are drafted from the post-plan review document |

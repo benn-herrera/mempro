@@ -622,8 +622,9 @@ Concurrency cap: 4.
 - **Precondition:** P1 to P5 landed.
 - **Scope:** `internal/version/version.go:29`, `const Substrate = "0.2.11"` → `"0.2.12"`.
   `git grep -n '0\.2\.11' -- ':!ROADMAP_DESIGNS'` → `internal/version/version.go:29` alone.
-- **Done-line:** `just test` passes, and `git grep -n '0\.2\.11' -- ':!ROADMAP_DESIGNS'` prints
-  nothing.
+- **Done-line:** `just test` passes, and
+  `git grep -n '0\.2\.11' -- ':!ROADMAP_DESIGNS' ':!ACTIVE_PLAN.md'` prints nothing (this plan
+  quotes the old value).
 
 ## P12 Live recall session on the SQLite-only build (end-to-end acceptance)
 
