@@ -1,15 +1,19 @@
 package dedup
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
-
-	"github.com/go-git/go-git/v5/plumbing"
+	"strconv"
 )
 
 // ContentID returns the content identifier of data: its 40-hex git blob
 // id, so any git repository holding those bytes resolves it.
 func ContentID(data []byte) string {
-	return plumbing.ComputeHash(plumbing.BlobObject, data).String()
+	h := sha1.New()
+	h.Write([]byte("blob " + strconv.Itoa(len(data)) + "\x00"))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // FileEventKind is the operation an identifier line records.
