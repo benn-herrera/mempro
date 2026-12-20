@@ -82,4 +82,3 @@ Contents:
   - [Event log format](code-delta/event-log-format.md)
   - [Acceptance-run mechanics](code-delta/acceptance-run-mechanics.md)
   - [§8.2.2 mempro settings: `~/.config/mempro/config.toml`](code-delta/8-2-2-mempro-settings-config-mempro-config-toml.md)
-  - [§2.1 Storage layout](code-delta/2-1-storage-layout.md)

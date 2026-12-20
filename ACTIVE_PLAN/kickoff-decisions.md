@@ -1,6 +1,7 @@
 # Kickoff decisions
 
-- **Run order.** P1 → P2 → … → P26 → P26a → P27 → P28, then the burndown section. Each package
+- **Run order.** P1 → P2 → … → P17 → P17a → P18 → … → P26 → P26a → P27 → P28, then the
+  burndown section. Each package
   starts only after the one before it lands. Every code package shares the Go build, and later
   packages read what earlier ones leave, so no two packages run at once.
 - **Before P1.** Commit the plan, the status table, the design and the `ROADMAP.md` B27 ticket.

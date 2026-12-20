@@ -9,4 +9,3 @@ Contents:
 - [Event log format](event-log-format.md)
 - [Acceptance-run mechanics](acceptance-run-mechanics.md)
 - [§8.2.2 mempro settings: `~/.config/mempro/config.toml`](8-2-2-mempro-settings-config-mempro-config-toml.md)
-- [§2.1 Storage layout](2-1-storage-layout.md)

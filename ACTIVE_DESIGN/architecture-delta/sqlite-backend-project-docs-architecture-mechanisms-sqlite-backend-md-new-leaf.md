@@ -17,6 +17,12 @@ scheduling (see "Crash recovery and the turn and history repositories"), it uses
 backends (see "Module map"), with `recovery/` and `.recall-cache/`. There is no `.git/`.
 
 **Connection and reads.** WAL journal mode, `synchronous=FULL`, foreign keys on.
+- Opening an existing store writes nothing, so a second process can open it beside a running
+  service and read under SQLite's shared locks alone (`mempro thread show`, SPEC §4.1):
+  - WAL mode is persistent in the database file, so it is set only when the store is created;
+  - `synchronous` and `foreign_keys` are per-connection settings;
+  - the open runs no migration. A store behind the current home-format revision is migrated only
+    when the caller acts on the format gate's `StampFormat`, as under the git backend.
 - Every read sees every write the adapter has accepted, committed or not, from any goroutine.
   Composition and the recall indexer rely on this, as they rely on the git backend's working tree.
 - `database/sql` documents no concurrent-use guarantee for a `Tx`, so the adapter relies on none.
@@ -46,8 +52,7 @@ backends (see "Module map"), with `recovery/` and `.recall-cache/`. There is no 
 - The tracked-file index and content never enter history (SPEC §3.9.1), so their removals leave no
   tombstone.
 - The schema the `sqlite3` shell's `.schema` prints is the inspection surface (SPEC §2.1). The
-  schema is one SQL file under the adapter's `internal/`, embedded in the binary. Test tooling
-  that builds a SQLite store fixture executes the same file.
+  schema is one SQL file under the adapter's `internal/`, embedded in the binary.
 
 **Turn transaction.**
 1. `JournalTurn` appends to the turn journal (`internal/opstate`, fsync), the same file the git

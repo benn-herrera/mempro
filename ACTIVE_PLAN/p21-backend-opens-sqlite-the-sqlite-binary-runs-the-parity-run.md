@@ -12,6 +12,8 @@
     `mempro.db` and either git marker refuses.
   - `backend.Open` opens `sqliteadapter`, and `init` creates the store with its `Init`.
   - The SQLite cases are added to the binary tests from P6 and P11.
+  - `cmd/thread_test.go`'s seeded-thread and unknown-id cases (P17a) also run under the SQLite
+    backend. They fail on a verb that reads `spine.jsonl` directly.
   - **The sim under a non-default backend.** P16 left three places that assume git:
     - `internal/scenarios/sim/sim_barrier_test.go:129` reopens with `backend.Default`. It reopens
       with the run's backend, the value `-sim.store-backend` gives `runSimRung`.
