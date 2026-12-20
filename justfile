@@ -273,10 +273,7 @@ test-cache-why pkg run='.': build recall-madlibs
 #   internal/scenarios/sim is ~1605s unraced; -race costs 2-10x, putting
 #     this in the hours for concurrency already covered above through a
 #     slower harness.
-#   internal/memops/fileadapter has real shared state but a 229s
-#     single-goroutine suite; it IS instrumented, as a linked dependency of
-#     the packages above under their concurrent tests.
-#   internal/turn, internal/memops/fileadapter/internal/store, internal/index,
+#   internal/turn, internal/index,
 #   internal/crashpoint:
 #     checked and rejected — no non-test goroutine, no concurrent test.
 RACEPKGS := "./internal/recall/measure/... ./internal/model/... \
@@ -394,14 +391,8 @@ test-changed: build fmt-check recall-madlibs
     go vet ${sel} || exit 1
     go test ${sel} {{ GOTESTCOUNT }} -timeout {{ GOTESTTIMEOUT }}
 
-# Defaults hit the recall hot path the #93 frontmatter cache accelerates —
-# warm cache.LoadAll should sit far below the uncached
-# LoadAllThreadFrontmatter baseline.
-#   just bench
-#   just bench ./internal/recall/scoring .
-#
 # Run benchmarks only (no unit tests); pkg/bench_re select the target.
-bench pkg='./internal/memops/fileadapter' bench_re='BenchmarkProposeRecall': build
+bench pkg bench_re='.': build
     go test {{ pkg }} -run '^$' -bench '{{ bench_re }}' -benchmem --count=1
 
 # PROFILE_DIR receives every *-profile recipe's output. The test binary is
