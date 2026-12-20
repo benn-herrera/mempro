@@ -106,6 +106,11 @@ func IndexedSymbols(dir string) ([]string, error) {
 	return symbols, err
 }
 
+// SetHomeFormat writes n as the home-format revision of the store in dir.
+func SetHomeFormat(dir string, n int) error {
+	return execRows(dir, fmt.Sprintf("set home format %d", n), "UPDATE store_state SET home_format = ?", n)
+}
+
 // execRows runs query on the store's database in dir and fails, naming
 // what, when it changes no row.
 func execRows(dir, what, query string, args ...any) error {

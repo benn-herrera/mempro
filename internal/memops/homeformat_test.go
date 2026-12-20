@@ -4,8 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"mempro/internal/version"
 )
 
 func TestGateHomeFormat(t *testing.T) {
@@ -19,20 +17,13 @@ func TestGateHomeFormat(t *testing.T) {
 		wantErr    error
 	}{
 		{
-			name:    "unstamped home adopts forward",
+			name:    "no store gives a zero decision",
 			found:   false,
 			current: 1,
-			want:    HomeFormatDecision{Format: version.UnversionedHomeFormat, StampFormat: version.UnversionedHomeFormat},
+			want:    HomeFormatDecision{},
 		},
 		{
-			name:       "unstamped home adopts forward under allow-newer too",
-			found:      false,
-			current:    1,
-			allowNewer: true,
-			want:       HomeFormatDecision{Format: version.UnversionedHomeFormat, StampFormat: version.UnversionedHomeFormat},
-		},
-		{
-			name:    "matching format proceeds without a stamp",
+			name:    "matching format proceeds",
 			found:   true,
 			onDisk:  1,
 			current: 1,
@@ -54,60 +45,19 @@ func TestGateHomeFormat(t *testing.T) {
 			want:       HomeFormatDecision{Format: 2, NewerAccepted: true},
 		},
 		{
-			name:    "older home migrates forward",
+			name:    "older home is refused",
 			found:   true,
 			onDisk:  1,
 			current: 2,
-			want:    HomeFormatDecision{Format: 2, StampFormat: 2, MigratedFrom: 1},
+			wantErr: ErrHomeFormatOlder,
 		},
 		{
-			name:       "older home migrates forward under allow-newer",
+			name:       "older home is refused under allow-newer too",
 			found:      true,
 			onDisk:     1,
 			current:    2,
 			allowNewer: true,
-			want:       HomeFormatDecision{Format: 2, StampFormat: 2, MigratedFrom: 1},
-		},
-		{
-			name:    "unstamped home migrates forward",
-			found:   false,
-			current: 2,
-			want:    HomeFormatDecision{Format: 2, StampFormat: 2, MigratedFrom: 1},
-		},
-		{
-			name:    "format 2 home migrates to 3",
-			found:   true,
-			onDisk:  2,
-			current: 3,
-			want:    HomeFormatDecision{Format: 3, StampFormat: 3, MigratedFrom: 2},
-		},
-		{
-			name:    "format 3 home migrates to 4",
-			found:   true,
-			onDisk:  3,
-			current: 4,
-			want:    HomeFormatDecision{Format: 4, StampFormat: 4, MigratedFrom: 3},
-		},
-		{
-			name:    "format 4 home migrates to 5",
-			found:   true,
-			onDisk:  4,
-			current: 5,
-			want:    HomeFormatDecision{Format: 5, StampFormat: 5, MigratedFrom: 4},
-		},
-		{
-			name:    "older home with no registered step is refused",
-			found:   true,
-			onDisk:  5,
-			current: 6,
-			wantErr: ErrHomeFormatNoMigration,
-		},
-		{
-			name:    "chain breaks partway",
-			found:   true,
-			onDisk:  1,
-			current: 6,
-			wantErr: ErrHomeFormatNoMigration,
+			wantErr:    ErrHomeFormatOlder,
 		},
 		{
 			name:    "zero on-disk format is nonsense",
@@ -154,32 +104,6 @@ func TestGateHomeFormat(t *testing.T) {
 	}
 }
 
-// TestHomeFormatMigrationChainReachesCurrent: a format bump that registers
-// no step fails here, not on a user's home.
-func TestHomeFormatMigrationChainReachesCurrent(t *testing.T) {
-	pos := version.UnversionedHomeFormat
-	prevFrom := 0
-	for _, m := range homeFormatMigrations {
-		if m.From <= prevFrom {
-			t.Errorf("step %+v is not strictly ascending by From", m)
-		}
-		if m.To <= m.From {
-			t.Errorf("step %+v does not advance the format", m)
-		}
-		prevFrom = m.From
-	}
-	for pos < version.CurrentHomeFormat {
-		next, ok := nextHomeFormat(pos)
-		if !ok {
-			t.Fatalf("no step from format %d toward %d", pos, version.CurrentHomeFormat)
-		}
-		pos = next
-	}
-	if pos != version.CurrentHomeFormat {
-		t.Errorf("chain ends at format %d, want %d", pos, version.CurrentHomeFormat)
-	}
-}
-
 // TestGateHomeFormatNewerErrorNamesBothNumbers: the refusal has to be
 // actionable — a user seeing it must learn which revision their home is
 // and which one their binary speaks.
@@ -190,6 +114,21 @@ func TestGateHomeFormatNewerErrorNamesBothNumbers(t *testing.T) {
 	}
 	msg := err.Error()
 	for _, want := range []string{"7", "3", "newer mempro"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal message %q does not mention %q", msg, want)
+		}
+	}
+}
+
+// TestGateHomeFormatOlderErrorNamesBothNumbers fails on a refusal of an
+// older home that names neither revision.
+func TestGateHomeFormatOlderErrorNamesBothNumbers(t *testing.T) {
+	_, err := GateHomeFormat(true, 3, 7, false)
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	msg := err.Error()
+	for _, want := range []string{"3", "7"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal message %q does not mention %q", msg, want)
 		}

@@ -46,9 +46,8 @@ so it is safe while the memory service runs.`,
 		if err != nil {
 			return err
 		}
-		// openStore, not openHome or reconciledOps: both write (stamp,
-		// event log, Reconcile). The gate's decision is acted on here
-		// without any of its writes.
+		// openStore, not openHome or reconciledOps: both write (event log,
+		// Reconcile). The gate runs here without those writes.
 		ops, err := openStore(home, s)
 		if err != nil {
 			return err
@@ -57,9 +56,6 @@ so it is safe while the memory service runs.`,
 		decision, err := checkHomeFormat(ctx, ops)
 		if err != nil {
 			return err
-		}
-		if decision.StampFormat != 0 {
-			return fmt.Errorf("home is at format %d and needs a write to open; open it with another mempro command first", decision.Format)
 		}
 		if decision.NewerAccepted {
 			fmt.Fprintf(os.Stderr, "WARNING: --allow-newer-home read a home at format %d with a mempro that writes %d\n",

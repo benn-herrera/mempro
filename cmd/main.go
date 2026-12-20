@@ -63,12 +63,11 @@ func exitClosed(ops memops.MemoryOps, code int) {
 }
 
 // checkHomeFormat reads the home's on-disk format revision and runs the
-// on-disk format gate over it. READ-ONLY: it never stamps and never logs.
+// on-disk format gate over it. READ-ONLY: it never writes and never logs.
 //
-// It is the whole gate for `mempro init` — which must refuse to
-// scaffold over a home written by a newer mempro, but must not stamp,
-// because the home may not exist yet and store.Init already owns the
-// write-if-missing of version.toml — and the read half of openHome.
+// It is the whole gate for `mempro init` — which must refuse to scaffold
+// over a store at another revision, while Init records the revision of
+// the store it creates — and the read half of openHome.
 func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeFormatDecision, error) {
 	found, format, err := ops.HomeFormat(ctx)
 	if err != nil {
@@ -84,7 +83,7 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 // run is not a gate.
 //
 // ORDERING INVARIANT (load-bearing): the gate runs BEFORE Reconcile.
-// Reconcile is crash recovery — it resets the worktree to a recovery
+// Reconcile is crash recovery — it rolls the store back to a recovery
 // point. Running it against a layout this binary does not understand would
 // rearrange bytes it cannot interpret.
 func openHome(s settings) (memops.MemoryOps, error) {
@@ -102,20 +101,14 @@ func openHome(s settings) (memops.MemoryOps, error) {
 		return nil, errors.Join(err, ops.Close(ctx))
 	}
 
-	// Greenfield: no home on disk yet. There is no layout to adopt forward
-	// and no event log to append to — writing either here would scaffold,
-	// and scaffolding belongs to `mempro init`. The gate above still ran; an absent stamp cannot be newer than this
-	// binary, so nothing is waved through.
-	if _, serr := os.Stat(home); errors.Is(serr, os.ErrNotExist) {
+	// No store: the decision carries no revision. Nothing is written into
+	// the directory — scaffolding belongs to `mempro init` — and the first
+	// store read refuses.
+	if decision.Format == 0 {
 		return ops, nil
 	}
 	logsDir := eventlog.Dir(home)
 
-	if decision.StampFormat != 0 {
-		if err := ops.StampHomeFormat(ctx, decision.StampFormat); err != nil {
-			return nil, errors.Join(fmt.Errorf("stamp home format: %w", err), ops.Close(ctx))
-		}
-	}
 	// LogBootstrap FIRST among the event writes: it carries the log-tail
 	// heal that every pre-Reconcile append needs (see its doc comment), so
 	// anything logged after it appends onto a sound tail. The format it
@@ -124,12 +117,6 @@ func openHome(s settings) (memops.MemoryOps, error) {
 	// actually opened is the forensic value of the line.
 	if err := eventlog.LogBootstrap(home, logsDir, decision.Format); err != nil {
 		fmt.Fprintf(os.Stderr, "warn: log system.bootstrap: %v\n", err)
-	}
-	if decision.MigratedFrom != 0 {
-		if err := eventlog.Log(logsDir, memops.LogCategorySystem, "home-format-migrated",
-			fmt.Sprintf("from=%d to=%d", decision.MigratedFrom, decision.Format)); err != nil {
-			fmt.Fprintf(os.Stderr, "warn: log system.home-format-migrated: %v\n", err)
-		}
 	}
 	if decision.NewerAccepted {
 		warnNewerHomeAccepted(logsDir, decision.Format)

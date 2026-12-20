@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,13 +21,12 @@ import (
 // un-bypassable home on-disk format gate with its --allow-newer-home
 // override.
 
-// writeHomeFormat stamps a format revision onto an existing home,
+// writeHomeFormat writes a format revision into an existing home,
 // standing in for "a home a newer mempro wrote".
 func writeHomeFormat(t *testing.T, home string, format int) {
 	t.Helper()
-	ops := memopstest.Reopen(t, backend.Default, home)
-	if err := ops.StampHomeFormat(context.Background(), format); err != nil {
-		t.Fatalf("StampHomeFormat: %v", err)
+	if err := sqliteadaptertest.SetHomeFormat(home, format); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -116,6 +117,62 @@ func TestGateRefusesNewerHome(t *testing.T) {
 	// `init` refused BEFORE scaffolding, so it did not overwrite the stamp.
 	if _, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background()); err != nil || format != 99 {
 		t.Errorf("stamp after refused init = (%d, %v), want 99", format, err)
+	}
+}
+
+// TestGateRefusesOlderHome fails on an open that rewrites the stored
+// revision instead of refusing the older store.
+func TestGateRefusesOlderHome(t *testing.T) {
+	home := t.TempDir()
+	runCLI(t, home, "init", "--quiet")
+	older := version.CurrentHomeFormat - 1
+	writeHomeFormat(t, home, older)
+
+	_, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "archive", "list")
+	if err == nil {
+		t.Fatal("archive list on an older home succeeded")
+	}
+	for _, want := range []string{strconv.Itoa(older), strconv.Itoa(version.CurrentHomeFormat)} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("refusal does not name revision %s:\n%s", want, stderr)
+		}
+	}
+	if _, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background()); err != nil || format != older {
+		t.Errorf("stored revision after refusal = (%d, %v), want %d", format, err, older)
+	}
+}
+
+// TestOpenOfNonStoreDirectoryWritesNothing fails on an open that writes a
+// bootstrap log line, or creates logs/, in a directory holding no store
+// before refusing.
+func TestOpenOfNonStoreDirectoryWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []string
+	}{
+		{name: "empty directory"},
+		{name: "unrelated file", files: []string{"notes.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, f := range tc.files {
+				if err := os.WriteFile(filepath.Join(home, f), []byte("not a store\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := storeListing(t, home)
+
+			_, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "archive", "list")
+			if err == nil {
+				t.Fatal("archive list on a directory with no store succeeded")
+			}
+			if !strings.Contains(stderr, "no store database") {
+				t.Errorf("refusal does not report the missing store:\n%s", stderr)
+			}
+			if after := storeListing(t, home); !maps.Equal(before, after) {
+				t.Errorf("directory changed: before %v, after %v", before, after)
+			}
+		})
 	}
 }
 

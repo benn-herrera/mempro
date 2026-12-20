@@ -29,25 +29,8 @@ import (
 const Substrate = "0.2.11"
 
 // CurrentHomeFormat is the home on-disk format revision this binary
-// writes and understands. Format 2 adds optional per-thread excerpt
-// bundles to format 1. Format 3 adds the per-thread tracked-file store.
-// Format 4 drops `remote_urls`, `historical_remote_urls` and
-// `historical_root_paths` from project metadata; an older record keeps
-// them and they are ignored. Format 5 adds each archive entry's record of
-// how far its archival's history capture reached.
+// writes and accepts.
 const CurrentHomeFormat = 5
-
-// UnversionedHomeFormat is the format a home is ASSUMED to be when it
-// carries no format stamp — i.e. a home written before versioning
-// existed.
-//
-// It is deliberately a SEPARATE constant, never an alias of
-// CurrentHomeFormat, and its value must stay pinned at 1 forever: an
-// unversioned home must resolve to 1 so that it takes every registered
-// migration; resolving it to "whatever is current" would silently declare
-// an old, unmigrated home modern and skip the migrations that make it
-// readable.
-const UnversionedHomeFormat = 1
 
 // Unknown is what the rendered forms show for an absent build stamp.
 const Unknown = "unknown"

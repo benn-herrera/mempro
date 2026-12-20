@@ -6,22 +6,6 @@ import (
 	"testing"
 )
 
-// TestUnversionedHomeFormatIsPinned documents the invariant that gives
-// UnversionedHomeFormat its reason to exist: it is a SEPARATE constant
-// pinned at 1 forever, not an alias of CurrentHomeFormat. The test asserts
-// the literal, so aliasing it to CurrentHomeFormat fails here: an
-// unversioned home must resolve to 1 and take its migrations, not be
-// declared modern.
-func TestUnversionedHomeFormatIsPinned(t *testing.T) {
-	if UnversionedHomeFormat != 1 {
-		t.Errorf("UnversionedHomeFormat = %d, want 1 (pinned forever)", UnversionedHomeFormat)
-	}
-	if CurrentHomeFormat < UnversionedHomeFormat {
-		t.Errorf("CurrentHomeFormat (%d) < UnversionedHomeFormat (%d): formats only move forward",
-			CurrentHomeFormat, UnversionedHomeFormat)
-	}
-}
-
 func TestReadBuildNeverPanics(t *testing.T) {
 	// Test binaries carry no VCS settings, so this exercises the
 	// unstamped path end-to-end; the assertion is simply that it returns.
