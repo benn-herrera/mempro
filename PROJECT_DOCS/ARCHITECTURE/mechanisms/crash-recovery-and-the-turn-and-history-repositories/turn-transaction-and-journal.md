@@ -20,7 +20,7 @@ The §5.5 re-prompt caps live entirely inside a turn, ahead of step 3.
 
 The journal is `turn-journal.jsonl` in the store directory (flat, operational, gitignored): one
 record per line, `{turn, kind: prompt|response, at, bytes}`, fsync per append. The truncate to
-empty at turn commit carries no fsync (`store.TruncateJournal`). A power-loss resurrection of a
+empty at turn commit carries no fsync (`opstate.TruncateJournal`). A power-loss resurrection of a
 stale-but-truncated journal is the redundant-journal case, case 5 (`turn == head turn id`)
 (`TestCell5_ResurrectedTruncatedJournal`; Cell N is case N), and the next turn's first append fsync makes the
 truncate durable before any new authoritative dirt can exist. A torn append is bounded to that one

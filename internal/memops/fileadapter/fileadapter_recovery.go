@@ -11,6 +11,7 @@ import (
 	"mempro/internal/autogit"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/recovery"
 	"mempro/internal/store"
 )
@@ -38,12 +39,12 @@ var (
 // journalKindFor maps the port's content kind onto the substrate's
 // journal kind — a marker-boundary contract check: an unknown kind is a
 // caller bug and is refused before anything is written.
-func journalKindFor(kind memops.TurnContentKind) (store.JournalKind, error) {
+func journalKindFor(kind memops.TurnContentKind) (opstate.JournalKind, error) {
 	switch kind {
 	case memops.TurnContentPrompt:
-		return store.JournalPrompt, nil
+		return opstate.JournalPrompt, nil
 	case memops.TurnContentResponse:
-		return store.JournalResponse, nil
+		return opstate.JournalResponse, nil
 	default:
 		return "", fmt.Errorf("fileadapter: unknown turn content kind %q", kind)
 	}
@@ -64,7 +65,7 @@ func (a *FileAdapter) checkTurnScope(turnID string) error {
 	if present {
 		return fmt.Errorf("%w op=%s turn=%s", memops.ErrConflictingMarker, m.Op, m.Turn)
 	}
-	owner, inFlight, err := store.JournalOwner(a.paths)
+	owner, inFlight, err := opstate.JournalOwner(a.paths.TurnJournal)
 	if err != nil {
 		return err
 	}
@@ -85,7 +86,7 @@ func (a *FileAdapter) checkNoInFlightScope() error {
 	if present {
 		return fmt.Errorf("%w op=%s turn=%s", memops.ErrConflictingMarker, m.Op, m.Turn)
 	}
-	owner, inFlight, err := store.JournalOwner(a.paths)
+	owner, inFlight, err := opstate.JournalOwner(a.paths.TurnJournal)
 	if err != nil {
 		return err
 	}
@@ -195,7 +196,7 @@ func (a *FileAdapter) JournalTurn(ctx context.Context, turnID string, kind memop
 	if turnID == "" {
 		return errors.New("fileadapter: JournalTurn: turnID is empty")
 	}
-	storeKind, err := journalKindFor(kind)
+	journalKind, err := journalKindFor(kind)
 	if err != nil {
 		return err
 	}
@@ -203,7 +204,7 @@ func (a *FileAdapter) JournalTurn(ctx context.Context, turnID string, kind memop
 		return fmt.Errorf("fileadapter: JournalTurn %s: %w", turnID, err)
 	}
 	crashpoint.At(cpJournalPreAppend)
-	if err := store.AppendJournal(a.paths, turnID, storeKind, content); err != nil {
+	if err := opstate.AppendJournal(a.paths.TurnJournal, turnID, journalKind, content); err != nil {
 		return fmt.Errorf("fileadapter: JournalTurn: %w", err)
 	}
 	return nil
@@ -269,7 +270,7 @@ func (a *FileAdapter) CommitTurn(ctx context.Context, turnID, reason string) err
 	if err := a.logStore(memops.StoreTurnCommitted, "turn="+turnID); err != nil {
 		return fmt.Errorf("fileadapter: CommitTurn %s: log: %w", turnID, err)
 	}
-	if err := store.TruncateJournal(a.paths); err != nil {
+	if err := opstate.TruncateJournal(a.paths.TurnJournal); err != nil {
 		return fmt.Errorf("fileadapter: CommitTurn %s: truncate journal: %w", turnID, err)
 	}
 	// The count-triggered gc backstop (R3-addendum item 4) is NOT run here:
@@ -350,7 +351,7 @@ func (a *FileAdapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	if err := a.logStore(memops.StoreTurnReleased, "turn="+turnID); err != nil {
 		return fmt.Errorf("fileadapter: ReleaseTurn %s: log: %w", turnID, err)
 	}
-	if err := store.TruncateJournal(a.paths); err != nil {
+	if err := opstate.TruncateJournal(a.paths.TurnJournal); err != nil {
 		return fmt.Errorf("fileadapter: ReleaseTurn %s: truncate journal: %w", turnID, err)
 	}
 	return nil

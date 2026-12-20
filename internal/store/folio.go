@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"mempro/internal/atomicfile"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
 )
@@ -457,10 +458,10 @@ func moveExcerpts(paths MemproPaths, threadID string, mayUnbind bool, plan func(
 				return fail(err)
 			}
 		}
-		if err := fsyncDir(turnsDir); err != nil {
+		if err := atomicfile.SyncDir(turnsDir); err != nil {
 			return fail(err)
 		}
-		if err := fsyncDir(threadDir); err != nil {
+		if err := atomicfile.SyncDir(threadDir); err != nil {
 			return fail(err)
 		}
 		crashpoint.At(cpFolioPostLooseWrite)
@@ -477,7 +478,7 @@ func moveExcerpts(paths MemproPaths, threadID string, mayUnbind bool, plan func(
 		if err := writeThreadFolio(ThreadFolioPath(paths, threadID), next); err != nil {
 			return fail(err)
 		}
-		if err := fsyncDir(threadDir); err != nil {
+		if err := atomicfile.SyncDir(threadDir); err != nil {
 			return fail(err)
 		}
 		crashpoint.At(cpFolioPostFolioWrite)

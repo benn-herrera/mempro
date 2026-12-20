@@ -5,7 +5,7 @@ Recovery reads the following on-disk signals and classifies them into exactly on
 repository.
 
 - **Journal as turn signal.** A non-empty `turn-journal.jsonl` is the in-flight-turn signal; there
-  is no separate marker file. Its first record carries the turn id (`store.JournalOwner`), and the
+  is no separate marker file. Its first record carries the turn id (`opstate.JournalOwner`), and the
   first append's fsync makes the signal durable. An `op=turn` marker file left by an older binary
   is still read and reconciled.
 - **Batch marker.** `op-in-progress.json` (store directory, gitignored, survives `reset --hard`)

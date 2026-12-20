@@ -7,6 +7,7 @@ import (
 
 	"mempro/internal/autogit"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -108,7 +109,7 @@ func TestCheckpoint_RefusedUnderInFlightScope(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateThread: %v", err)
 	}
-	if err := store.AppendJournal(a.paths, "t9", store.JournalPrompt, []byte("torn turn prompt")); err != nil {
+	if err := opstate.AppendJournal(a.paths.TurnJournal, "t9", opstate.JournalPrompt, []byte("torn turn prompt")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 
@@ -134,7 +135,7 @@ func TestCheckpoint_RefusedUnderInFlightScope(t *testing.T) {
 
 	// With the scope released the same tree checkpoints normally — the
 	// guard, not the dirt, was the blocker.
-	if err := store.TruncateJournal(a.paths); err != nil {
+	if err := opstate.TruncateJournal(a.paths.TurnJournal); err != nil {
 		t.Fatalf("TruncateJournal: %v", err)
 	}
 	if err := a.Checkpoint(ctx, "session-close"); err != nil {

@@ -127,6 +127,7 @@ import (
 	"mempro/internal/eventlog"
 	"mempro/internal/index"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -225,7 +226,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// open; the file is left untouched for forensics.
 		return rep, fmt.Errorf("recovery: %w", err)
 	}
-	records, torn, err := store.ScanJournal(paths)
+	records, torn, err := opstate.ScanJournal(paths.TurnJournal)
 	if err != nil {
 		return rep, fmt.Errorf("recovery: scan journal: %w", err)
 	}
@@ -559,7 +560,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// preserved above; anything left is redundant with a committed turn
 	// (cell 5: a crash between commit and truncate, or a power-loss
 	// resurrection of an unsynced truncate) or already surfaced.
-	if err := store.TruncateJournal(paths); err != nil {
+	if err := opstate.TruncateJournal(paths.TurnJournal); err != nil {
 		return rep, fmt.Errorf("recovery: truncate journal: %w", err)
 	}
 

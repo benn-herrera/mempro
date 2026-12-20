@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"mempro/internal/crashpoint"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -89,7 +90,7 @@ func TestConsolidate_SleepMarkerScope(t *testing.T) {
 
 	// A foreign in-flight scope is refused — here the op=turn signal, a
 	// non-empty journal (R3-addendum fold).
-	if err := store.AppendJournal(a.paths, "t9", store.JournalPrompt, []byte("in flight")); err != nil {
+	if err := opstate.AppendJournal(a.paths.TurnJournal, "t9", opstate.JournalPrompt, []byte("in flight")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 	err := a.Consolidate(ctx, "test")

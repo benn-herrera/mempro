@@ -14,6 +14,7 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
+	"mempro/internal/opstate"
 	"mempro/internal/recovery"
 	"mempro/internal/store"
 )
@@ -137,7 +138,7 @@ func TestPipeline_JournalModelCommitOrdering(t *testing.T) {
 	if _, present, err := store.ReadMarker(paths); err != nil || present {
 		t.Fatalf("marker after committed turn: present=%v err=%v", present, err)
 	}
-	if recs, torn, err := store.ScanJournal(paths); err != nil || torn != 0 || len(recs) != 0 {
+	if recs, torn, err := opstate.ScanJournal(paths.TurnJournal); err != nil || torn != 0 || len(recs) != 0 {
 		t.Fatalf("journal after committed turn: records=%d torn=%d err=%v", len(recs), torn, err)
 	}
 }
@@ -235,7 +236,7 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	// The scope is LEFT OPEN (the journal is not truncated — never
 	// half-release) and the canonical writes sit uncommitted — exactly
 	// the cell-4 torn-turn shape.
-	owner, inFlight, jerr := store.JournalOwner(paths)
+	owner, inFlight, jerr := opstate.JournalOwner(paths.TurnJournal)
 	if jerr != nil || !inFlight || owner == "" {
 		t.Fatalf("scope after commit failure: owner=%q inFlight=%v err=%v (want an in-flight turn)", owner, inFlight, jerr)
 	}
@@ -267,7 +268,7 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	if recs, serr := store.ReadSpine(paths.Spine); serr != nil || len(recs) != 0 {
 		t.Fatalf("spine after recovery: %d records err=%v, want 0", len(recs), serr)
 	}
-	if _, inFlight, jerr := store.JournalOwner(paths); jerr != nil || inFlight {
+	if _, inFlight, jerr := opstate.JournalOwner(paths.TurnJournal); jerr != nil || inFlight {
 		t.Fatalf("scope after recovery: inFlight=%v err=%v", inFlight, jerr)
 	}
 
@@ -425,7 +426,7 @@ func TestTurnID_CrossSessionCrashLandsCell6NotCell5(t *testing.T) {
 	// Crash shape: journaled prompt for session 2's turn (the in-flight
 	// signal), clean tree (killed during the model call) — the cell-6
 	// observables.
-	if err := store.AppendJournal(paths, id2, store.JournalPrompt, []byte("session two prompt")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, id2, opstate.JournalPrompt, []byte("session two prompt")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 

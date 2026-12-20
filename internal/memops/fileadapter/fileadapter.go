@@ -31,6 +31,7 @@ import (
 	"mempro/internal/eventlog"
 	"mempro/internal/index"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/recall/scoring"
 	"mempro/internal/recovery"
 	"mempro/internal/store"
@@ -468,14 +469,15 @@ func (a *FileAdapter) LoadDirectives(ctx context.Context, project memops.Project
 
 // ---------- Session working set ----------
 
-// SaveWorkingSet persists Layer B/C membership to <Home>/working-set.json.
-// Format and atomic-write live in store.SaveWorkingSet; this is the
-// substrate-routing pass-through.
+// SaveWorkingSet persists Layer B/C membership to <Home>/working-set.json,
+// gitignored in the home tree (see store.Init's seedGitignore) so the
+// per-turn rewrite does not dirty the substrate's git repo. The format
+// lives in opstate.SaveWorkingSet; the write is store.WriteFileAtomic.
 func (a *FileAdapter) SaveWorkingSet(ctx context.Context, activeThreads, dormantThreads []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := store.SaveWorkingSet(a.paths, activeThreads, dormantThreads); err != nil {
+	if err := opstate.SaveWorkingSet(a.paths.WorkingSet, store.WriteFileAtomic, activeThreads, dormantThreads); err != nil {
 		return fmt.Errorf("fileadapter: %w", err)
 	}
 	return nil
@@ -483,12 +485,12 @@ func (a *FileAdapter) SaveWorkingSet(ctx context.Context, activeThreads, dormant
 
 // LoadWorkingSet reads <Home>/working-set.json. A nonexistent file yields
 // (nil, nil, nil) — the fresh-launch state. Format and parsing live in
-// store.LoadWorkingSet.
+// opstate.LoadWorkingSet.
 func (a *FileAdapter) LoadWorkingSet(ctx context.Context) ([]string, []string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	active, dormant, err := store.LoadWorkingSet(a.paths)
+	active, dormant, err := opstate.LoadWorkingSet(a.paths.WorkingSet)
 	if err != nil {
 		return nil, nil, fmt.Errorf("fileadapter: %w", err)
 	}

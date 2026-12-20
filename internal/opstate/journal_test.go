@@ -1,28 +1,35 @@
-package store
+package opstate
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"mempro/internal/clock"
 )
 
+// journalPath returns a journal path in a fresh temp directory.
+func journalPath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "journal.jsonl")
+}
+
 func TestJournalAppendScanTruncate(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
+	path := journalPath(t)
 
 	fixed := time.Date(2026, 7, 17, 10, 0, 0, 0, time.UTC)
 	restore := clock.SetTimeline(func() time.Time { return fixed })
 	defer restore()
 
-	if err := AppendJournal(paths, "t_1", JournalPrompt, []byte("hello prompt")); err != nil {
+	if err := AppendJournal(path, "t_1", JournalPrompt, []byte("hello prompt")); err != nil {
 		t.Fatalf("append prompt: %v", err)
 	}
-	if err := AppendJournal(paths, "t_1", JournalResponse, []byte("hi\nthere response")); err != nil {
+	if err := AppendJournal(path, "t_1", JournalResponse, []byte("hi\nthere response")); err != nil {
 		t.Fatalf("append response: %v", err)
 	}
 
-	recs, torn, err := ScanJournal(paths)
+	recs, torn, err := ScanJournal(path)
 	if err != nil {
 		t.Fatalf("ScanJournal: %v", err)
 	}
@@ -43,10 +50,10 @@ func TestJournalAppendScanTruncate(t *testing.T) {
 		t.Errorf("At not sourced from clock.Timeline: got %v want %v", recs[0].At, fixed)
 	}
 
-	if err := TruncateJournal(paths); err != nil {
+	if err := TruncateJournal(path); err != nil {
 		t.Fatalf("TruncateJournal: %v", err)
 	}
-	recs, torn, err = ScanJournal(paths)
+	recs, torn, err = ScanJournal(path)
 	if err != nil {
 		t.Fatalf("ScanJournal after truncate: %v", err)
 	}
@@ -56,13 +63,13 @@ func TestJournalAppendScanTruncate(t *testing.T) {
 }
 
 func TestJournalAbsentAndTruncateAbsent(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
-	recs, torn, err := ScanJournal(paths)
+	path := journalPath(t)
+	recs, torn, err := ScanJournal(path)
 	if err != nil || recs != nil || torn != 0 {
 		t.Fatalf("ScanJournal on absent file = (%v, %d, %v), want (nil, 0, nil)", recs, torn, err)
 	}
 	// Truncating an absent journal is a no-op, not an error.
-	if err := TruncateJournal(paths); err != nil {
+	if err := TruncateJournal(path); err != nil {
 		t.Fatalf("TruncateJournal on absent file: %v", err)
 	}
 }
@@ -72,16 +79,16 @@ func TestJournalAbsentAndTruncateAbsent(t *testing.T) {
 // mid-write — and asserts Scan recovers the two complete records and
 // counts the torn tail.
 func TestJournalTornTailSkipped(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
-	if err := AppendJournal(paths, "t_1", JournalPrompt, []byte("one")); err != nil {
+	path := journalPath(t)
+	if err := AppendJournal(path, "t_1", JournalPrompt, []byte("one")); err != nil {
 		t.Fatalf("append 1: %v", err)
 	}
-	if err := AppendJournal(paths, "t_2", JournalPrompt, []byte("two")); err != nil {
+	if err := AppendJournal(path, "t_2", JournalPrompt, []byte("two")); err != nil {
 		t.Fatalf("append 2: %v", err)
 	}
 
 	// Simulate a torn append: a partial JSON line with no trailing newline.
-	f, err := os.OpenFile(paths.TurnJournal, os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatalf("open for tearing: %v", err)
 	}
@@ -90,7 +97,7 @@ func TestJournalTornTailSkipped(t *testing.T) {
 	}
 	f.Close()
 
-	recs, torn, err := ScanJournal(paths)
+	recs, torn, err := ScanJournal(path)
 	if err != nil {
 		t.Fatalf("ScanJournal: %v", err)
 	}
@@ -109,12 +116,12 @@ func TestJournalTornTailSkipped(t *testing.T) {
 // newline-terminated (not a tail tear, but corruption) is tolerated and
 // counted, and does not abort the scan of surrounding good records.
 func TestJournalInteriorCorruptLineSkipped(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
-	if err := AppendJournal(paths, "t_1", JournalPrompt, []byte("one")); err != nil {
+	path := journalPath(t)
+	if err := AppendJournal(path, "t_1", JournalPrompt, []byte("one")); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	// A complete-but-unparseable line, then a valid one after it.
-	f, err := os.OpenFile(paths.TurnJournal, os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -122,11 +129,11 @@ func TestJournalInteriorCorruptLineSkipped(t *testing.T) {
 		t.Fatalf("write garbage: %v", err)
 	}
 	f.Close()
-	if err := AppendJournal(paths, "t_2", JournalPrompt, []byte("two")); err != nil {
+	if err := AppendJournal(path, "t_2", JournalPrompt, []byte("two")); err != nil {
 		t.Fatalf("append after garbage: %v", err)
 	}
 
-	recs, torn, err := ScanJournal(paths)
+	recs, torn, err := ScanJournal(path)
 	if err != nil {
 		t.Fatalf("ScanJournal: %v", err)
 	}
@@ -140,11 +147,11 @@ func TestJournalInteriorCorruptLineSkipped(t *testing.T) {
 // independently readable and newline-terminated on disk — the observable
 // contract the per-append fsync exists to guarantee.
 func TestJournalAppendDurableObservable(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
-	if err := AppendJournal(paths, "t_1", JournalResponse, []byte("durable")); err != nil {
+	path := journalPath(t)
+	if err := AppendJournal(path, "t_1", JournalResponse, []byte("durable")); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	raw, err := os.ReadFile(paths.TurnJournal)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read journal: %v", err)
 	}
@@ -154,11 +161,11 @@ func TestJournalAppendDurableObservable(t *testing.T) {
 }
 
 func TestJournalRejectsBadInput(t *testing.T) {
-	paths := PathsForHome(t.TempDir())
-	if err := AppendJournal(paths, "", JournalPrompt, []byte("x")); err == nil {
+	path := journalPath(t)
+	if err := AppendJournal(path, "", JournalPrompt, []byte("x")); err == nil {
 		t.Error("empty turnID accepted")
 	}
-	if err := AppendJournal(paths, "t_1", JournalKind("bogus"), []byte("x")); err == nil {
+	if err := AppendJournal(path, "t_1", JournalKind("bogus"), []byte("x")); err == nil {
 		t.Error("unknown kind accepted")
 	}
 }
@@ -169,54 +176,54 @@ func TestJournalRejectsBadInput(t *testing.T) {
 // owner (never adoptable).
 func TestJournalOwner(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
-		paths := PathsForHome(t.TempDir())
-		owner, inFlight, err := JournalOwner(paths)
+		path := journalPath(t)
+		owner, inFlight, err := JournalOwner(path)
 		if err != nil || inFlight || owner != "" {
 			t.Fatalf("absent journal: (%q,%v,%v), want (\"\",false,nil)", owner, inFlight, err)
 		}
 	})
 	t.Run("empty-after-truncate", func(t *testing.T) {
-		paths := PathsForHome(t.TempDir())
-		if err := AppendJournal(paths, "t_1", JournalPrompt, []byte("p")); err != nil {
+		path := journalPath(t)
+		if err := AppendJournal(path, "t_1", JournalPrompt, []byte("p")); err != nil {
 			t.Fatalf("append: %v", err)
 		}
-		if err := TruncateJournal(paths); err != nil {
+		if err := TruncateJournal(path); err != nil {
 			t.Fatalf("truncate: %v", err)
 		}
-		owner, inFlight, err := JournalOwner(paths)
+		owner, inFlight, err := JournalOwner(path)
 		if err != nil || inFlight || owner != "" {
 			t.Fatalf("empty journal: (%q,%v,%v), want (\"\",false,nil)", owner, inFlight, err)
 		}
 	})
 	t.Run("first-record-owns", func(t *testing.T) {
-		paths := PathsForHome(t.TempDir())
-		if err := AppendJournal(paths, "t_7", JournalPrompt, []byte("p")); err != nil {
+		path := journalPath(t)
+		if err := AppendJournal(path, "t_7", JournalPrompt, []byte("p")); err != nil {
 			t.Fatalf("append: %v", err)
 		}
-		if err := AppendJournal(paths, "t_7", JournalResponse, []byte("r")); err != nil {
+		if err := AppendJournal(path, "t_7", JournalResponse, []byte("r")); err != nil {
 			t.Fatalf("append: %v", err)
 		}
-		owner, inFlight, err := JournalOwner(paths)
+		owner, inFlight, err := JournalOwner(path)
 		if err != nil || !inFlight || owner != "t_7" {
 			t.Fatalf("owned journal: (%q,%v,%v), want (t_7,true,nil)", owner, inFlight, err)
 		}
 	})
 	t.Run("torn-first-line-unknown-owner", func(t *testing.T) {
-		paths := PathsForHome(t.TempDir())
-		if err := os.WriteFile(paths.TurnJournal, []byte(`{"turn":"t_9","kind":"pro`), 0o644); err != nil {
+		path := journalPath(t)
+		if err := os.WriteFile(path, []byte(`{"turn":"t_9","kind":"pro`), 0o644); err != nil {
 			t.Fatalf("seed torn journal: %v", err)
 		}
-		owner, inFlight, err := JournalOwner(paths)
+		owner, inFlight, err := JournalOwner(path)
 		if err != nil || !inFlight || owner != "" {
 			t.Fatalf("torn journal: (%q,%v,%v), want (\"\",true,nil)", owner, inFlight, err)
 		}
 	})
 	t.Run("corrupt-first-line-unknown-owner", func(t *testing.T) {
-		paths := PathsForHome(t.TempDir())
-		if err := os.WriteFile(paths.TurnJournal, []byte("{not json}\n"), 0o644); err != nil {
+		path := journalPath(t)
+		if err := os.WriteFile(path, []byte("{not json}\n"), 0o644); err != nil {
 			t.Fatalf("seed corrupt journal: %v", err)
 		}
-		owner, inFlight, err := JournalOwner(paths)
+		owner, inFlight, err := JournalOwner(path)
 		if err != nil || !inFlight || owner != "" {
 			t.Fatalf("corrupt journal: (%q,%v,%v), want (\"\",true,nil)", owner, inFlight, err)
 		}

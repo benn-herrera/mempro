@@ -43,3 +43,18 @@ func Write(path string, data []byte) error {
 	ok = true
 	return nil
 }
+
+// SyncDir opens dir and fsyncs it, making a directory-entry change (a file
+// creation or removal) durable. A directory opened read-only can still be
+// Sync'd on the platforms mempro targets.
+func SyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		d.Close()
+		return err
+	}
+	return d.Close()
+}

@@ -14,7 +14,7 @@ import (
 //
 // Two carriers:
 //   - op=turn: a NON-EMPTY turn-journal.jsonl (first record carries the
-//     turn id — see JournalOwner). The journal append's existing fsync
+//     turn id — see opstate.JournalOwner). The journal append's existing fsync
 //     makes the signal durable for free; there is no per-turn marker
 //     file. OpTurn survives here as recovery's effective-op vocabulary
 //     (cell dispatch, the re-entry marker's orig field).

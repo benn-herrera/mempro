@@ -27,5 +27,18 @@
   - `store.LoadWorkingSet`: `fileadapter.go`, `internal/memservice/recall_return_live_test.go`.
 - **Scope:** move the sources and update every reference. `opstate` imports neither `store` nor
   `recovery`; it takes directories and file paths. File names and on-disk forms do not change.
+  - **Artifacts.** The artifact moves as `opstate.WriteRecoveredJournal(dir, turnID, records,
+    write)`, which renders, names, creates the directory and writes. `preserveJournalContent` and
+    `quarantineTornJournal` stay in `internal/recovery`, because they stamp
+    `memops.RecoveryReport`, emit recovery's event and use recovery's quarantine type.
+  - **Writer.** `opstate.SaveWorkingSet` and `WriteRecoveredJournal` take a
+    `write func(path string, data []byte) error`, and the git backend passes
+    `store.WriteFileAtomic`. `atomicfile`'s `.<name>.tmp-*` temp files are covered neither by the
+    store's gitignore seed nor by `sweepTmpResidue`, so a kill mid-write could leave untracked
+    dirt.
+  - **Docs.** Two ARCHITECTURE leaves that no design delta covers name the moved symbols:
+    crash-recovery `observables.md` and `turn-transaction-and-journal.md`. They name
+    `opstate.JournalOwner` and `opstate.TruncateJournal` in this commit. Their text matches no
+    delta pair's As-it-stands (`just devpro-check-design-deltas-applied`: `drifted: 0`).
 - **Done-line:** `just build`, `just test` pass.
 

@@ -14,6 +14,7 @@ import (
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -127,7 +128,7 @@ func wantWatermarkAtHead(t *testing.T, paths store.MemproPaths) {
 
 func wantJournalEmpty(t *testing.T, paths store.MemproPaths) {
 	t.Helper()
-	records, torn, err := store.ScanJournal(paths)
+	records, torn, err := opstate.ScanJournal(paths.TurnJournal)
 	if err != nil || len(records) != 0 || torn != 0 {
 		t.Errorf("journal after reconcile: records=%d torn=%d err=%v, want empty", len(records), torn, err)
 	}
@@ -300,10 +301,10 @@ func tornTurnHome(t *testing.T) (store.MemproPaths, string) {
 
 	// In-flight turn t2, torn mid-canonical-write. The first journal
 	// append opens the scope — no marker file exists for op=turn.
-	if err := store.AppendJournal(paths, "t2", store.JournalPrompt, []byte("PROMPT-BYTES: what is the plan?")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t2", opstate.JournalPrompt, []byte("PROMPT-BYTES: what is the plan?")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
-	if err := store.AppendJournal(paths, "t2", store.JournalResponse, []byte("RESPONSE-BYTES: the plan is 42")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t2", opstate.JournalResponse, []byte("RESPONSE-BYTES: the plan is 42")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 	writeHome(t, paths, userMDRel, committed+"TORN CANONICAL WRITE\n")
@@ -414,7 +415,7 @@ func TestCell5_TurnCommittedPreClear(t *testing.T) {
 	}
 	// Crash window: commit landed, journal never truncated — the
 	// non-empty journal is still signalling turn t2 in flight.
-	if err := store.AppendJournal(paths, "t2", store.JournalResponse, []byte("already committed")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t2", opstate.JournalResponse, []byte("already committed")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 	headBefore := headHash(t, paths, autogit.Daily)
@@ -445,7 +446,7 @@ func TestCell6_CrashDuringModelCall_TrailerAbsent(t *testing.T) {
 	// is ⊥, which must read as "turn t1 not committed" — cell 6, never a
 	// false cell 5.
 	paths := baselineHome(t)
-	if err := store.AppendJournal(paths, "t1", store.JournalPrompt, []byte("PROMPT-ONLY: model call never returned")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t1", opstate.JournalPrompt, []byte("PROMPT-ONLY: model call never returned")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 	headBefore := headHash(t, paths, autogit.Daily)
@@ -638,7 +639,7 @@ func TestCell7_TornTurnCoincidingWithUnstamped(t *testing.T) {
 
 	// Torn turn t2 on top, no reconcile between the two damages. The
 	// journal append is the turn signal.
-	if err := store.AppendJournal(paths, "t2", store.JournalPrompt, []byte("cell-7 prompt")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t2", opstate.JournalPrompt, []byte("cell-7 prompt")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 	writeHome(t, paths, userMDRel, committed+"TORN\n")
@@ -763,10 +764,10 @@ func TestCell10_SleepPreservesJournal(t *testing.T) {
 	if err := store.WriteMarker(paths, store.Marker{Op: store.OpSleep}); err != nil {
 		t.Fatalf("WriteMarker: %v", err)
 	}
-	if err := store.AppendJournal(paths, "t7", store.JournalPrompt, []byte("SLEEP-WINDOW PROMPT")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t7", opstate.JournalPrompt, []byte("SLEEP-WINDOW PROMPT")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
-	if err := store.AppendJournal(paths, "t7", store.JournalResponse, []byte("SLEEP-WINDOW RESPONSE")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t7", opstate.JournalResponse, []byte("SLEEP-WINDOW RESPONSE")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 
@@ -1166,7 +1167,7 @@ func TestCell5_ResurrectedTruncatedJournal(t *testing.T) {
 	}
 	// The resurrected journal: CommitTurn's truncate happened in the page
 	// cache but never reached disk; the pre-truncate bytes are back.
-	if err := store.AppendJournal(paths, "t3", store.JournalResponse, []byte("redundant")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t3", opstate.JournalResponse, []byte("redundant")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 
@@ -1201,7 +1202,7 @@ func TestCell6_StaleJournalFromOlderTurnPreservedNotLost(t *testing.T) {
 	if err := autogit.Commit(ctx, paths, autogit.Daily, autogit.TurnCommitMessage("t9", ""), 0, 0); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
-	if err := store.AppendJournal(paths, "t2", store.JournalResponse, []byte("stale older-turn bytes")); err != nil {
+	if err := opstate.AppendJournal(paths.TurnJournal, "t2", opstate.JournalResponse, []byte("stale older-turn bytes")); err != nil {
 		t.Fatalf("AppendJournal: %v", err)
 	}
 

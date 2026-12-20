@@ -18,7 +18,7 @@ import (
 // canonical state has moved past every commit, so the reader (recovery)
 // must treat derived as stale regardless of the watermark. That rule
 // lives in internal/recovery; this file is the path-and-bytes primitive,
-// matching marker.go / journal.go.
+// matching marker.go.
 
 // WriteDerivedWatermark atomically records commitHash as the commit the
 // derived state was built from. An empty hash is a caller bug, refused

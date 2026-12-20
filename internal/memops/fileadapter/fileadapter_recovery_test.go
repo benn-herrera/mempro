@@ -11,6 +11,7 @@ import (
 
 	"mempro/internal/autogit"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -32,7 +33,7 @@ func TestJournalTurn_FirstAppendOpensScope(t *testing.T) {
 	if _, present, err := store.ReadMarker(a.paths); err != nil || present {
 		t.Fatalf("marker file after first JournalTurn: present=%v err=%v, want absent (journal carries the signal)", present, err)
 	}
-	owner, inFlight, err := store.JournalOwner(a.paths)
+	owner, inFlight, err := opstate.JournalOwner(a.paths.TurnJournal)
 	if err != nil || !inFlight || owner != "t1" {
 		t.Fatalf("JournalOwner = (%q,%v,%v), want (t1,true,nil)", owner, inFlight, err)
 	}
@@ -41,11 +42,11 @@ func TestJournalTurn_FirstAppendOpensScope(t *testing.T) {
 	if err := a.JournalTurn(ctx, "t1", memops.TurnContentResponse, []byte("the response")); err != nil {
 		t.Fatalf("JournalTurn response: %v", err)
 	}
-	records, torn, err := store.ScanJournal(a.paths)
+	records, torn, err := opstate.ScanJournal(a.paths.TurnJournal)
 	if err != nil || torn != 0 {
 		t.Fatalf("ScanJournal: torn=%d err=%v", torn, err)
 	}
-	if len(records) != 2 || records[0].Kind != store.JournalPrompt || records[1].Kind != store.JournalResponse {
+	if len(records) != 2 || records[0].Kind != opstate.JournalPrompt || records[1].Kind != opstate.JournalResponse {
 		t.Errorf("journal records = %+v", records)
 	}
 	if string(records[0].Bytes) != "the prompt" {
@@ -71,11 +72,11 @@ func TestJournalTurn_ContractViolations(t *testing.T) {
 		!errors.Is(err, memops.ErrConflictingMarker) {
 		t.Errorf("cross-turn journal under t1's scope: err=%v, want conflict refusal", err)
 	}
-	if records, _, err := store.ScanJournal(a.paths); err != nil || len(records) != 1 {
+	if records, _, err := opstate.ScanJournal(a.paths.TurnJournal); err != nil || len(records) != 1 {
 		t.Fatalf("ScanJournal after refused cross-turn append: records=%d err=%v, want the single t1 record", len(records), err)
 	}
 	// A batch-op marker file refuses the turn verbs outright.
-	if err := store.TruncateJournal(a.paths); err != nil {
+	if err := opstate.TruncateJournal(a.paths.TurnJournal); err != nil {
 		t.Fatalf("TruncateJournal: %v", err)
 	}
 	if err := store.WriteMarker(a.paths, store.Marker{Op: store.OpArchival}); err != nil {
@@ -113,11 +114,11 @@ func TestCommitTurn_TrailerClearTruncate(t *testing.T) {
 		t.Errorf("HEAD trailer = %q, want t7", turn)
 	}
 	// The truncate IS the scope release: journal empty, no in-flight turn.
-	records, torn, err := store.ScanJournal(a.paths)
+	records, torn, err := opstate.ScanJournal(a.paths.TurnJournal)
 	if err != nil || len(records) != 0 || torn != 0 {
 		t.Errorf("journal not truncated: records=%d torn=%d err=%v", len(records), torn, err)
 	}
-	if _, inFlight, err := store.JournalOwner(a.paths); err != nil || inFlight {
+	if _, inFlight, err := opstate.JournalOwner(a.paths.TurnJournal); err != nil || inFlight {
 		t.Errorf("scope still in flight after CommitTurn: inFlight=%v err=%v", inFlight, err)
 	}
 }
@@ -146,7 +147,7 @@ func TestCommitTurn_NoCanonicalChangeStillReleases(t *testing.T) {
 	if headBefore != headAfter {
 		t.Errorf("empty turn moved HEAD: %s → %s", headBefore, headAfter)
 	}
-	records, _, _ := store.ScanJournal(a.paths)
+	records, _, _ := opstate.ScanJournal(a.paths.TurnJournal)
 	if len(records) != 0 {
 		t.Error("journal not truncated")
 	}
@@ -192,7 +193,7 @@ func TestReconcile_AdapterDelegatesAndRecovers(t *testing.T) {
 	if rep.PreservedContentPath == "" {
 		t.Error("in-flight prompt not preserved")
 	}
-	if _, inFlight, _ := store.JournalOwner(a.paths); inFlight {
+	if _, inFlight, _ := opstate.JournalOwner(a.paths.TurnJournal); inFlight {
 		t.Error("in-flight turn scope survived reconcile")
 	}
 }
@@ -232,7 +233,7 @@ func TestReleaseTurn_LogsOnlyDirtyReleasesWithoutCommit(t *testing.T) {
 	if headAfter != headBefore {
 		t.Errorf("logs-only release minted a commit: %s → %s", headBefore, headAfter)
 	}
-	if records, torn, err := store.ScanJournal(a.paths); err != nil || len(records) != 0 || torn != 0 {
+	if records, torn, err := opstate.ScanJournal(a.paths.TurnJournal); err != nil || len(records) != 0 || torn != 0 {
 		t.Errorf("journal not truncated: records=%d torn=%d err=%v", len(records), torn, err)
 	}
 
@@ -283,7 +284,7 @@ func TestReleaseTurn_CanonicalDirtFallsBackToCommit(t *testing.T) {
 	if turn != "t5" {
 		t.Errorf("fallback commit trailer = %q, want t5", turn)
 	}
-	if _, inFlight, _ := store.JournalOwner(a.paths); inFlight {
+	if _, inFlight, _ := opstate.JournalOwner(a.paths.TurnJournal); inFlight {
 		t.Error("scope not released by the fallback commit")
 	}
 }
@@ -302,7 +303,7 @@ func TestReleaseTurn_ConflictingMarkerRefused(t *testing.T) {
 	if err == nil || !errors.Is(err, memops.ErrConflictingMarker) {
 		t.Fatalf("ReleaseTurn t2 under t1's scope: err=%v, want ErrConflictingMarker", err)
 	}
-	owner, inFlight, _ := store.JournalOwner(a.paths)
+	owner, inFlight, _ := opstate.JournalOwner(a.paths.TurnJournal)
 	if !inFlight || owner != "t1" {
 		t.Errorf("t1's scope disturbed by refused release: owner=%q inFlight=%v", owner, inFlight)
 	}

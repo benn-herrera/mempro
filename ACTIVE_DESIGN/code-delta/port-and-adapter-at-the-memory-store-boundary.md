@@ -43,6 +43,12 @@
     both adapters call.
   - The operational files move from `store` and `recovery` to `internal/opstate` (ARCHITECTURE
     "Module map" lists them).
+    - What moves for recovered-journal artifacts is the artifact itself: rendering, naming,
+      directory creation and the write (`opstate.WriteRecoveredJournal`).
+    - Each backend's recovery keeps the steps that stamp its `RecoveryReport`, emit its event and
+      quarantine.
+    - `opstate`'s writes take the backend's file writer. The git backend passes its crash-point
+      writer, whose `tmp-` names its gitignore seed and debris sweep cover.
 - **Bypasses routed:**
   - `cmd/` opens through `backend.Open` and holds `memops.MemoryOps`, never
     `*fileadapter.FileAdapter`; `version` reads the home format through it.

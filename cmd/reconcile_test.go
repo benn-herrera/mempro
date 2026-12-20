@@ -10,6 +10,7 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
+	"mempro/internal/opstate"
 	"mempro/internal/store"
 )
 
@@ -37,16 +38,16 @@ func TestVerifyReconcilesUncleanHome(t *testing.T) {
 		t.Fatalf("JournalTurn: %v", err)
 	}
 	// Precondition: the unclean shape is on disk (in-flight journal).
-	if owner, inFlight, err := store.JournalOwner(paths); err != nil || !inFlight || owner != "t7" {
+	if owner, inFlight, err := opstate.JournalOwner(paths.TurnJournal); err != nil || !inFlight || owner != "t7" {
 		t.Fatalf("precondition scope: owner=%q inFlight=%v err=%v", owner, inFlight, err)
 	}
 
 	runCLI(t, home, "verify", "--quiet")
 
-	if _, inFlight, err := store.JournalOwner(paths); err != nil || inFlight {
+	if _, inFlight, err := opstate.JournalOwner(paths.TurnJournal); err != nil || inFlight {
 		t.Fatalf("scope after verify: inFlight=%v err=%v (verify did not reconcile)", inFlight, err)
 	}
-	if recs, torn, err := store.ScanJournal(paths); err != nil || torn != 0 || len(recs) != 0 {
+	if recs, torn, err := opstate.ScanJournal(paths.TurnJournal); err != nil || torn != 0 || len(recs) != 0 {
 		t.Fatalf("journal after verify: records=%d torn=%d err=%v (want truncated)", len(recs), torn, err)
 	}
 	// The journaled bytes were preserved, not dropped.
