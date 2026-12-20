@@ -33,9 +33,9 @@ system the piece resembles and is not — the direction work on it must not drif
 |---|---|---|
 | The opencode plugin | A host plugin: a stateless adapter that forwards to a local service and applies its answers | A harness, UI or agent runtime, or a second writer of memory |
 | The memory service | A single-writer local process | A network server, multi-tenant service or database server |
-| The memory store | Human-readable text files under version control | A database engine; or a mirror of the user's repository: the project's files and history stay in its own version control |
+| The memory store | One embedded database file (SQLite), with day-grain history kept as insert-only rows | A database server or data platform; or a mirror of the user's repository: the project's files and history stay in its own version control |
 | Durability and crash recovery | Write-ahead journaling, commit points to recover to, an idempotent reconcile at startup | A transaction manager or a replication system |
-| Indexes | Derived index files, rebuildable from the authoritative files | A search engine or a catalog service |
+| Indexes | Derived index tables, rebuildable from the authoritative records | A search engine or a catalog service |
 | Symbol extraction | Pattern matching plus normalization rules | An NLP pipeline or an entity linker |
 | Recall | Symbolic (Jaccard) and embedding similarity scored against thresholds, indexed in the background | A vector database or a retrieval service |
 | Context composition | Prompt assembly into budgeted slots in priority order, stable parts first | A prompt framework or a general RAG pipeline |
@@ -44,7 +44,7 @@ system the piece resembles and is not — the direction work on it must not drif
 | Model judgments | A prompt that asks a closed question, or drafts text that deterministic code validates before writing | Free-form generation that decides what is stored |
 | Cold storage | A local, internal tiered storage and retrieval scheme | A backup system or external tiered storage |
 | The event log | An append-only, rotated text log | A telemetry or metrics backend |
-| The CLI | A subcommand tree for maintenance of the store | An interactive front end |
+| The CLI | A subcommand tree for maintenance and inspection of the store | An interactive front end |
 | Directives | Instruction files layered by precedence | A policy engine |
 | Career memory | Notes on techniques and solutions from past work, drawn from the record and recalled by relevance | A code library or package registry, or a copy of past projects' code |
 | Memory vetting | Review before commit, with a provenance record | An approval workflow system |
