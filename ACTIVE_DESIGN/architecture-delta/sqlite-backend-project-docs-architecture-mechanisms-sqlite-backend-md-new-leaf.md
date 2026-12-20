@@ -88,7 +88,13 @@ backend's derived-stale rule, so composition reads the same digests under both b
 
 **Day seal.** Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
 unsealed. That is the git backend's barrier, so the two backends seal the same days and write the
-same `store.day-sealed` lines. The seal runs in one transaction, in this order:
+same `store.day-sealed` lines.
+
+The seal is anchored on the store's last committed write, not on its creation. The store records
+the clock day of its latest commit, read from `internal/clock`. A day is sealable once that day is
+on or before it, as the git backend anchors on its turn repository's latest commit. The clock at
+creation plays no part, so a store created under one clock and used under another seals by the
+clock it is used under. The seal runs in one transaction, in this order:
 1. archival under size pressure (`memops.SelectArchivalCandidates`);
 2. tracked-file retention (`dedup.Retain`);
 3. rebuild the derived tables, so the rebuilt rows reach history in the next step;

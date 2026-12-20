@@ -33,6 +33,16 @@
       naming it. Committed baselines are the default backend's. The check sits in Go, not the
       justfile, so a direct `go test` is refused too, and the justfile still spells no backend
       name.
+  - **Seal anchor.** `sqliteadapter`'s seal is anchored on the clock day of the store's latest
+    commit, not on `store_state.created_day`, as the SQLite leaf's "Day seal" states.
+    - The parity failure behind this: the harness opens the store before it pins the sim clock,
+      so `created_day` held the real date (20807) while sim days start at 20577. No day sealed,
+      and the 1w parity run moved 35 keys (`barrier_count`, `recall_archived_recoverable`,
+      `final_spine_size` and the recall and lifecycle keys that follow).
+    - The harness keeps its order: pinning the clock earlier would move git keys.
+    - The contract suite gains the case "Seal anchored on use, not creation"
+      ([Port-and-adapter](../ACTIVE_DESIGN/code-delta/port-and-adapter-at-the-memory-store-boundary.md)
+      TEST). Under the git backend it already passes.
   - P21 never runs `just sim-baseline`. Its parity run is the check:
     `just STORE_BACKEND=sqlite DURATION=1w sim-fidelity`.
 - **Done-line:** `just build`, `just test`, `just STORE_BACKEND=sqlite DURATION=1w sim-fidelity`
