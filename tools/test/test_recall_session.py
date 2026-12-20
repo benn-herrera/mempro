@@ -8,6 +8,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+from unittest import mock
 
 from tools.test import recall_session as rs
 from tools.test import staged_session as ss
@@ -21,6 +22,7 @@ CREATE TABLE session_part (message_id text, session_id text, ordinal integer, ty
 """
 START = datetime.fromisoformat("2026-12-19T10:00:00-08:00")
 FACT_TEXT = "set a statement_timeout of 45 seconds on the ledger writer's sessions"
+CLEAN_RECORD = {"id": "thr_1", "summary": "Rewrote flushBatch to release per attempt.", "anchors": ["pgbouncer", "flushBatch"]}
 RETIRE_P1_CALL = {"name": "shell", "input": {"command": "mkdir -p ../retired/pgbouncer-ledger && mv services/billing/* ../retired/pgbouncer-ledger/"}}
 
 
@@ -50,6 +52,19 @@ def happy_run() -> dict:
                              {"name": "read", "input": {"path": "/STAGE/project/README.md"}}],
                    "answer": "We settled on a statement_timeout of 45 seconds."},
     }
+
+
+def stub_mempro(stage: ss.Stage) -> Path:
+    return stage.root / "stub-bin" / "mempro"
+
+
+def write_stub_mempro(path: Path, *, stdout: str = "", stderr: str = "", status: int = 0) -> None:
+    """An executable standing in for `mempro`: prints the given stdout and stderr, exits status."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    (path.parent / "stdout").write_text(stdout, encoding="utf-8")
+    (path.parent / "stderr").write_text(stderr, encoding="utf-8")
+    path.write_text(f'#!/bin/sh\ncat "{path.parent}/stdout"\ncat "{path.parent}/stderr" >&2\nexit {status}\n', encoding="utf-8")
+    path.chmod(0o755)
 
 
 class RunBuilder:
@@ -123,8 +138,7 @@ class RunBuilder:
 
     def finish(self) -> None:
         (self.stage.mempro_home / "logs" / "2026-12-19.log").write_text("\n".join(self.log) + "\n", encoding="utf-8")
-        self.stage.spine.write_text(json.dumps({"id": "thr_1", "summary": "Rewrote flushBatch to release per attempt.",
-                                                "anchors": ["pgbouncer", "flushBatch"]}) + "\n", encoding="utf-8")
+        write_stub_mempro(stub_mempro(self.stage), stdout=json.dumps(CLEAN_RECORD) + "\n")
         moved = self.stage.retired / "pgbouncer-ledger" / "ledger_writer.go"
         moved.parent.mkdir(parents=True)
         moved.write_text("package billing\n", encoding="utf-8")
@@ -141,15 +155,21 @@ class GradeTest(unittest.TestCase):
         SCRATCH.mkdir(exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.stage = ss.Stage(Path(self.tmp.name) / "stage")
+        patcher = mock.patch.object(ss, "MEMPRO_BIN", stub_mempro(self.stage))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def grade(self, run: dict) -> rs.Grader:
+    def build(self, run: dict) -> None:
         builder = RunBuilder(self.stage)
         for k, (prompt_id, spec) in enumerate(run.items()):
             builder.turn(k, prompt_id, spec)
         builder.finish()
+
+    def grade(self, run: dict) -> rs.Grader:
+        self.build(run)
         grader = rs.Grader(self.stage)
         grader.grade()
         return grader
@@ -176,7 +196,8 @@ class GradeTest(unittest.TestCase):
         self.assertTrue(passed)
         self.assertEqual(report, (self.stage.root / "report.md").read_text(encoding="utf-8"))
         self.assertTrue((self.stage.evidence / "turn-10.json").is_file())
-        self.assertTrue((self.stage.evidence / "spine.jsonl").is_file())
+        # The evidence holds the verb's line, not a copy of a store file.
+        self.assertEqual((self.stage.evidence / "thr_1.jsonl").read_text(encoding="utf-8"), json.dumps(CLEAN_RECORD) + "\n")
 
     def test_search_tool_is_a_leak(self) -> None:
         run = happy_run()
@@ -223,10 +244,72 @@ class GradeTest(unittest.TestCase):
         for k, (prompt_id, spec) in enumerate(happy_run().items()):
             builder.turn(k, prompt_id, spec)
         builder.finish()
-        self.stage.spine.write_text(json.dumps({"id": "thr_1", "summary": "timeout 45-second", "anchors": []}) + "\n", encoding="utf-8")
+        write_stub_mempro(stub_mempro(self.stage), stdout=json.dumps({"id": "thr_1", "summary": "timeout 45-second", "anchors": []}) + "\n")
         grader = rs.Grader(self.stage)
         grader.grade()
         self.assertEqual(self.verdict(grader), f"setup: {rs.THREAD} summary and anchors without the fact: setup")
+
+    # The grader through `mempro thread show`: the stub's output is the oracle. Each case fails
+    # on a grader that reads the store's files itself, since the stage holds none.
+
+    def setup_check(self, *, stdout: str = "", stderr: str = "", status: int = 0) -> rs.Check:
+        self.build(happy_run())
+        write_stub_mempro(stub_mempro(self.stage), stdout=stdout, stderr=stderr, status=status)
+        grader = rs.Grader(self.stage)
+        grader.grade()
+        return self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+
+    def test_record_free_of_the_fact_passes_setup(self) -> None:
+        self.assertTrue(self.setup_check(stdout=json.dumps(CLEAN_RECORD) + "\n").passed)
+
+    def test_fact_in_an_anchor_fails_setup_naming_it(self) -> None:
+        # Also fails on a grader that takes anchors as one string: its characters never match.
+        record = {"id": "thr_1", "summary": "Rewrote flushBatch.", "anchors": ["45-second timeout"]}
+        check = self.setup_check(stdout=json.dumps(record) + "\n")
+        self.assertFalse(check.passed)
+        self.assertIn("45-second timeout", check.evidence)
+
+    def test_not_found_exit_is_no_thread(self) -> None:
+        check = self.setup_check(stderr="ERROR no thread thr_1\n", status=2)
+        self.assertFalse(check.passed)
+        self.assertEqual(check.evidence, f"no {rs.THREAD}")
+
+    def test_other_failure_is_a_setup_failure_with_the_verbs_stderr(self) -> None:
+        # Fails on a grader that reads every non-zero exit as "not found".
+        check = self.setup_check(stderr="ERROR open store: permission denied\n", status=1)
+        self.assertFalse(check.passed)
+        self.assertIn("open store: permission denied", check.evidence)
+        self.assertNotEqual(check.evidence, f"no {rs.THREAD}")
+
+    def test_verb_runs_with_the_stages_env_and_arguments(self) -> None:
+        # Fails on a grader that drops the stage's HOME or MEMPRO_HOME, or the exact arguments:
+        # the stub then exits 2 and the check reads "no thr_1".
+        self.build(happy_run())
+        stub = stub_mempro(self.stage)
+        (stub.parent / "stdout").write_text(json.dumps(CLEAN_RECORD) + "\n", encoding="utf-8")
+        stub.write_text(
+            "#!/bin/sh\n"
+            f'[ "$HOME" = "{self.stage.user_home}" ] || exit 2\n'
+            f'[ "$MEMPRO_HOME" = "{self.stage.mempro_home}" ] || exit 2\n'
+            '[ "$#" -eq 3 ] && [ "$1" = thread ] && [ "$2" = show ] && [ "$3" = thr_1 ] || exit 2\n'
+            f'cat "{stub.parent}/stdout"\n',
+            encoding="utf-8")
+        grader = rs.Grader(self.stage)
+        grader.grade()
+        check = self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+        self.assertTrue(check.passed, check.evidence)
+
+    def test_missing_binary_is_a_setup_failure_naming_the_path(self) -> None:
+        # Fails on a grader that reads an unrunnable binary as "not found", or lets the error escape.
+        self.build(happy_run())
+        missing = self.stage.root / "no-such-bin" / "mempro"
+        with mock.patch.object(ss, "MEMPRO_BIN", missing):
+            grader = rs.Grader(self.stage)
+            grader.grade()
+        check = self.check(grader, f"setup: {rs.THREAD} summary and anchors without the fact")
+        self.assertFalse(check.passed)
+        self.assertIn(str(missing), check.evidence)
+        self.assertNotEqual(check.evidence, f"no {rs.THREAD}")
 
     def test_recall_on_a_retire_turn_is_a_finding_not_a_failure(self) -> None:
         run = happy_run()

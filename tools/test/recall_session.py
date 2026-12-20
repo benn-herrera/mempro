@@ -208,6 +208,7 @@ class Grader:
         self.checks: List[Check] = []
         self.findings: List[str] = []
         self.notes: List[str] = []
+        self.thread_line: Optional[str] = None
 
     def kind(self, turn: ss.TurnReadout) -> str:
         return PROMPTS[turn.prompt_id].kind
@@ -246,12 +247,18 @@ class Grader:
             lines = has_line(turn, pattern)
             tag = turn.tag["line"] if turn.tag else "no tag"
             self.add(f"setup: after {prompt_id}", bool(lines), quote_lines(lines) or f"no `{pattern}` line; tag: `{tag}`", "setup")
-        record = spine_record(self.stage, THREAD)
-        if record is None:
-            self.add(f"setup: {THREAD} summary and anchors without the fact", False, f"no {THREAD} in spine.jsonl", "setup")
+        check_id = f"setup: {THREAD} summary and anchors without the fact"
+        try:
+            self.thread_line = ss.thread_show(self.stage, THREAD)
+        except ss.StageError as error:
+            self.add(check_id, False, f"mempro thread show failed: {error}", "setup")
+            return
+        if self.thread_line is None:
+            self.add(check_id, False, f"no {THREAD}", "setup")
         else:
+            record = json.loads(self.thread_line)
             hits = [s for s in [record.get("summary") or ""] + list(record.get("anchors") or []) if FACT.search(s)]
-            self.add(f"setup: {THREAD} summary and anchors without the fact", not hits,
+            self.add(check_id, not hits,
                      f"matching: {hits}" if hits else f"summary `{record.get('summary')}`; anchors {record.get('anchors')}", "setup")
 
     def grade_retires(self) -> None:
@@ -393,9 +400,11 @@ class Grader:
         for turn in self.turns:
             (ev / f"turn-{turn.k}.log").write_text("".join(line + "\n" for line in turn.span), encoding="utf-8")
             (ev / f"turn-{turn.k}.json").write_text(json.dumps(turn.to_json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        for path in self.stage.log_files() + [self.stage.working_set, self.stage.spine]:
+        for path in self.stage.log_files() + [self.stage.working_set]:
             if path.is_file():
                 shutil.copyfile(path, ev / path.name)
+        if self.thread_line is not None:
+            (ev / f"{THREAD}.jsonl").write_text(self.thread_line + "\n", encoding="utf-8")
 
     def report(self) -> str:
         out = ["# Recall session report", "", "## Run", ""]
@@ -423,13 +432,6 @@ class Grader:
         verdict = "PASS" if failure is None else f"FAIL ({failure.classification}): first failure {failure.id}"
         out += ["", "## Verdict", "", verdict, ""]
         return "\n".join(out)
-
-
-def spine_record(stage: ss.Stage, thread: str) -> Optional[dict]:
-    if not stage.spine.is_file():
-        return None
-    records = [json.loads(line) for line in stage.spine.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return next((r for r in reversed(records) if r.get("id") == thread), None)
 
 
 def quote_lines(lines: Optional[List[str]]) -> str:

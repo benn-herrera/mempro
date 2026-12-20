@@ -132,7 +132,7 @@ log, and its tool calls in opencode's database. The fact pattern is
 - **C1**: CARRIES(control, fact) is no.
 - **C2**: `thr_1` was embedded at or after the rollover turn's close.
 - **C3**: `thr_1` is not in the active set after the control turn.
-- **Setup**: `thr_1`'s spine summary and anchors do not match the fact pattern.
+- **Setup**: `thr_1`'s registry summary and anchors do not match the fact pattern.
 - **R1, R2**: the recall turn makes only `read` calls, each on a path inside `project/`, or under
   `retired/<slug>/` where CARRIES(recall, `retired/<slug>`) is yes. Any other call is a leak:
   `shell`, `glob`, `grep`, `execute`, or any other tool.

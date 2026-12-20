@@ -5,6 +5,7 @@
 The stage's records, as read here:
   mempro-home/logs/*.log      mempro's log; the day files read in name order as one log
   mempro-home/working-set.json  `active_threads`, most recently engaged first
+  `bin/mempro thread show ID`  a thread's registry record, run with the stage's HOME and MEMPRO_HOME
   capture/NNNN.request.json   the relay's record of each exchange (tools/test/capture_relay.py)
   user-home/.local/share/opencode/opencode*.db  opencode's database (read-only)
 
@@ -20,8 +21,10 @@ Stdlib only; Python 3.9 floor.
 
 import argparse
 import json
+import os
 import re
 import sqlite3
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -30,6 +33,10 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 REPO = Path(__file__).resolve().parents[2]
+MEMPRO_BIN = REPO / "bin" / "mempro"
+# `mempro thread show` exits 2 for an id no thread has, 1 for any other failure.
+THREAD_NOT_FOUND_EXIT = 2
+THREAD_SHOW_TIMEOUT_S = 60
 
 RESPONSE_MARKER = "context.modified source=model.response"
 MEMPRO_PREAMBLE = "You are mempro"
@@ -74,8 +81,8 @@ class Stage:
         return self.mempro_home / "working-set.json"
 
     @property
-    def spine(self) -> Path:
-        return self.mempro_home / "spine.jsonl"
+    def user_home(self) -> Path:
+        return self.root / "user-home"
 
     @property
     def ledger(self) -> Path:
@@ -96,7 +103,7 @@ class Stage:
 
     def db_path(self) -> Optional[Path]:
         """opencode's database; its file name follows the build, so the newest match wins."""
-        candidates = list((self.root / "user-home/.local/share/opencode").glob("opencode*.db"))
+        candidates = list((self.user_home / ".local/share/opencode").glob("opencode*.db"))
         return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
 
 
@@ -137,6 +144,25 @@ def read_active_threads(stage: Stage) -> Optional[List[str]]:
     if not stage.working_set.is_file():
         return None
     return json.loads(stage.working_set.read_text(encoding="utf-8")).get("active_threads") or []
+
+
+def thread_show(stage: Stage, thread: str) -> Optional[str]:
+    """`mempro thread show THREAD` against the stage, as env.sh runs mempro: the verb's
+    output line, or None when no thread has the id. Any other failure raises StageError."""
+    env = dict(os.environ, HOME=str(stage.user_home), MEMPRO_HOME=str(stage.mempro_home))
+    try:
+        result = subprocess.run(
+            [str(MEMPRO_BIN), "thread", "show", thread],
+            env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+            timeout=THREAD_SHOW_TIMEOUT_S, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise StageError(f"cannot run {MEMPRO_BIN} thread show {thread}: {error}") from error
+    if result.returncode == THREAD_NOT_FOUND_EXIT:
+        return None
+    if result.returncode != 0:
+        raise StageError(f"{MEMPRO_BIN} thread show {thread} exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout.strip()
 
 
 # ---- captures ----

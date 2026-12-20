@@ -21,7 +21,7 @@
 | P15 | landed | expert | shipped | ac2db0e84811ec4bf |  |
 | P16 | landed | expert | shipped | a00bcfdc7ddaad237 ae18483d22c8f11c6 |  |
 | P17 | landed | expert | shipped | a2931f2ef1f935ebd ad1ac7f56ed58f7c7 a6364a82bde3e2499 |  |
-| P18 | dispatchable | expert | shipped |  |  |
+| P18 | in progress | expert | shipped | a8680d9ca7f922163 |  |
 | P19 | dispatchable | expert | shipped |  |  |
 | P20 | dispatchable | expert | shipped |  |  |
 | P21 | dispatchable | expert | shipped |  |  |
@@ -33,5 +33,5 @@
 | P27 | dispatchable | expert | persistent |  |  |
 | P28 | dispatchable | expert | persistent |  |  |
 | P29 | dispatchable | expert | persistent |  |  |
-| P26a | dispatchable | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 |  |
+| P26a | landed | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 a1fb55598e93f8ec7 |  |
 | P17a | landed | expert | shipped | a9eaba4cdcfba157c a907ca73ec82e4b1e |  |
