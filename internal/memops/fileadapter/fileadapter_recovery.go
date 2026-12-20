@@ -106,7 +106,7 @@ func (a *FileAdapter) checkNoInFlightScope() error {
 //
 // Completion loop: core recovery DETECTS an in-flight
 // op=barrier / op=archival scope and returns it typed
-// (RecoveryReport.Pending, marker left in place); THIS adapter — which
+// (recovery.PendingCompletion, marker left in place); THIS adapter — which
 // owns the archival batch, both repo handles and the day-commit —
 // COMPLETES it, then re-invokes recovery.Reconcile exactly once for the
 // terminal clean classification, merging the two reports. The loop is
@@ -118,7 +118,7 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 	if err := ctx.Err(); err != nil {
 		return memops.RecoveryReport{}, err
 	}
-	rep, err := recovery.Reconcile(ctx, a.paths)
+	rep, pending, err := recovery.Reconcile(ctx, a.paths)
 	a.fmCache.Reset()
 	// After recovery no turn is open: a rolled-back turn's write set may
 	// name paths the reset removed, and the next CommitTurn stages only
@@ -127,16 +127,16 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 	if err != nil {
 		return rep, fmt.Errorf("fileadapter: reconcile: %w", err)
 	}
-	if rep.Pending == nil {
+	if pending == nil {
 		return rep, a.logReconciled(rep, "-")
 	}
-	comp, err := a.completePending(ctx, rep.Pending)
+	comp, err := a.completePending(ctx, pending)
 	if err != nil {
 		// Marker intact (completion clears it last) — refuse-to-open; the
 		// next open re-enters detection via the surviving marker.
-		return rep, fmt.Errorf("fileadapter: reconcile: complete %s: %w", rep.Pending.Kind, err)
+		return rep, fmt.Errorf("fileadapter: reconcile: complete %s: %w", pending.Kind, err)
 	}
-	rep2, err := recovery.Reconcile(ctx, a.paths)
+	rep2, _, err := recovery.Reconcile(ctx, a.paths)
 	a.fmCache.Reset()
 	// Merge: completion context first (what the crash was), then the
 	// terminal pass's classification and repairs.
@@ -153,13 +153,13 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 	rep2.ScopedRestored = comp.scopedRestored
 	rep2.TornJournalRecords += rep.TornJournalRecords
 	if rep2.ClearedOp == "" {
-		rep2.ClearedOp = string(rep.Pending.Kind)
+		rep2.ClearedOp = string(pending.Kind)
 	}
 	if err != nil {
 		return rep2, fmt.Errorf("fileadapter: reconcile: %w", err)
 	}
 	completed := "archival"
-	if rep.Pending.Kind == memops.PendingBarrier {
+	if pending.Kind == recovery.PendingBarrier {
 		completed = "day-seal"
 	}
 	return rep2, a.logReconciled(rep2, completed)

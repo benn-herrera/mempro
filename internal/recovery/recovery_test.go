@@ -47,11 +47,17 @@ func baselineHome(t *testing.T) store.MemproPaths {
 
 func reconcile(t *testing.T, paths store.MemproPaths) memops.RecoveryReport {
 	t.Helper()
-	rep, err := Reconcile(context.Background(), paths)
+	rep, _ := reconcilePending(t, paths)
+	return rep
+}
+
+func reconcilePending(t *testing.T, paths store.MemproPaths) (memops.RecoveryReport, *PendingCompletion) {
+	t.Helper()
+	rep, pending, err := Reconcile(context.Background(), paths)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	return rep
+	return rep, pending
 }
 
 func commitAll(t *testing.T, paths store.MemproPaths, which autogit.Repo, msg string) string {
@@ -525,7 +531,7 @@ func archivedUnstampedHome(t *testing.T, paths store.MemproPaths, dailyMsg strin
 	if err := os.RemoveAll(filepath.Join(paths.Home, "threads", "thr_5")); err != nil {
 		t.Fatalf("remove thread dir: %v", err)
 	}
-	if err := store.AppendArchiveEntries(paths, []memops.ArchiveEntry{{
+	if err := store.AppendArchiveEntries(paths, []store.ArchiveIndexRecord{{
 		ThrID:            "thr_5",
 		ParentCommitHash: capture,
 		CommitHash:       "", // the crash window: stamp never landed
@@ -579,7 +585,7 @@ func TestCell9_StampRepair(t *testing.T) {
 
 func TestCell9_UnrepairableRefusedNeverGuessed(t *testing.T) {
 	paths := baselineHome(t)
-	if err := store.AppendArchiveEntries(paths, []memops.ArchiveEntry{
+	if err := store.AppendArchiveEntries(paths, []store.ArchiveIndexRecord{
 		{
 			ThrID:        "thr_7",
 			CommitHash:   "",
@@ -681,12 +687,12 @@ func TestCell8_ArchivalDetectionOnly(t *testing.T) {
 	}
 	writeHome(t, paths, userMDRel, committed+"MID-ARCHIVAL TORN WRITE\n")
 
-	rep := reconcile(t, paths)
-	if rep.Pending == nil || rep.Pending.Kind != memops.PendingArchival {
-		t.Fatalf("Pending = %+v, want PendingArchival", rep.Pending)
+	rep, pending := reconcilePending(t, paths)
+	if pending == nil || pending.Kind != PendingArchival {
+		t.Fatalf("Pending = %+v, want PendingArchival", pending)
 	}
-	if rep.Pending.Day != 42 {
-		t.Errorf("Pending.Day = %d, want 42 (marker-day)", rep.Pending.Day)
+	if pending.Day != 42 {
+		t.Errorf("Pending.Day = %d, want 42 (marker-day)", pending.Day)
 	}
 	if rep.ResetPerformed {
 		t.Fatal("detection performed a reset — F1 forbids it (roll-forward only)")
@@ -705,9 +711,9 @@ func TestCell8_ArchivalDetectionOnly(t *testing.T) {
 	}
 
 	// Idempotent: detection again, same answer.
-	rep2 := reconcile(t, paths)
-	if rep2.Pending == nil || rep2.Pending.Kind != memops.PendingArchival {
-		t.Fatalf("second detection Pending = %+v", rep2.Pending)
+	_, pending2 := reconcilePending(t, paths)
+	if pending2 == nil || pending2.Kind != PendingArchival {
+		t.Fatalf("second detection Pending = %+v", pending2)
 	}
 }
 
@@ -720,9 +726,9 @@ func TestBarrierMarkerDetectionOnly(t *testing.T) {
 	}
 	headBefore := headHash(t, paths, autogit.Daily)
 
-	rep := reconcile(t, paths)
-	if rep.Pending == nil || rep.Pending.Kind != memops.PendingBarrier || rep.Pending.Day != 7 {
-		t.Fatalf("Pending = %+v, want PendingBarrier day=7", rep.Pending)
+	rep, pending := reconcilePending(t, paths)
+	if pending == nil || pending.Kind != PendingBarrier || pending.Day != 7 {
+		t.Fatalf("Pending = %+v, want PendingBarrier day=7", pending)
 	}
 	if rep.ResetPerformed || headHash(t, paths, autogit.Daily) != headBefore {
 		t.Error("barrier detection mutated the substrate")
@@ -839,7 +845,7 @@ func TestCell11_CrashInsideRecoveryConverges(t *testing.T) {
 						panic(r) // a real bug — rethrow
 					}
 				}()
-				_, _ = Reconcile(context.Background(), paths)
+				_, _, _ = Reconcile(context.Background(), paths)
 			}()
 			disarm()
 
@@ -905,7 +911,7 @@ func TestCell12_VerifyGateRefusesThenRetryConverges(t *testing.T) {
 	writeHome(t, paths, "spine.jsonl",
 		`{"id":"thr_bogus","project":"prj_default","anchors":["a"],"summary":"bad","state":"wip","created":"2026-07-17T00:00:00Z","last_engaged":"2026-07-17T00:00:00Z","state_changed":"2026-07-17T00:00:00Z","turn_count":1,"recall_fires":0}`+"\n")
 
-	_, err := Reconcile(context.Background(), paths)
+	_, _, err := Reconcile(context.Background(), paths)
 	if err == nil {
 		t.Fatal("adopt of a structurally-broken home succeeded; want refusal")
 	}
@@ -954,7 +960,7 @@ func TestCell12_UpgradedLegacyBrokenSpineRefusedThroughInit(t *testing.T) {
 		t.Fatal("Init rebirthed the daily on a legacy home (F2) — the cell-12 gate would never see the dirt")
 	}
 
-	if _, err := Reconcile(context.Background(), paths); err == nil {
+	if _, _, err := Reconcile(context.Background(), paths); err == nil {
 		t.Fatal("broken upgraded-legacy home opened; want cell-12 pre-adopt refusal")
 	}
 	if headHash(t, paths, autogit.Primary) != headBefore {
@@ -1020,7 +1026,7 @@ func TestBenignMorning_StampOnlyThroughInit(t *testing.T) {
 // dirt on every subsequent open.
 func TestCell9_ReentryAbsorbsStampIntoDaily(t *testing.T) {
 	paths := baselineHome(t)
-	entry := memops.ArchiveEntry{
+	entry := store.ArchiveIndexRecord{
 		ThrID:            "thr_5",
 		ParentCommitHash: headHash(t, paths, autogit.Primary),
 		CommitHash:       "", // pre-repair: unstamped
@@ -1030,14 +1036,14 @@ func TestCell9_ReentryAbsorbsStampIntoDaily(t *testing.T) {
 	}
 	// The index is TRACKED in daily at its pre-repair (unstamped) state —
 	// the real window's shape (the batch's daily absorb carried it there).
-	if err := store.AppendArchiveEntries(paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		t.Fatalf("AppendArchiveEntries: %v", err)
 	}
 	commitAll(t, paths, autogit.Daily, "seed index into daily")
 	// The crashed repair pass: index rewritten stamped + primary stamp
 	// commit landed; the daily absorb never ran.
 	entry.CommitHash = "deadbeef"
-	if err := store.AppendArchiveEntries(paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		t.Fatalf("AppendArchiveEntries (stamp): %v", err)
 	}
 	commitAll(t, paths, autogit.Primary, "recovery: stamp 1 archive entry")
@@ -1241,7 +1247,7 @@ func TestCorruptMarkerRefusesOpen(t *testing.T) {
 	paths := baselineHome(t)
 	writeHome(t, paths, "op-in-progress.json", "{not json")
 
-	_, err := Reconcile(context.Background(), paths)
+	_, _, err := Reconcile(context.Background(), paths)
 	if err == nil {
 		t.Fatal("corrupt marker did not refuse the open")
 	}
@@ -1275,7 +1281,7 @@ func TestReentryMergeNeverChopsLogLines(t *testing.T) {
 				panic(r)
 			}
 		}()
-		_, _ = Reconcile(context.Background(), paths)
+		_, _, _ = Reconcile(context.Background(), paths)
 	}()
 	disarm()
 

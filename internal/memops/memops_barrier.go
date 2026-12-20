@@ -13,6 +13,13 @@ import (
 
 // DayBarrierResult reports what a MaybeDayBarrier poll did. A no-op
 // poll (no completed day pending) returns the zero value.
+//
+// Port concession: MorningInitDuration, DailyLooseObjects and
+// DailyIndexEntries are git-backend measures (the per-turn repository's
+// re-init time and accrual). They are sampled inside the day rollover,
+// where no caller-side probe reaches, so they ride on the result; other
+// backends leave them zero. Revisit when the per-turn repository's
+// re-baseline trigger is wired or dropped.
 type DayBarrierResult struct {
 	// DaysSealed are the day indices the poll sealed (one barrier each),
 	// in ascending order. Empty on the no-op poll.

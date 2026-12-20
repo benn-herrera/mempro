@@ -24,12 +24,12 @@ import (
 // unstampedEntries returns the archive-index entries whose deletion-
 // commit token never landed (the archival crash window between the
 // deletion commit and the stamp commit).
-func unstampedEntries(paths store.MemproPaths) ([]memops.ArchiveEntry, error) {
+func unstampedEntries(paths store.MemproPaths) ([]store.ArchiveIndexRecord, error) {
 	entries, err := store.LoadArchiveIndex(paths)
 	if err != nil {
 		return nil, err
 	}
-	var out []memops.ArchiveEntry
+	var out []store.ArchiveIndexRecord
 	for _, e := range entries {
 		if e.CommitHash == "" {
 			out = append(out, e)
@@ -73,7 +73,7 @@ func stampRepair(ctx context.Context, paths store.MemproPaths, rep *memops.Recov
 	}
 	rep.CellsHit = append(rep.CellsHit, Cell9StampRepair)
 
-	var repaired []memops.ArchiveEntry
+	var repaired []store.ArchiveIndexRecord
 	for _, e := range unstamped {
 		if e.ParentCommitHash == "" {
 			rep.Unrepairable = append(rep.Unrepairable, e.ThrID)

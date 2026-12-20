@@ -4,8 +4,6 @@ import (
 	"errors"
 	"os"
 	"testing"
-
-	"mempro/internal/memops"
 )
 
 func archiveTestPaths(t *testing.T) MemproPaths {
@@ -17,8 +15,8 @@ func archiveTestPaths(t *testing.T) MemproPaths {
 	return paths
 }
 
-func entry(id string) memops.ArchiveEntry {
-	return memops.ArchiveEntry{
+func entry(id string) ArchiveIndexRecord {
+	return ArchiveIndexRecord{
 		ThrID:        id,
 		CommitHash:   "c-" + id,
 		TreeHash:     "t-" + id,
@@ -45,10 +43,10 @@ func TestAppendArchiveEntries_RoundTripSortedByThrID(t *testing.T) {
 	paths := archiveTestPaths(t)
 
 	// Append out of order across two calls; the file must end up sorted.
-	if err := AppendArchiveEntries(paths, []memops.ArchiveEntry{entry("thr_3"), entry("thr_1")}); err != nil {
+	if err := AppendArchiveEntries(paths, []ArchiveIndexRecord{entry("thr_3"), entry("thr_1")}); err != nil {
 		t.Fatalf("first append: %v", err)
 	}
-	if err := AppendArchiveEntries(paths, []memops.ArchiveEntry{entry("thr_2")}); err != nil {
+	if err := AppendArchiveEntries(paths, []ArchiveIndexRecord{entry("thr_2")}); err != nil {
 		t.Fatalf("second append: %v", err)
 	}
 
@@ -73,13 +71,13 @@ func TestAppendArchiveEntries_RoundTripSortedByThrID(t *testing.T) {
 
 func TestAppendArchiveEntries_ReappendReplacesAndStampsRecovered(t *testing.T) {
 	paths := archiveTestPaths(t)
-	if err := AppendArchiveEntries(paths, []memops.ArchiveEntry{entry("thr_1")}); err != nil {
+	if err := AppendArchiveEntries(paths, []ArchiveIndexRecord{entry("thr_1")}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	// Re-append same id with RecoveredAt stamped — must replace, not duplicate.
 	stamped := entry("thr_1")
 	stamped.RecoveredAt = "2026-05-30T00:00:00Z"
-	if err := AppendArchiveEntries(paths, []memops.ArchiveEntry{stamped}); err != nil {
+	if err := AppendArchiveEntries(paths, []ArchiveIndexRecord{stamped}); err != nil {
 		t.Fatalf("re-append: %v", err)
 	}
 	got, err := LoadArchiveIndex(paths)
@@ -106,7 +104,7 @@ func TestAppendArchiveEntries_EmptyIsNoOp(t *testing.T) {
 
 func TestFindArchiveEntry(t *testing.T) {
 	paths := archiveTestPaths(t)
-	if err := AppendArchiveEntries(paths, []memops.ArchiveEntry{entry("thr_1"), entry("thr_2")}); err != nil {
+	if err := AppendArchiveEntries(paths, []ArchiveIndexRecord{entry("thr_1"), entry("thr_2")}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 

@@ -142,7 +142,7 @@ const (
 	Cell6TurnNoWrites  = "cell-6-turn-uncommitted"
 	// Cell8Archival is appended by the ADAPTER's completion (F1/F4) when
 	// it roll-forward-finishes a detected in-flight op=archival batch —
-	// core recovery only detects (RecoveryReport.Pending) and never adds
+	// core recovery only detects (PendingCompletion) and never adds
 	// this cell itself.
 	Cell8Archival     = "cell-8-archival"
 	Cell9StampRepair  = "cell-9-stamp-repair"
@@ -161,6 +161,31 @@ const (
 	// op=barrier marker (same detect-vs-complete split as Cell8Archival).
 	CellBarrier = "cell-barrier"
 )
+
+// PendingKind classifies a PendingCompletion request.
+type PendingKind string
+
+const (
+	// PendingBarrier — an op=barrier marker was found: the day barrier
+	// for Day was interrupted and must be completed (the idempotent
+	// barrier-recovery routine).
+	PendingBarrier PendingKind = "barrier"
+	// PendingArchival — an op=archival marker was found: a standalone
+	// archival batch was interrupted and must be roll-forward completed
+	// (never reset, never re-archived as drift).
+	PendingArchival PendingKind = "archival"
+)
+
+// PendingCompletion is core recovery's typed "finish this" request:
+// Reconcile DETECTS an in-flight barrier/archival scope (on marker
+// presence alone) and returns it with the marker left in place; the
+// adapter — which owns the archival batch, both repo handles, and the
+// day-commit — completes it and re-invokes Reconcile once for the
+// terminal classification.
+type PendingCompletion struct {
+	Kind PendingKind
+	Day  int // the marker's day (0 on a marker written without one)
+}
 
 // origNone encodes "no operation marker was present" in the recovery
 // marker's Orig field.
@@ -187,11 +212,12 @@ var (
 //
 // F4 seam: an op=barrier or op=archival marker is NOT completed here —
 // core recovery DETECTS it (on marker presence alone) and returns a
-// typed RecoveryReport.Pending with a nil error and the marker left in
+// non-nil PendingCompletion with a nil error and the marker left in
 // place; the ADAPTER (which owns ArchiveThreads, both repo handles and
 // the day-commit) completes it and re-invokes Reconcile once for the
-// terminal classification.
-func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryReport, error) {
+// terminal classification. The PendingCompletion is nil on every other
+// return.
+func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryReport, *PendingCompletion, error) {
 	var rep memops.RecoveryReport
 	// One quarantine destination per pass; the directory is created only
 	// if something is actually quarantined, so clean opens stay O(1).
@@ -202,7 +228,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// never be merged into.
 	healed, err := healLogTails(paths)
 	if err != nil {
-		return rep, fmt.Errorf("recovery: heal log tails: %w", err)
+		return rep, nil, fmt.Errorf("recovery: heal log tails: %w", err)
 	}
 	rep.LogTailsHealed = healed
 	for _, name := range healed {
@@ -215,7 +241,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// even a shutdown every other observable calls clean.
 	swept, err := sweepTmpResidue(paths, q)
 	if err != nil {
-		return rep, fmt.Errorf("recovery: sweep tmp residue: %w", err)
+		return rep, nil, fmt.Errorf("recovery: sweep tmp residue: %w", err)
 	}
 	rep.TmpSwept = swept
 
@@ -224,11 +250,11 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	if err != nil {
 		// A present-but-corrupt marker is never "no op running". Refuse to
 		// open; the file is left untouched for forensics.
-		return rep, fmt.Errorf("recovery: %w", err)
+		return rep, nil, fmt.Errorf("recovery: %w", err)
 	}
 	records, torn, err := opstate.ScanJournal(paths.TurnJournal)
 	if err != nil {
-		return rep, fmt.Errorf("recovery: scan journal: %w", err)
+		return rep, nil, fmt.Errorf("recovery: scan journal: %w", err)
 	}
 	rep.TornJournalRecords = torn
 
@@ -239,7 +265,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		reentry = true
 		eff, effPresent, err = decodeOrig(m)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: %w", err)
+			return rep, nil, fmt.Errorf("recovery: %w", err)
 		}
 	case !markerPresent && (len(records) > 0 || torn > 0):
 		// MARKER(turn,T) — the journal carrier (see the package doc): a
@@ -258,27 +284,27 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// F4 detection seam: op=barrier / op=archival are ADAPTER-completed.
 	// Detection keys on marker presence ALONE (never on the unstamped-
 	// entry count); the marker — carrying `day` — is left in place as the
-	// completion's idempotent re-entry token, and the return is (rep, nil)
+	// completion's idempotent re-entry token, and the error is nil
 	// because the substrate WILL be made safe by the adapter that called
 	// us. The DAILY observable is irrelevant here: the barrier owns
 	// daily's lifecycle regardless of its current state.
 	if effPresent && (eff.Op == store.OpBarrier || eff.Op == store.OpArchival) {
-		kind := memops.PendingArchival
+		kind := PendingArchival
 		if eff.Op == store.OpBarrier {
-			kind = memops.PendingBarrier
+			kind = PendingBarrier
 		}
-		rep.Pending = &memops.PendingCompletion{Kind: kind, Day: eff.Day}
+		pending := &PendingCompletion{Kind: kind, Day: eff.Day}
 		if reentry {
 			rep.CellsHit = append(rep.CellsHit, Cell11Reentry)
 		}
 		logEvent(paths, "pending", fmt.Sprintf("op=%s day=%d", eff.Op, eff.Day))
-		return rep, nil
+		return rep, pending, nil
 	}
 
 	// PRIMARY must exist and resolve — a missing/corrupt primary is
 	// irreplaceable career history: refuse to open, never auto-recreate.
 	if _, err := autogit.HeadHash(ctx, paths, autogit.Primary); err != nil {
-		return rep, fmt.Errorf("recovery: resolve primary HEAD (did Init run?): %w", err)
+		return rep, nil, fmt.Errorf("recovery: resolve primary HEAD (did Init run?): %w", err)
 	}
 
 	// DAILY observable — probed defensively BEFORE any daily-repo read
@@ -291,25 +317,25 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	if daily == autogit.DailyPresent {
 		dailyHead, err = autogit.HeadHash(ctx, paths, autogit.Daily)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: resolve daily HEAD: %w", err)
+			return rep, nil, fmt.Errorf("recovery: resolve daily HEAD: %w", err)
 		}
 		wt, err := autogit.Worktree(ctx, paths, autogit.Daily)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: worktree state: %w", err)
+			return rep, nil, fmt.Errorf("recovery: worktree state: %w", err)
 		}
 		dirty = CanonicalDirty(wt.DirtyPaths)
 		headTurn, err = autogit.HeadTurn(ctx, paths, autogit.Daily)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: read daily HEAD turn trailer: %w", err)
+			return rep, nil, fmt.Errorf("recovery: read daily HEAD turn trailer: %w", err)
 		}
 	}
 	wm, wmPresent, err := store.ReadDerivedWatermark(paths)
 	if err != nil {
-		return rep, fmt.Errorf("recovery: read derived watermark: %w", err)
+		return rep, nil, fmt.Errorf("recovery: read derived watermark: %w", err)
 	}
 	unstamped, err := unstampedEntries(paths)
 	if err != nil {
-		return rep, fmt.Errorf("recovery: read archive index: %w", err)
+		return rep, nil, fmt.Errorf("recovery: read archive index: %w", err)
 	}
 
 	// Cell 1 — the clean path. No marker (and no re-entry), daily present
@@ -319,7 +345,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		wmPresent && wm == dailyHead &&
 		len(unstamped) == 0 && len(records) == 0 && torn == 0 {
 		rep.CellsHit = append(rep.CellsHit, Cell1Clean)
-		return rep, nil
+		return rep, nil, nil
 	}
 
 	// Engage: from here on recovery mutates. Replace the observed marker
@@ -327,7 +353,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// inside any phase below re-enters cell 11 with full context.
 	if !reentry {
 		if err := store.WriteMarker(paths, encodeRecoveryMarker(eff, effPresent)); err != nil {
-			return rep, fmt.Errorf("recovery: engage: %w", err)
+			return rep, nil, fmt.Errorf("recovery: engage: %w", err)
 		}
 	}
 	logEvent(paths, "begin", fmt.Sprintf("orig=%s turn=%s daily=%s reentry=%t",
@@ -346,7 +372,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// phase see the fully-recovered logs regardless of which cell now
 	// fires.
 	if err := restorePreservedLogs(paths); err != nil {
-		return rep, fmt.Errorf("recovery: restore preserved logs: %w", err)
+		return rep, nil, fmt.Errorf("recovery: restore preserved logs: %w", err)
 	}
 
 	// Phase 4 — cell dispatch.
@@ -371,7 +397,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// fall into morning-init to rebuild daily.
 		rep.CellsHit = append(rep.CellsHit, Cell6TurnNoWrites)
 		if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
-			return rep, err
+			return rep, nil, err
 		}
 		canonicalClean = true
 
@@ -396,10 +422,10 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 			// Cell 4 — the core torn turn. Reset targets DAILY (≤1 turn).
 			rep.CellsHit = append(rep.CellsHit, Cell4TornTurn)
 			if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
-				return rep, err
+				return rep, nil, err
 			}
 			if err := resetSequence(ctx, paths, &rep, q); err != nil {
-				return rep, err
+				return rep, nil, err
 			}
 			canonicalClean = true
 			logEvent(paths, "rollback", fmt.Sprintf("turn=%s reverted=%d debris=%d",
@@ -416,11 +442,11 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 			// the sweep would leave the first pass's debris behind forever.
 			rep.CellsHit = append(rep.CellsHit, Cell6TurnNoWrites)
 			if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
-				return rep, err
+				return rep, nil, err
 			}
 			swept, serr := sweepUntrackedDebris(ctx, paths, q)
 			if serr != nil {
-				return rep, fmt.Errorf("recovery: sweep debris: %w", serr)
+				return rep, nil, fmt.Errorf("recovery: sweep debris: %w", serr)
 			}
 			rep.DebrisSwept = swept
 		}
@@ -436,7 +462,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// truncate it away.
 		if len(records) > 0 || torn > 0 {
 			if err := preserveJournalContent(paths, &rep, "", records, q); err != nil {
-				return rep, err
+				return rep, nil, err
 			}
 		}
 
@@ -454,19 +480,19 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		if !wmPresent {
 			priWT, werr := autogit.Worktree(ctx, paths, autogit.Primary)
 			if werr != nil {
-				return rep, fmt.Errorf("recovery: primary worktree state: %w", werr)
+				return rep, nil, fmt.Errorf("recovery: primary worktree state: %w", werr)
 			}
 			if CanonicalDirty(priWT.DirtyPaths) {
 				rep.CellsHit = append(rep.CellsHit, Cell12LegacyAdopt)
 				if err := adoptLegacy(ctx, paths, &rep); err != nil {
-					return rep, err
+					return rep, nil, err
 				}
 				// Cell 12 always runs the one-time FULL rebuild: a legacy
 				// home's derived state is untrusted by definition. (The
 				// watermark stamp happens inside morning-init below; the
 				// rebuild here cannot stamp a daily that does not exist yet.)
 				if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
-					return rep, fmt.Errorf("recovery: legacy rebuild: %w", err)
+					return rep, nil, fmt.Errorf("recovery: legacy rebuild: %w", err)
 				}
 				rep.DerivedRebuilt = true
 			}
@@ -481,12 +507,12 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// canonical and the watermark is stamped honestly.
 		rep.CellsHit = append(rep.CellsHit, Cell12LegacyAdopt)
 		if err := adoptLegacy(ctx, paths, &rep); err != nil {
-			return rep, err
+			return rep, nil, err
 		}
 		// The one-time full rebuild — a never-reconciled home's derived
 		// state is untrusted by definition (see the daily-missing arm).
 		if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
-			return rep, fmt.Errorf("recovery: legacy rebuild: %w", err)
+			return rep, nil, fmt.Errorf("recovery: legacy rebuild: %w", err)
 		}
 		rep.DerivedRebuilt = true
 		needMorningInit = true
@@ -521,7 +547,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		rep.CellsHit = append(rep.CellsHit, CellMorningInit)
 		baseline, rebuilt, merr := MorningInit(ctx, paths)
 		if merr != nil {
-			return rep, fmt.Errorf("recovery: morning-init: %w", merr)
+			return rep, nil, fmt.Errorf("recovery: morning-init: %w", merr)
 		}
 		rep.DerivedRebuilt = rep.DerivedRebuilt || rebuilt
 		logEvent(paths, "morning-init", fmt.Sprintf("baseline=%s rebuilt=%t", baseline, rebuilt))
@@ -531,7 +557,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// normalization (a reset can legitimately change the index file, so
 	// the unstamped set is re-read here, not reused from phase 2).
 	if err := stampRepair(ctx, paths, &rep); err != nil {
-		return rep, err
+		return rep, nil, err
 	}
 
 	// Phase 6 — derived state. Rebuild (and advance the watermark) only
@@ -542,15 +568,15 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	if canonicalClean {
 		headNow, err := autogit.HeadHash(ctx, paths, autogit.Daily)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: resolve daily HEAD post-normalization: %w", err)
+			return rep, nil, fmt.Errorf("recovery: resolve daily HEAD post-normalization: %w", err)
 		}
 		wmNow, wmNowPresent, err := store.ReadDerivedWatermark(paths)
 		if err != nil {
-			return rep, fmt.Errorf("recovery: re-read watermark: %w", err)
+			return rep, nil, fmt.Errorf("recovery: re-read watermark: %w", err)
 		}
 		if !wmNowPresent || wmNow != headNow {
 			if err := RebuildDerived(ctx, paths, index.Options{Quiet: true}); err != nil {
-				return rep, fmt.Errorf("recovery: rebuild derived: %w", err)
+				return rep, nil, fmt.Errorf("recovery: rebuild derived: %w", err)
 			}
 			rep.DerivedRebuilt = true
 		}
@@ -561,17 +587,17 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 	// (cell 5: a crash between commit and truncate, or a power-loss
 	// resurrection of an unsynced truncate) or already surfaced.
 	if err := opstate.TruncateJournal(paths.TurnJournal); err != nil {
-		return rep, fmt.Errorf("recovery: truncate journal: %w", err)
+		return rep, nil, fmt.Errorf("recovery: truncate journal: %w", err)
 	}
 
 	// Phase 8 — terminal: clear the recovery marker.
 	crashpoint.At(cpPreMarkerClear)
 	if err := store.ClearMarker(paths); err != nil {
-		return rep, fmt.Errorf("recovery: clear marker: %w", err)
+		return rep, nil, fmt.Errorf("recovery: clear marker: %w", err)
 	}
 	logEvent(paths, "complete", fmt.Sprintf("cells=%s reset=%t stamped=%d unrepairable=%d",
 		strings.Join(rep.CellsHit, ","), rep.ResetPerformed, len(rep.StampRepaired), len(rep.Unrepairable)))
-	return rep, nil
+	return rep, nil, nil
 }
 
 // resetSequence is the marker-gated destructive repair: snapshot dirty

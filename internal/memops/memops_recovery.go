@@ -9,7 +9,7 @@ import "errors"
 // Substrate-agnostic naming policy: the report speaks in abstract
 // recovery outcomes (cells hit, reverted paths, preserved content). The
 // one substrate concession is AdoptCommit — an opaque recovery-point
-// token, the same concession ArchiveEntry.CommitHash already makes.
+// token, the same concession ArchiveResult.CommitHash makes.
 
 // ErrConflictingMarker is wrapped by every adapter refusal caused by an
 // in-flight op marker that belongs to another operation's crash-recovery
@@ -32,48 +32,11 @@ const (
 	TurnContentResponse TurnContentKind = "response"
 )
 
-// PendingKind classifies a PendingCompletion request.
-type PendingKind string
-
-const (
-	// PendingBarrier — an op=barrier marker was found: the day barrier
-	// for Day was interrupted and must be completed (the idempotent
-	// barrier-recovery routine).
-	PendingBarrier PendingKind = "barrier"
-	// PendingArchival — an op=archival marker was found: a standalone
-	// archival batch was interrupted and must be roll-forward completed
-	// (never reset, never re-archived as drift).
-	PendingArchival PendingKind = "archival"
-)
-
-// PendingCompletion is core recovery's typed "finish this" request: the
-// recovery orchestrator DETECTS an in-flight
-// barrier/archival scope (on marker presence alone) and returns it
-// here with the marker left in place; the ADAPTER — which owns the
-// archival batch, both repo handles, and the day-commit — completes it
-// and re-invokes Reconcile once for the terminal classification. An
-// opaque request, not substrate mechanics — the same concession the
-// report's commit tokens already make.
-type PendingCompletion struct {
-	Kind PendingKind
-	Day  int // barrier target day N (0 for archival)
-}
-
 // RecoveryReport describes what Reconcile did, phase by phase. It is
 // informational: a non-nil Reconcile error is the only refuse-to-open
 // signal; the report on a nil error is always a substrate that is safe
-// to open — with ONE exception: a non-nil Pending means the substrate
-// WILL be made safe by the adapter completion in flight (the
-// adapter-internal intermediate report; callers of the port's Reconcile
-// never observe it non-nil). The chat layer renders the report as a
-// terse banner.
+// to open. The chat layer renders the report as a terse banner.
 type RecoveryReport struct {
-	// Pending is core recovery's typed completion request (nil unless an
-	// in-flight barrier/archival scope must be finished by the adapter —
-	// see PendingCompletion). Always nil in the report the port's
-	// Reconcile returns to the application.
-	Pending *PendingCompletion
-
 	// ScopedRestored names the paths the quarantine-and-proceed
 	// posture made whole after quarantining their offending bytes
 	// (persistent B2/B6 verify failure at the barrier): canonical paths
@@ -156,7 +119,6 @@ type RecoveryReport struct {
 func (r RecoveryReport) Quiet() bool {
 	return r.ClearedOp == "" &&
 		!r.ResetPerformed &&
-		r.Pending == nil &&
 		len(r.ScopedRestored) == 0 &&
 		len(r.DebrisSwept) == 0 &&
 		len(r.TmpSwept) == 0 &&

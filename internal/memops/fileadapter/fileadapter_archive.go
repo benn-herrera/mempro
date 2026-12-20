@@ -445,10 +445,10 @@ func (a *FileAdapter) archiveBatch(ctx context.Context, threadIDs []string, day 
 	// worklist recovery's roll-forward can always finish, and no deletion
 	// can ever have begun without it. ArchivedAt is clock.Timeline() (AC6).
 	archivedAt := clock.Timeline().Format(time.RFC3339)
-	entries := make([]memops.ArchiveEntry, 0, len(archivable))
+	entries := make([]store.ArchiveIndexRecord, 0, len(archivable))
 	for _, id := range archivable {
 		c := caps[id]
-		entries = append(entries, memops.ArchiveEntry{
+		entries = append(entries, store.ArchiveIndexRecord{
 			ThrID:            id,
 			TreeHash:         treeHashes[id],
 			ParentCommitHash: captureHash,
@@ -671,7 +671,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 	// invariant 4 — never removed), regen derived so the recovered thread
 	// re-enters symbols.jsonl, then commit the recovery.
 	entry.RecoveredAt = now
-	if err := store.AppendArchiveEntries(a.paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(a.paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover thread %s: stamp index: %w", thrID, err)
 	}
 	if err := a.RegenerateDerivedState(ctx, memops.IndexBuildOptions{Quiet: true}); err != nil {
@@ -705,7 +705,7 @@ func (a *FileAdapter) RecoverThread(ctx context.Context, thrID string) (memops.S
 // would FALSE-pass as a verified content recovery). It stamps RecoveredAt,
 // commits, and logs archive.recovered-record so the forensic trail
 // distinguishes a record recovery from a content recovery.
-func (a *FileAdapter) recoverDriftRecord(ctx context.Context, thrID string, entry memops.ArchiveEntry) (memops.SpineRecord, error) {
+func (a *FileAdapter) recoverDriftRecord(ctx context.Context, thrID string, entry store.ArchiveIndexRecord) (memops.SpineRecord, error) {
 	now := clock.Timeline().Format(time.RFC3339)
 	rec := memops.SpineRecord{
 		ID:           thrID,
@@ -722,7 +722,7 @@ func (a *FileAdapter) recoverDriftRecord(ctx context.Context, thrID string, entr
 	}
 
 	entry.RecoveredAt = now
-	if err := store.AppendArchiveEntries(a.paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(a.paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		return memops.SpineRecord{}, fmt.Errorf("fileadapter: recover drift record %s: stamp index: %w", thrID, err)
 	}
 	if err := a.RegenerateDerivedState(ctx, memops.IndexBuildOptions{Quiet: true}); err != nil {
@@ -750,9 +750,16 @@ func (a *FileAdapter) ListArchivedThreads(ctx context.Context) ([]memops.Archive
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	entries, err := store.LoadArchiveIndex(a.paths)
+	records, err := store.LoadArchiveIndex(a.paths)
 	if err != nil {
 		return nil, fmt.Errorf("fileadapter: list archived threads: %w", err)
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	entries := make([]memops.ArchiveEntry, len(records))
+	for i, r := range records {
+		entries[i] = r.Entry()
 	}
 	return entries, nil
 }
@@ -781,7 +788,7 @@ func (a *FileAdapter) verifyArchive(ctx context.Context, report *memops.VerifyRe
 // and compares the hash of the subtree's committed bytes with e.TreeHash.
 // It returns what is wrong, or "" when the content is intact. An entry
 // archived with no thread directory (empty TreeHash) has no content.
-func (a *FileAdapter) archivedContentProblem(ctx context.Context, e memops.ArchiveEntry) string {
+func (a *FileAdapter) archivedContentProblem(ctx context.Context, e store.ArchiveIndexRecord) string {
 	if e.CommitHash == "" {
 		return "empty commit_hash (un-stamped; cannot self-recover)"
 	}
@@ -804,7 +811,7 @@ func (a *FileAdapter) archivedContentProblem(ctx context.Context, e memops.Archi
 
 // captureCommit returns the commit holding e's archived bytes: the stored
 // ParentCommitHash, else the first parent of the deletion commit.
-func (a *FileAdapter) captureCommit(ctx context.Context, e memops.ArchiveEntry) (string, error) {
+func (a *FileAdapter) captureCommit(ctx context.Context, e store.ArchiveIndexRecord) (string, error) {
 	if e.ParentCommitHash != "" {
 		return e.ParentCommitHash, nil
 	}

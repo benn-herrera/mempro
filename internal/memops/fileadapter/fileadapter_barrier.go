@@ -28,7 +28,7 @@ import (
 // The day barrier — homed HERE, in the adapter: it
 // needs archiveBatch, both repo handles, the day-commit, and daily
 // lifecycle, all of which this package owns. Core recovery only detects
-// an interrupted barrier (op=barrier marker → RecoveryReport.Pending)
+// an interrupted barrier (op=barrier marker → recovery.PendingCompletion)
 // and this adapter completes it (completePending, called from
 // Reconcile's completion loop).
 //
@@ -868,7 +868,7 @@ type completionInfo struct {
 // (inside barrierTail for barriers, explicitly for archival), so a
 // crash mid-completion leaves it for the next process — Reconcile's
 // bounded two-pass completion loop.
-func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingCompletion) (completionInfo, error) {
+func (a *FileAdapter) completePending(ctx context.Context, p *recovery.PendingCompletion) (completionInfo, error) {
 	var info completionInfo
 	a.scopedRestored = nil
 	a.barrierQuarantined = nil
@@ -887,7 +887,7 @@ func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingComp
 	}
 
 	switch p.Kind {
-	case memops.PendingArchival:
+	case recovery.PendingArchival:
 		info.cells = append(info.cells, recovery.Cell8Archival)
 		if err := a.completeArchivalBatch(ctx, day); err != nil {
 			return info, err
@@ -898,7 +898,7 @@ func (a *FileAdapter) completePending(ctx context.Context, p *memops.PendingComp
 		if err := store.ClearMarker(a.paths); err != nil {
 			return info, fmt.Errorf("clear archival marker: %w", err)
 		}
-	case memops.PendingBarrier:
+	case recovery.PendingBarrier:
 		info.cells = append(info.cells, recovery.CellBarrier)
 		// Idempotent barrier-recovery routine:
 		//  1. complete any in-flight B1 batch from the unstamped worklist;
@@ -961,7 +961,7 @@ func (a *FileAdapter) completeArchivalBatch(ctx context.Context, day int) error 
 	if err != nil {
 		return fmt.Errorf("complete archival: load index: %w", err)
 	}
-	var batch []memops.ArchiveEntry
+	var batch []store.ArchiveIndexRecord
 	for _, e := range entries {
 		if e.CommitHash == "" {
 			batch = append(batch, e)

@@ -1,46 +1,32 @@
-// Package memops defines the conceptual memory-operations port that the
-// mempro application layer uses to talk to its substrate.
+// Package memops defines the memory-operations port that the mempro
+// application layer uses to talk to its memory store.
 //
 // # Port-and-adapter boundary
 //
-// The application layer (internal/turn, internal/recall, internal/workset)
-// depends on MemoryOps, not on any concrete substrate package. One adapter ships today — internal/memops/fileadapter, which
-// wraps internal/store and its derived-index helpers; future adapters can
-// swap in without rewriting callers or tests.
-//
-// MemoryOps is the port between the two halves. Application code composes
-// the conceptual operations defined here; the adapter translates them
-// into substrate-specific ops (JSONL, markdown, frontmatter, atomic
-// temp+rename, go-git — all the file-substrate details the application
-// must not see).
+// The application layer (cmd, internal/turn, internal/compose,
+// internal/recall, internal/memservice) depends on MemoryOps, not on any
+// storage package. internal/memops/backend opens the configured backend;
+// internal/memops/fileadapter is the git-backed one, and it alone sees
+// the on-disk details (JSONL, markdown, frontmatter, atomic temp+rename,
+// go-git).
 //
 // # Port abstraction policy
 //
-// The port is substrate-agnostic by design with one file-based
-// implementation today. Four rules govern what does and doesn't belong
-// at this layer: substrate-agnostic naming by default, no ceremony for
-// hypothetical substrates, mutable API surface, explicit case-by-case
-// concessions.
+// Four rules govern what belongs at this layer: backend-agnostic naming
+// by default, no ceremony for hypothetical backends, a mutable API
+// surface, and explicit case-by-case concessions.
 //
-// In short: method names and parameter types on MemoryOps describe
-// abstract operations (load a thread's metadata, list spine records,
-// engage a thread). Names tied to a specific storage format — paths,
-// file extensions, on-disk layout — stay on the adapter side.
-// Concessions to substrate-specific terminology at the port surface are
-// explicit exceptions, not implicit drift.
+// Method names and types describe abstract operations and records (load
+// a thread's metadata, list spine records, engage a thread). Names tied
+// to a storage format — paths, file extensions, on-disk layout, a
+// backend's recovery tokens — stay on the adapter side. Each concession
+// to backend-specific terminology is commented where it is declared:
+// RecoveryReport.AdoptCommit, ArchiveResult.CommitHash and
+// DayBarrierResult's git-backend measures.
 //
-// # Design rationale and the larger queued workstream
-//
-// The design rationale and the connection to the transient-data
-// lifecycle and recall-fidelity workstreams live in two memory entries:
-//
-//   - project_mempro_memory_ops_abstraction_queued.md
-//   - project_mempro_transient_data_lifecycle.md
-//
-// In particular: every delta-emit operation carries a RetentionClass so
-// the interface is forward-compatible with the transient-data lifecycle
-// work. The current adapter ignores the field; future adapters and the
-// per-delta pipeline will use it without a signature change.
+// Every delta-emit operation carries a RetentionClass so the interface
+// is forward-compatible with the transient-data lifecycle work. The
+// current adapter ignores the field.
 //
 // # What is on the port and what is not
 //
@@ -63,18 +49,15 @@
 //
 // SpineRecord, ThreadMeta, Thread, ProjectMeta, Provider, the
 // thread/symbol enums, the sentinel errors — these are real definitions
-// in memops_model.go. The port owns its domain types outright;
-// internal/store and the adapters depend on memops for them, so the
-// dependency arrow runs substrate → port.
+// in memops_model.go. The port owns its domain types outright; the
+// adapters depend on memops for them, so the dependency arrow runs
+// backend → port.
 //
 // # Context.Context
 //
-// Every method takes context.Context first. The current file-backed
-// adapter cannot honor cancellation for most ops, but the contract
-// requires it so future adapters (network-backed, SQLite-transactional,
-// in-memory simulation) can. Callers must pass a real context — passing
-// context.TODO() is acceptable during migration but should not survive
-// into production code paths.
+// Every method takes context.Context first. The git-backed adapter
+// cannot honor cancellation for most ops, but the contract requires it
+// so other adapters can. Callers pass a real context.
 package memops
 
 import (
@@ -82,15 +65,11 @@ import (
 )
 
 // MemoryOps is the port that the application layer uses to talk to its
-// substrate. One adapter — internal/memops/fileadapter, planned for
-// step A.2 — wraps the current internal/store package and its
-// derived-index helpers. Future adapters can swap in without rewriting
-// callers.
+// memory store. internal/memops/backend opens the configured
+// implementation.
 //
 // Methods are grouped below by concern (threads, projects, symbol
-// index, working set, event log, bootstrap, configuration). Each method
-// names the concrete operation it folds in from the current codebase so
-// the A.2 implementation is a one-to-one mapping.
+// index, working set, event log, bootstrap, configuration).
 type MemoryOps interface {
 
 	// ---------- Thread operations ----------

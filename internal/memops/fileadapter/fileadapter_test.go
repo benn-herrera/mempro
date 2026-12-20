@@ -837,7 +837,7 @@ func TestArchive_StoresParentCommitHash_RecoveryUsesIt(t *testing.T) {
 	// Corrupt CommitHash so the walk-parent fallback would fail to load it,
 	// then recover: success proves recovery used the stored ParentCommitHash.
 	entry.CommitHash = "0000000000000000000000000000000000000000"
-	if err := store.AppendArchiveEntries(a.paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(a.paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		t.Fatalf("rewrite entry with bogus CommitHash: %v", err)
 	}
 	rec, err := a.RecoverThread(ctx, "thr_1")
@@ -933,7 +933,7 @@ func TestRecoverThread_IntegrityFailure(t *testing.T) {
 		t.Fatalf("FindArchiveEntry: %v", err)
 	}
 	entry.TreeHash = "0000000000000000000000000000000000000000"
-	if err := store.AppendArchiveEntries(a.paths, []memops.ArchiveEntry{entry}); err != nil {
+	if err := store.AppendArchiveEntries(a.paths, []store.ArchiveIndexRecord{entry}); err != nil {
 		t.Fatalf("tamper index: %v", err)
 	}
 

@@ -262,9 +262,6 @@ func TestBarrier_CrashWalk(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Reconcile after crash at %s: %v", point, err)
 			}
-			if rep.Pending != nil {
-				t.Errorf("port Reconcile leaked a non-nil Pending")
-			}
 			if rep.ResetPerformed || len(rep.RevertedPaths) != 0 {
 				t.Errorf("barrier recovery performed a reset (reverted=%v) — roll-forward only (F1)", rep.RevertedPaths)
 			}
