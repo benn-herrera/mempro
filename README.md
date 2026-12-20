@@ -416,7 +416,8 @@ writes" and "Storage non-negotiables".
 | Package | Author / Org | License | Use |
 |---|---|---|---|
 | `github.com/BurntSushi/toml` | BurntSushi | MIT | `version.toml` parsing |
-| `github.com/go-git/go-git/v5` | go-git contributors | Apache 2.0 | `internal/autogit` — automatic git operations on `~/.mempro/` |
-| `github.com/go-git/go-billy/v5` | go-git contributors | Apache 2.0 | `internal/autogit`, `internal/store` — filesystem layer under go-git |
+| `github.com/go-git/go-git/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit` — automatic git operations on `~/.mempro/` |
+| `github.com/go-git/go-billy/v5` | go-git contributors | Apache 2.0 | `internal/memops/fileadapter/internal/autogit`, `internal/memops/fileadapter/internal/store` — filesystem layer under go-git |
+| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | Pure-Go SQLite driver (v1.64.0) for `internal/memops/sqliteadapter`, the store backend selected by `[store] backend = "sqlite"` |
 | `github.com/spf13/cobra` | Steve Francia | Apache 2.0 | CLI subcommand dispatch (`cmd/`) |
 | `gopkg.in/yaml.v3` | Canonical Ltd. | MIT / Apache 2.0 | Thread frontmatter read/write |
