@@ -18,16 +18,16 @@ the mechanism.
   - *directives:* `directives/defaults.md`, `directives/user.md` and
     `directives/prj_<n>/project.md` of the active project, plus the project's `conventions_paths`;
     a section-divided concatenation with each directive file's YAML frontmatter stripped.
-  - *registry:* `spine.jsonl` filtered to `project == active`, one display line per record (see
+  - *registry:* the thread registry filtered to `project == active`, one display line per record (see
     "Display lines are how the model recognizes threads").
-  - *other-projects:* `projects/<id>/digest.json` of every other project except `prj_default`, one
+  - *other-projects:* the project digest of every other project except `prj_default`, one
     line each, `<name> (<id>): <one_line_summary> :: <recent_anchors[:5]>`, sorted by `last_active`
     descending, each line capped at `cross-project.digest-per-project-bytes`.
-  - *active-threads:* `threads/thr_<id>/` for each id in the active set, up to `layer.b-top-k`,
-    most recently engaged first, each rendered as a heading, a frontmatter line and the body; a
+  - *active-threads:* the thread record for each id in the active set, up to `layer.b-top-k`,
+    most recently engaged first, each rendered as a heading, a metadata line and the body; a
     thread's share is the slot's share ÷ `layer.b-top-k` and an oversized thread is truncated on its
     own.
-  - *dormant-threads:* the `spine.jsonl` records of the dormant set, one display line per record.
+  - *dormant-threads:* the thread registry records of the dormant set, one display line per record.
 - **Truncation.** Each rendered slot truncates to its byte budget at a UTF-8 rune boundary and
   appends the honest truncation notice (SPEC §3.1 truncation policy). The dormant set is not count-capped: the dormant-threads
   slot's byte budget truncates it at composition time.

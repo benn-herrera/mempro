@@ -71,3 +71,19 @@ $MEMPRO_HOME/                    # default ~/.mempro; configurable
 | Operational | `turn-journal.jsonl`, `working-set.json`, `.recall-cache/`, `recovery/` | System-managed and not drift-checked. |
 ````
 
+**As it stands:**
+
+```markdown
+A `last-active` or `history` file left by an older store is not managed; it is untracked content.
+
+`.git/`, the history repository, is in no row: system-managed and gitignored like the operational files, it is the only home of archived threads (SPEC §3.8.1) and so irreplaceable; a missing one is refuse-to-open.
+
+`.recall-cache/` and `working-set.json` are filed operational for different reasons. `.recall-cache/` holds derived vectors and summary trees (SPEC §3.4 *Persistence*), but regenerating it costs embedding calls, so it cannot be kept fresh at every day rollover and archival batch as derived files are. Instead each sidecar carries a content-staleness key, a stale or missing sidecar is rebuilt on load, and deleting the directory costs only re-embedding. `working-set.json` holds the active-set order and the dormant set, which no authoritative file records and nothing rebuilds. Losing it costs only recency: the next service run starts with both sets empty (`turn.LoadSession`); a malformed file fails the load.
+```
+
+**Becomes:**
+
+```markdown
+`.recall-cache/` and `working-set.json` are kept beside the database, filed operational for different reasons. `.recall-cache/` (`opstate.RecallCacheDir`, written by `internal/recall/measure`) holds derived vectors and summary trees (SPEC §3.4 *Persistence*), but regenerating it costs embedding calls, so it cannot be kept fresh at every day seal and archival as the derived records in `mempro.db` are. Instead each sidecar carries a content-staleness key, a stale or missing sidecar is rebuilt on load, and deleting the directory costs only re-embedding. `working-set.json` (`opstate.WorkingSetPath`, written through `MemoryOps.SaveWorkingSet`) holds the active-set order and the dormant set, which no authoritative record holds and nothing rebuilds. Losing it costs only recency: the next service run starts with both sets empty (`turn.LoadSession`); a malformed file fails the load.
+```
+

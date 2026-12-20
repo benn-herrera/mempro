@@ -8,7 +8,7 @@ A thread's life moves through five stages (SPEC §2.2.1 holds the states):
 2. **Active**, in the active set, while engaged (the model tags it in the per-turn topic list).
 3. **Dormant**, in the dormant set, once more recently engaged threads push it out of the active set (SPEC §3.1 LRU update rule).
 4. **Closed** at a resting point: it leaves the active and dormant sets and remains in the registry
-   slot as a display line, with full content preserved in `threads/thr_<n>/`.
+   slot as a display line, with its full thread record preserved.
 5. **Archived**, in cold storage, only if thread registry size pressure builds — restorable
    with `mempro archive recover`.
 

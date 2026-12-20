@@ -20,8 +20,7 @@
   it from a crash rollback is not built (ROADMAP A8).
 - **Checkpoint at a clean stop.** At a clean service-run stop the service takes a checkpoint (SPEC §3.11).
 - **opencode's data home never lives inside the store directory** (not checked; ROADMAP A8) (default `~/.mempro/`; see
-  "Store directory layout"). Crash recovery quarantines untracked files there, which would include
-  opencode's database (see "One inspection location").
+  "Store directory layout"; see "One inspection location").
 - **Restart persistence.** Only the working set reloads (`working-set.json`). The transcript tail
   and the turn counter, which drives turn-based decay, and each session's count of turns closed since its last `session-mark`, which paces checkpoint compactions, reset on every relaunch
   (resume probe §5.3, item 6). **Open:** U9 — whether the transcript tail and the turn counter are persisted, rebuilt from

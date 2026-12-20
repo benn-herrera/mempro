@@ -2,7 +2,7 @@
 
 The active-set order and the dormant set are the memory service's `ActiveThreads` and
 `DormantThreads` lists (most-recently-engaged first), persisted each turn to `working-set.json` in
-the store directory (gitignored) so recency survives a relaunch. At turn close, after the turn's
+the store directory so recency survives a relaunch. At turn close, after the turn's
 engagements commit, each engaged thread id is removed from both lists if present and placed at the
 front of `ActiveThreads`; if `ActiveThreads` then exceeds `layer.b-top-k`, its tail is demoted to
 the front of `DormantThreads`. A second excerpt write for

@@ -1,7 +1,7 @@
-### Symbol index (`symbols.jsonl`)
+### Symbol index
 
-[Derived] Inverse index, sorted by `symbol`, rebuilt from `spine.jsonl` and `threads/*/thread.md`
-frontmatter on every index refresh.
+[Derived] Inverse index, keyed by `symbol`, rebuilt from the thread registry and each thread's
+metadata on every index refresh.
 
 ```typescript
 interface SymbolRecord {
@@ -14,5 +14,5 @@ interface SymbolRecord {
 ```
 
 `threads` and `superseded_in` are sorted by descending `recall_fires` (most-recalled first).
-`superseded_in` is rebuilt from the frontmatter `lifecycle`, the only source of supersession state.
+`superseded_in` is rebuilt from each history symbol's `lifecycle`, the only source of supersession state.
 

@@ -1,6 +1,6 @@
 ### Project metadata
 
-**`projects/prj_<n>/meta.json`** (authoritative). Two identity levels: the internal handle `id`
+**Project metadata** (authoritative). Two identity levels: the internal handle `id`
 (`prj_<n>`, never changes) and the display name `name`.
 
 ```typescript
@@ -10,7 +10,7 @@ interface ProjectMeta {
   current_root_path: string;         // absolute; the project's directory
   created: string;                   // RFC3339
   last_active: string;               // RFC3339; updated on any engagement
-  thread_count: number;              // not maintained: nothing writes it, so it reads 0; a project's thread count is digest.json's
+  thread_count: number;              // not maintained: nothing writes it, so it reads 0; a project's thread count is its digest's
   conventions_paths: string[];       // absolute paths to convention files loaded into the directives slot
   symbol_patterns: ProjectPattern[]; // project-specific deterministic-pass patterns
   ignore_symbols: string[];          // project-scoped stopword additions
@@ -21,7 +21,7 @@ interface ProjectPattern { name: string; regex: string /* RE2 */; category: Symb
 `prj_default` is reserved for threads created when no project directory was given: empty
 `current_root_path`, `name: default`. Fields not listed here are ignored on read.
 
-**`projects/prj_<n>/digest.json`** ([derived], regenerated with the other derived files: at the day rollover, archival, restore and `mempro index rebuild`; other-projects slot content):
+**Project digest** ([derived], regenerated with the other derived records: at the day seal, archival, restore and `mempro index rebuild`; other-projects slot content):
 
 ```typescript
 interface ProjectDigest {

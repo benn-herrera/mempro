@@ -12,7 +12,8 @@ Whether that is self-installing or some other mechanism, TBD.
 ### Review of CONVENTIONS
 particularly house rules. some or all of the conventions
 may have undergone some rot or may have become superseded/duplicates to changes in global
-CLAUDE.md/AGENTS.md or agent definitions
+CLAUDE.md/AGENTS.md or agent definitions. Reviewed; the changes to make, with their rulings, are in
+`ROADMAP_DESIGNS/CONVENTIONS_REVIEW_BURNDOWN.md`.
 
 ### `OPENCODE_RESEARCH/` reports describe an older opencode.
 The reports survey opencode v2.2.x, while the host side follows the release ARCHITECTURE "Tense"
@@ -676,6 +677,13 @@ The harness seeds projects with
 ### Named §9.4 scenarios and churn tests are missing.
 SPEC §9.4's heavy-closing and
 same-anchor-collision scenarios and the churn level have no test in `internal/scenarios`.
+
+### Store format migration and adoption.
+Not built: adopting a store written in an earlier format revision into the current format and
+into permanent history, as SPEC §9.1 and §4.5.8 (8) require. The format check refuses every
+older revision (ARCHITECTURE "SQLite backend", "Maintenance"), and dev and sim stores are
+recreated instead until CONVENTIONS "Pre-production: no transition scaffolding" declares the
+project ready for migrations. Required before release.
 
 ---
 

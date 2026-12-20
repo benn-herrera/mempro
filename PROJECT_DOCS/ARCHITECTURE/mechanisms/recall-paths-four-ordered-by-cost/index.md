@@ -12,8 +12,8 @@ Standard pattern: THESIS "The building blocks", row "Recall".
    sum: a matched symbol counts 1.0 if `active` in that thread and `recall.superseded-weight` if
    `superseded`, and a symbol that is also a projected anchor counts as active. The denominator
    (union size) is unchanged, and at weight 1.0 the score is byte-identical to the plain-count
-   scorer. The label is read from the thread's frontmatter `lifecycle`, not from the derived index:
-   `symbols.jsonl` `superseded_in` is the cheap-scan filter ("which threads abandoned premise X",
+   scorer. The label is read from the history symbol's `lifecycle` in the thread metadata, not from
+   the derived index: the symbol index's `superseded_in` is the cheap-scan filter ("which threads abandoned premise X",
    O(1) per query symbol) and the scorer does not consume it.
 3. **Cross-project recall.** Not built: a cross-project fetch and cross-project engagement are declined (SPEC §3.1, §3.2; ROADMAP "Cross-project recall").
 4. **Intra-thread recall of scrolled-out early content.** For the engaged long-running thread, the

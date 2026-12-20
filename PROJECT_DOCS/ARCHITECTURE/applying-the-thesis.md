@@ -6,7 +6,7 @@ THESIS lists the standard pattern each piece follows. This implementation applie
 
 | Component | Role |
 |---|---|
-| Deterministic (Go service) | authoritative state holder; integrity enforcer; build/query/index operations; automatic git management of the store directory |
+| Deterministic (Go service) | authoritative state holder; integrity enforcer; build/query/index operations; automatic commits of the memory store |
 | Model | narrow generative/judgment roles: topic tagging, summary drafting (the summarizer, SPEC §2.2), recognition, clustering for fallback dissection (the clusterer, SPEC §3.6), memory-vetting review |
 | Host (opencode) | the terminal UI, tools, permissions, providers and every interaction mode. mempro defines no interaction mode or workflow (SPEC §1). |
 

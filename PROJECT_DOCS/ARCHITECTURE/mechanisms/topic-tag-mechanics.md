@@ -28,8 +28,8 @@ is classified `bare-new-topic` (see "Event log format").
 
 **Mid-turn fetch (SPEC §5.5).** When the tag names a `thr_<n>` outside the active set, the service
 parses the tag before it consumes any response body and aborts the in-flight stream. For each such
-thread it reads `threads/thr_<n>/` (frontmatter from `thread.md`; body assembled from the
-recent-excerpt window and, when needed, from `folio.jsonl`), truncates it to its active-threads
+thread it reads the thread through the port (its metadata, and a body assembled from its
+recent-excerpt window), truncates it to its active-threads
 allowance, fires a `thread.fetched` delta (SPEC §3.0.1) and loads the thread at the front of the
 active set, where overflow past `layer.b-top-k` demotes the tail to the dormant set. It then
 re-issues the request with the recomposed system prompt, and the second stream's body is the

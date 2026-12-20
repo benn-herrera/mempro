@@ -12,7 +12,7 @@ symbol in a slot this turn latches `ever_central`, sets `last_active_turn = turn
 flips to `superseded`. A symbol is never trimmed while `ever_central` as long as the protected set
 fits the cap.
 
-**Ordering invariant** (per turn, before the thread registry/frontmatter write): merge → project →
+**Ordering invariant** (per turn, before the thread registry and thread metadata write): merge → project →
 trim, so a symbol entering the projection has `ever_central` latched before the trimming predicate
 reads it.
 `history_len` and `ever_central_count` staying flat over a run is a SPEC §9 sim obligation.
