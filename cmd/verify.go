@@ -17,7 +17,12 @@ var verifyCmd = &cobra.Command{
 	Long: `Walk $MEMPRO_HOME and report schema violations
 (spec §2.2 spine record limits, §2.5.1 project meta), missing
 cross-references, and derived-file drift (delegated to
-` + "`mempro index check`" + `). Read-only — never writes a file.
+` + "`mempro index check`" + `). Also checks that every archived thread's
+bytes are present and match the hash recorded at archival. Read-only —
+never writes a file.
+
+Run time grows with the number of archived threads (about 3 s after a
+month of heavy simulated use).
 
 Output ordering is stable: errors first, warnings second, drift third,
 followed by a one-line summary. Exits 1 if any error or drift entry is

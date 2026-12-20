@@ -517,6 +517,14 @@ policy".)
 
 Concrete, mostly single-package items; independent of the sequence above unless noted.
 
+### `Verify` re-hashes every archived thread.
+`MemoryOps.Verify` checks each archive entry's bytes against its recorded hash (SPEC §4.1), so its
+cost grows with the archive: `verify_ms` rose roughly linearly to about 2.8 s over 28 simulated
+days (git backend, `just DURATION=28d sim`), projecting to about 12 s at four months. Add a depth
+option, a quick structural pass by default and the archive re-hash on request, when
+`mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path. B27 compares
+`verify_ms` across the two backends.
+
 ### The recall cache does not record its embedding model.
 Each `.recall-cache/` sidecar's staleness key covers its content, not the model that embedded it
 (`internal/recall/measure/veccache.go`; ARCHITECTURE "Store directory layout"). After the

@@ -108,7 +108,8 @@ update-dependencies:
 # the whole graph, unrelated churn on a commit whose subject is one import.
 # The CONVENTIONS.md vetting checklist (release date, importers, deprecation
 # status, transitive dep count, license) is a PRECONDITION of running this,
-# not something it can check.
+# not something it can check. Run it once the module's first import is in the
+# tree: its `go mod tidy` drops a module nothing imports yet.
 #
 # Pin ONE vetted module into go.mod/go.sum.
 add-dependency mod:
