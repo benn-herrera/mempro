@@ -99,7 +99,7 @@ about 16 shared symbols to reach the 0.4 floor and 26–28 to reach the 0.65 aut
 natural-language prompt carries few or none, and composition recall adds unrelated identifiers to
 Q, lowering the score further. The simulation's recall steps are shaped to avoid this dilution
 (`internal/scenarios/sim/campaign.go`), so its recall-fidelity series do not show it. In
-symbolic-only mode (released opencode v2.6.4, which offers no embed route) SPEC §3.4's findability does not hold for a dormant
+symbolic-only mode (released opencode v2.6.6, which offers no embed route) SPEC §3.4's findability does not hold for a dormant
 thread. Open: which overlap measure scores symbolic recall. Recommended option: an asymmetric,
 specificity-weighted overlap — query-side containment weighted by symbol rarity (`symbols.jsonl`
 gives each symbol's thread count; `memops.IsHighSpecificity` exists) — with thresholds
@@ -112,7 +112,7 @@ U16, settles SPEC §1.4 and §5.5. **Decide in the next design.**
 retraction path (`internal/memservice/service.go`; `interrupted.reason` is never decoded), so a
 failed execution loses the user's prompt and the record of tool effects already on disk, as a user
 interrupt does. The first demo run logged 11 `system.turn-aborted` in about 45 turns, and
-`turn-aborted` carries no cause. opencode v2.6.4's execution events carry only `sessionID`, so they
+`turn-aborted` carries no cause. opencode v2.6.6's execution events carry only `sessionID`, so they
 cannot be matched to a turn by message ID, and a late `succeeded` can close the next turn. Open:
 what a failed execution leaves in memory, and how an execution event finds its turn. Recommended
 option: SPEC §4.3.3 distinguishes a user interrupt (retracted) from a failure (the prompt and the

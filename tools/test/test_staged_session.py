@@ -50,7 +50,7 @@ class ProbeTurnTest(TempStage):
     def setUp(self) -> None:
         super().setUp()
         shutil.copytree(PROBE, self.stage.root)
-        make_db(self.stage.root / "user-home/.local/share/opencode/opencode-embed-v2.6.4.db",
+        make_db(self.stage.root / "user-home/.local/share/opencode/opencode-embed-v2.6.6.db",
                 (PROBE / "opencode.sql").read_text(encoding="utf-8"))
         write_ledger(self.stage, [{"k": 0, "id": "probe", "text": None, "mark": PROBE_MARK}])
         self.turn = ss.read_turn(self.stage, ss.read_ledger(self.stage), 0)

@@ -74,7 +74,7 @@ class RunBuilder:
         self.stage = stage
         self.log: list = []
         self.capture = 0
-        self.db = stage.root / "user-home/.local/share/opencode/opencode-embed-v2.6.4.db"
+        self.db = stage.root / "user-home/.local/share/opencode/opencode-embed-v2.6.6.db"
         self.db.parent.mkdir(parents=True)
         with sqlite3.connect(str(self.db)) as conn:
             conn.executescript(SCHEMA)

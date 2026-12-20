@@ -37,7 +37,7 @@ Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev
   That release runs the whole demo with symbolic-only recall. Embedding recall needs opencode's
   `experimental.generate.embed` plugin route, which no release offers yet (opencode issue #62794).
   It runs only on a local build of that release that adds the route (the maintainer's build: branch
-  `embed-v2.6.4`, commit `31655ce2d3`).
+  `embed-v2.6.6`, commit `32a35377da`).
 - For embedding recall: an OpenAI-compatible embeddings endpoint, configured in opencode as a
   provider whose model has `type: "embedding"`.
 - Development only: Python 3, standard library only. `just recall-madlibs` runs it, and most test
