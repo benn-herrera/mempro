@@ -7,6 +7,5 @@ together with the day's archival ([§3.8](../3.8-cold-storage/index.md)). Integr
 sealed day passes thread registry integrity validation, and the rollover leaves derived records fresh.
 
 **Checkpoint.** A mempro **checkpoint** is a commit point taken at a clean service-run stop and after a
-project is created. Under the git backend it also commits hand-edits. Creating or closing a thread
-lands with its turn. Permanent history is written only at the day rollover, apart from crash recovery
+project is created. Creating or closing a thread lands with its turn. Permanent history is written only at the day rollover, apart from crash recovery
 ([§4.5.8](../../4-user-surface/4.5-project-identity-and-the-project-s-directory/4.5.8-startup-recovery-after-unclean-shutdown.md)).

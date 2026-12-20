@@ -10,7 +10,7 @@ service. Milestone:
   span with every identified realism element accounted for.
 
 **A further line, not semver: the store's on-disk format revision.** The **format revision** is the
-store's on-disk layout number. The store records it as one integer, the layout the store was written in (where each backend keeps it: ARCHITECTURE "Store directory layout" for git, "SQLite backend" for SQLite; its authoritative class, [§2.1](../../2-data-model/2.1-storage-layout/index.md)); this binary writes one revision and
+store's on-disk layout number. The store records it as one integer, the layout the store was written in (where the store keeps it: ARCHITECTURE "SQLite backend"; its authoritative class, [§2.1](../../2-data-model/2.1-storage-layout/index.md)); this binary writes one revision and
 may find another in a store. It advances independently of the semver line.
 
 The **format check** runs at the process boundary, **before** startup recovery ([§4.5.8](../../4-user-surface/4.5-project-identity-and-the-project-s-directory/4.5.8-startup-recovery-after-unclean-shutdown.md)): recovery

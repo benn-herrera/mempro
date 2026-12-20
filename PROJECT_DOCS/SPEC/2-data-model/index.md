@@ -1,8 +1,8 @@
 ## 2. Data model
 
 This section states what a compliant implementation must keep in memory and the properties of that
-storage. The storage layout and the record, symbol and log formats each backend uses are in
-ARCHITECTURE "Storage and record formats" (git), "SQLite backend" and "Event log format"; directive files ([§2.6](2.6-directive-file-format-directives-md/index.md)) stay
+storage. The storage layout and the record, symbol and log formats are in ARCHITECTURE "Storage
+and record formats", "SQLite backend" and "Event log format"; directive files ([§2.6](2.6-directive-file-format-directives-md/index.md)) stay
 here because users edit them.
 
 Contents:
