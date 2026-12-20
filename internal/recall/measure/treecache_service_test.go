@@ -5,34 +5,32 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 )
 
 // This file is the Service-level test surface for the persisted .tree
-// sidecar: it drives a real Service over a fileadapter home, so the .tree is
-// written under .recall-cache/threads/ (gitignored), reloaded on a fresh
+// sidecar: it drives a real Service over a store opened through the port, so
+// the .tree is written under the store's recall cache, reloaded on a fresh
 // session WITHOUT a rebuild, and rebuilt-identically after the cache is
 // deleted. The RebuildTrees return count is the build counter: >0 means a
 // thread was (re)clustered via BuildTree this pass, 0 means every tree was
 // reused (loaded verbatim from .tree, or unchanged).
 
-// bigTurnBody builds a thread body with n distinct per-turn excerpts — enough
-// scrolled-out chunks (n >= TreeBuildThreshold) that a summary tree is built.
-// Each turn's content is a distinct token stream so the fine tier has n
-// genuinely different leaf vectors.
-func bigTurnBody(n int) string {
-	var b strings.Builder
+// bigTurnExcerpts builds n distinct per-turn excerpts — enough scrolled-out
+// chunks (n >= TreeBuildThreshold) that a summary tree is built. Each turn's
+// content is a distinct token stream so the fine tier has n genuinely
+// different leaf vectors.
+func bigTurnExcerpts(n int) []string {
 	tokens := []string{"quasar", "glacier", "enzyme", "neutrino", "trefoil", "monsoon", "ledger", "plasma"}
+	excerpts := make([]string, n)
 	for i := 1; i <= n; i++ {
-		fmt.Fprintf(&b, "## Turn %d\n%s-%d %s-%d topic-%d\n\n",
+		excerpts[i-1] = fmt.Sprintf("## Turn %d\n%s-%d %s-%d topic-%d\n",
 			i, tokens[i%len(tokens)], i, tokens[(i+3)%len(tokens)], i, i)
 	}
-	return b.String()
+	return excerpts
 }
 
 // indexAndRebuild flushes the engaged thread, waits for the indexer to publish
@@ -54,11 +52,10 @@ func indexAndRebuild(t *testing.T, svc *measure.Service, threadID string, turnco
 // unchanged thread rebuilds NOTHING (count 0) — the tree came off disk, not
 // from a fresh BuildTree.
 func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
-	paths, ops := newRecallHome(t)
+	ops, _ := newRecallHome(t)
 	const turns = 48 // > TreeBuildThreshold (32)
-	body := bigTurnBody(turns)
 	probe := "quasar-8 neutrino-11 topic-8"
-	seedThread(t, paths, "thr_big", []string{"thr_big"}, body)
+	seedThread(t, ops, "thr_big", []string{"thr_big"}, bigTurnExcerpts(turns)...)
 
 	// Session 1: index, build the tree, persist, close.
 	svc1 := measure.NewService(ops, model.NewMockEmbedder())
@@ -72,8 +69,8 @@ func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
 		t.Fatalf("Close 1: %v", err)
 	}
 
-	// The .tree sidecar exists on disk, beside the .vec, under .recall-cache.
-	treePath := filepath.Join(paths.RecallCache, "threads", "thr_big.tree")
+	// The .tree sidecar exists on disk, beside the .vec, in the recall cache.
+	treePath := filepath.Join(recallCacheDir(t, ops), "threads", "thr_big.tree")
 	if _, err := os.Stat(treePath); err != nil {
 		t.Fatalf("expected thr_big.tree on disk after session 1: %v", err)
 	}
@@ -104,11 +101,10 @@ func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
 // rebuilds an equivalent tree from the canonical leaves, and the intra-pass
 // recall (the leaves descent returns) is unchanged before and after.
 func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
-	paths, ops := newRecallHome(t)
+	ops, _ := newRecallHome(t)
 	const turns = 48
-	body := bigTurnBody(turns)
 	probe := "trefoil-12 glacier-1 topic-12"
-	seedThread(t, paths, "thr_big", []string{"thr_big"}, body)
+	seedThread(t, ops, "thr_big", []string{"thr_big"}, bigTurnExcerpts(turns)...)
 
 	// Session 1: build, persist, capture the descent result, close.
 	svc1 := measure.NewService(ops, model.NewMockEmbedder())
@@ -128,7 +124,7 @@ func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
 	}
 
 	// Delete the whole cache — .vec and .tree both gone.
-	if err := os.RemoveAll(paths.RecallCache); err != nil {
+	if err := os.RemoveAll(recallCacheDir(t, ops)); err != nil {
 		t.Fatalf("rm cache: %v", err)
 	}
 
@@ -170,15 +166,4 @@ func recallEngaged(t *testing.T, svc *measure.Service, probe, engaged string) []
 		t.Fatalf("Recall: %v", err)
 	}
 	return results
-}
-
-// TestTreeCache_GitignoreLocation asserts the .tree lives under .recall-cache
-// (already gitignored) — no new tracked path is introduced (W5/G4). The path
-// is composed from store.MemproPaths.RecallCache, the gitignored dir.
-func TestTreeCache_GitignoreLocation(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	treeDir := filepath.Join(paths.RecallCache, "threads")
-	if !strings.Contains(treeDir, ".recall-cache") {
-		t.Fatalf(".tree dir %q is not under .recall-cache (would not be gitignored)", treeDir)
-	}
 }

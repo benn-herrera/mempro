@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,33 +13,73 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
-// newTestHome scaffolds the minimum home layout the turn package needs:
-// logs/, projects/<id>/meta.json, and an empty spine file.
-func newTestHome(t *testing.T) (store.MemproPaths, memops.ProjectMeta) {
+// testHome is a store opened through the port for one test, and the
+// directory it lives in.
+type testHome struct {
+	ops memops.MemoryOps
+	dir string
+}
+
+// newTestHome opens a fresh git-backend store and creates its first
+// project, prj_1 named "alpha", as the directory resolution creates it.
+func newTestHome(t *testing.T) (testHome, memops.ProjectMeta) {
 	t.Helper()
-	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
-	// store.Init scaffolds the directory tree, an empty spine, AND a git
-	// repo with a bootstrap commit. The git repo is required now that
-	// archival (surfaceArchivalCandidates → ArchiveThreads) goes through
-	// internal/autogit and commits the recoverable deletion; a home with
-	// no .git silently fails every archive.
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
+	ops, dir := memopstest.Open(t, backend.Default)
+	meta := createProject(t, ops, filepath.Join(dir, "alpha"))
+	return testHome{ops: ops, dir: dir}, meta
+}
+
+// createProject creates the project the directory projectDir resolves
+// to.
+func createProject(t *testing.T, ops memops.MemoryOps, projectDir string) memops.ProjectMeta {
+	t.Helper()
+	res, err := ops.ResolveActiveProject(context.Background(), memops.BootstrapHints{Dir: projectDir})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject %s: %v", projectDir, err)
 	}
-	// Valid RFC3339 timestamps so verify.Verify (now run as the archival
-	// CheckSpineIntegrity pre-flag) accepts the project meta.
-	const ts = "2026-01-01T00:00:00Z"
-	meta := memops.ProjectMeta{ID: "prj_1", Name: "alpha", CurrentRootPath: tmp, Created: ts, LastActive: ts}
-	if err := store.SaveProjectMeta(paths, meta); err != nil {
-		t.Fatalf("save meta: %v", err)
+	if res.Step != memops.StepCreated {
+		t.Fatalf("ResolveActiveProject %s: step %v, want a created project", projectDir, res.Step)
 	}
-	return paths, meta
+	return res.Project
+}
+
+// createThread creates rec's thread through the port with
+// memopstest.SpineWrite(rec, excerpt).
+func createThread(t *testing.T, ops memops.MemoryOps, rec memops.SpineRecord, excerpt string) {
+	t.Helper()
+	if err := ops.CreateThread(context.Background(), memopstest.SpineWrite(rec, excerpt)); err != nil {
+		t.Fatalf("CreateThread %s: %v", rec.ID, err)
+	}
+}
+
+// createThreadAtTurn1 creates w's thread holding w.TurnExcerpt as turn 1,
+// then gives it w's registry record and metadata.
+func createThreadAtTurn1(t *testing.T, ops memops.MemoryOps, w memops.ThreadWrite) {
+	t.Helper()
+	first := w
+	first.Spine.TurnCount, first.Meta.TurnCount = 1, 1
+	if err := ops.CreateThread(context.Background(), first); err != nil {
+		t.Fatalf("CreateThread %s: %v", w.Spine.ID, err)
+	}
+	if w.Meta.TurnCount == 1 {
+		return
+	}
+	w.TurnExcerpt = ""
+	if err := ops.EngageThread(context.Background(), w); err != nil {
+		t.Fatalf("EngageThread %s: %v", w.Spine.ID, err)
+	}
+}
+
+// loadThreadBody returns threadID's body as LoadThread assembles it.
+func loadThreadBody(ops memops.MemoryOps, threadID string) (string, error) {
+	thr, err := ops.LoadThread(context.Background(), threadID)
+	return thr.Body, err
 }
 
 // pinClock installs a fixed clock.Timeline override for the test and
@@ -51,7 +92,7 @@ func pinClock(t *testing.T, when time.Time) {
 }
 
 func TestRunNewTopicCreatesSpineRecord(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{
@@ -59,7 +100,7 @@ func TestRunNewTopicCreatesSpineRecord(t *testing.T) {
 		},
 	})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	var out bytes.Buffer
@@ -80,7 +121,7 @@ func TestRunNewTopicCreatesSpineRecord(t *testing.T) {
 		t.Errorf("topic tag leaked into streamed out: %q", out.String())
 	}
 
-	records, err := store.ReadSpine(paths.Spine)
+	records, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
@@ -106,7 +147,7 @@ func TestRunNewTopicCreatesSpineRecord(t *testing.T) {
 }
 
 func TestRunUpdatesExistingThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	existing := memops.SpineRecord{
 		ID:           "thr_42",
@@ -119,9 +160,7 @@ func TestRunUpdatesExistingThread(t *testing.T) {
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    7,
 	}
-	if err := store.AppendSpineRecord(paths, existing); err != nil {
-		t.Fatalf("append: %v", err)
-	}
+	createThread(t, home.ops, existing, "")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{
@@ -129,7 +168,7 @@ func TestRunUpdatesExistingThread(t *testing.T) {
 		},
 	})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	now := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
 	pinClock(t, now)
 
@@ -137,7 +176,7 @@ func TestRunUpdatesExistingThread(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	got, found, err := store.FindSpineRecord(paths, "thr_42")
+	got, found, err := home.ops.FindThread(context.Background(), "thr_42")
 	if err != nil || !found {
 		t.Fatalf("find: %v found=%v", err, found)
 	}
@@ -154,7 +193,7 @@ func TestRunUpdatesExistingThread(t *testing.T) {
 }
 
 func TestRunCoalescesEngagement(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	existing := memops.SpineRecord{
 		ID:        "thr_42",
@@ -164,16 +203,14 @@ func TestRunCoalescesEngagement(t *testing.T) {
 		State:     memops.ThreadActive,
 		TurnCount: 0,
 	}
-	if err := store.AppendSpineRecord(paths, existing); err != nil {
-		t.Fatalf("append: %v", err)
-	}
+	createThread(t, home.ops, existing, "")
 
 	// Simulate per-turn coalescing by hand: directly drive two deltas
 	// that both reference thr_42 (one user.prompt with #-tags, one
 	// model.response with the topic tag), then close the turn. The
 	// engagement update must fire exactly once.
 	mock := model.NewScriptedMock(nil) // unused
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if err := onContextDelta(context.Background(), state, Delta{Source: "user.prompt", Content: "asking about #alpha and #beta"}); err != nil {
@@ -186,7 +223,7 @@ func TestRunCoalescesEngagement(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	got, found, err := store.FindSpineRecord(paths, "thr_42")
+	got, found, err := home.ops.FindThread(context.Background(), "thr_42")
 	if err != nil || !found {
 		t.Fatalf("find: %v found=%v", err, found)
 	}
@@ -196,12 +233,12 @@ func TestRunCoalescesEngagement(t *testing.T) {
 }
 
 func TestRunNoTopicTagIsNonFatal(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "Just a plain response with no topic tag."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "hello", io.Discard)
@@ -211,7 +248,7 @@ func TestRunNoTopicTagIsNonFatal(t *testing.T) {
 	if !strings.Contains(body, "plain response") {
 		t.Errorf("body: %q", body)
 	}
-	records, err := store.ReadSpine(paths.Spine)
+	records, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
@@ -227,14 +264,14 @@ func TestRunNoTopicTagIsNonFatal(t *testing.T) {
 // owns the AnchorProjectionMax ceiling deterministically, and there is no
 // minimum.
 func TestRunNewTopicZeroAnchorsCreatesThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	// Empty anchor list — a vague-start *new-topic* emission. The tag's
 	// thread list (*new-topic*) is valid; anchors normalize to empty.
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* []*\nBrief reply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "ping", io.Discard); err != nil {
@@ -242,7 +279,7 @@ func TestRunNewTopicZeroAnchorsCreatesThread(t *testing.T) {
 	}
 
 	// Substrate advanced: exactly one spine record, with 0 anchors.
-	records, rerr := store.ReadSpine(paths.Spine)
+	records, rerr := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if rerr != nil {
 		t.Fatalf("read spine: %v", rerr)
 	}
@@ -255,8 +292,8 @@ func TestRunNewTopicZeroAnchorsCreatesThread(t *testing.T) {
 }
 
 func TestRunReturnsErrorOnNilClient(t *testing.T) {
-	paths, meta := newTestHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	if _, err := Run(context.Background(), state, "x", io.Discard); err == nil {
 		t.Fatalf("expected error for nil client")
 	}
@@ -265,11 +302,11 @@ func TestRunReturnsErrorOnNilClient(t *testing.T) {
 // TestRunPopulatesActiveThreadsOnNewTopic — after a *new-topic* turn,
 // the new thread enters ActiveThreads at index 0.
 func TestRunPopulatesActiveThreadsOnNewTopic(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHi."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	if _, err := Run(context.Background(), state, "hello", io.Discard); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -282,15 +319,13 @@ func TestRunPopulatesActiveThreadsOnNewTopic(t *testing.T) {
 // TestRunActiveThreadsRefreshOnRepeatEngagement — repeating a turn on
 // thr_1 should leave ActiveThreads = [thr_1] (no duplicate; LRU front).
 func TestRunActiveThreadsRefreshOnRepeatEngagement(t *testing.T) {
-	paths, meta := newTestHome(t)
-	if err := store.AppendSpineRecord(paths, memops.SpineRecord{
+	home, meta := newTestHome(t)
+	createThread(t, home.ops, memops.SpineRecord{
 		ID: "thr_1", Project: meta.ID,
 		Anchors: []string{"a", "b", "c", "d"},
 		Summary: "thr_1", State: memops.ThreadActive,
-	}); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	}, "")
+	state := NewState(home.ops, meta, nil)
 	state.ActiveThreads = []string{"thr_1"}
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.Client = model.NewScriptedMock([]model.Response{
@@ -307,17 +342,15 @@ func TestRunActiveThreadsRefreshOnRepeatEngagement(t *testing.T) {
 // TestRunActiveThreadsLRUInsert — engaging thr_2 with thr_1 already
 // active produces [thr_2, thr_1].
 func TestRunActiveThreadsLRUInsert(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	for _, id := range []string{"thr_1", "thr_2"} {
-		if err := store.AppendSpineRecord(paths, memops.SpineRecord{
+		createThread(t, home.ops, memops.SpineRecord{
 			ID: id, Project: meta.ID,
 			Anchors: []string{"a", "b", "c", "d"},
 			Summary: id, State: memops.ThreadActive,
-		}); err != nil {
-			t.Fatalf("seed spine %s: %v", id, err)
-		}
+		}, "")
 	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 	state.ActiveThreads = []string{"thr_1"}
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.Client = model.NewScriptedMock([]model.Response{
@@ -336,17 +369,22 @@ func TestRunActiveThreadsLRUInsert(t *testing.T) {
 // already active, engaging a fourth bumps the oldest into
 // DormantThreads.
 func TestRunActiveThreadsBTopKOverflow(t *testing.T) {
-	paths, meta := newTestHome(t)
-	for _, id := range []string{"thr_1", "thr_2", "thr_3", "thr_4"} {
-		if err := store.AppendSpineRecord(paths, memops.SpineRecord{
+	home, meta := newTestHome(t)
+	// thr_1..thr_3 share no anchor with thr_4's tag, so the turn-close
+	// recall pass cannot promote the demoted thread back into Layer B.
+	for _, id := range []string{"thr_1", "thr_2", "thr_3"} {
+		createThread(t, home.ops, memops.SpineRecord{
 			ID: id, Project: meta.ID,
-			Anchors: []string{"a", "b", "c", "d"},
+			Anchors: []string{"e", "f", "g", "h"},
 			Summary: id, State: memops.ThreadActive,
-		}); err != nil {
-			t.Fatalf("seed spine %s: %v", id, err)
-		}
+		}, "")
 	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	createThread(t, home.ops, memops.SpineRecord{
+		ID: "thr_4", Project: meta.ID,
+		Anchors: []string{"a", "b", "c", "d"},
+		Summary: "thr_4", State: memops.ThreadActive,
+	}, "")
+	state := NewState(home.ops, meta, nil)
 	state.ActiveThreads = []string{"thr_3", "thr_2", "thr_1"} // index 0 = most recent
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.Client = model.NewScriptedMock([]model.Response{
@@ -414,7 +452,7 @@ func TestUpdateLayerLRUDormantNoCountCap(t *testing.T) {
 //
 // Per MAD architecture-review burn-down item B1 (= T1-2).
 func TestRunHistoryCapTurnPairFIFO(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	// Seed an existing thread so every scripted turn engages the same
 	// thread tag — keeps the turn loop on the steady-state path
@@ -431,12 +469,10 @@ func TestRunHistoryCapTurnPairFIFO(t *testing.T) {
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, existing); err != nil {
-		t.Fatalf("append: %v", err)
-	}
+	createThread(t, home.ops, existing, "")
 
 	mock := model.NewScriptedMock(nil)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	const turns = sessionHistoryCapTurns + 5
@@ -511,19 +547,19 @@ func sliceEqual(a, b []string) bool {
 // produces a thread file at <Home>/threads/thr_<n>.md with the expected
 // frontmatter and a single turn excerpt.
 func TestRunNewTopicWritesThreadFile(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nA brief greeting."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "hello", io.Discard); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	thr, err := store.LoadThread(paths, "thr_1")
+	thr, err := home.ops.LoadThread(context.Background(), "thr_1")
 	if err != nil {
 		t.Fatalf("LoadThread: %v", err)
 	}
@@ -573,47 +609,45 @@ func TestRunNewTopicWritesThreadFile(t *testing.T) {
 // preserves earlier content. Spine and frontmatter must agree on
 // turn_count and last_engaged after the write.
 func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
-	// Seed: a thread file from a prior turn, plus its spine record.
-	prior := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           "thr_42",
-			Project:      meta.ID,
-			Anchors:      []string{"trefoil", "unknot", "body-topology", "electron-shape"},
-			Summary:      "topology",
-			State:        memops.ThreadActive,
-			Created:      "2026-04-01T00:00:00Z",
-			LastEngaged:  "2026-04-01T00:00:00Z",
-			StateChanged: "2026-04-01T00:00:00Z",
-			TurnCount:    7,
-			HistorySymbols: []memops.HistorySymbol{
-				{Raw: "trefoil", Normalized: "trefoil", FirstSeenTurn: 1, Count: 5, Source: memops.SourceModel},
-			},
+	// Seed: a thread from a prior turn, its excerpt that turn's.
+	prior := memops.ThreadMeta{
+		ID:           "thr_42",
+		Project:      meta.ID,
+		Anchors:      []string{"trefoil", "unknot", "body-topology", "electron-shape"},
+		Summary:      "topology",
+		State:        memops.ThreadActive,
+		Created:      "2026-04-01T00:00:00Z",
+		LastEngaged:  "2026-04-01T00:00:00Z",
+		StateChanged: "2026-04-01T00:00:00Z",
+		TurnCount:    7,
+		HistorySymbols: []memops.HistorySymbol{
+			{Raw: "trefoil", Normalized: "trefoil", FirstSeenTurn: 1, Count: 5, Source: memops.SourceModel},
 		},
-		Body: "# trefoil\n\n## Turn 7 · 2026-04-01T00:00:00Z · [trefoil, unknot, body-topology, electron-shape]\n\n**user:** earlier prompt\n\n**agent:** earlier reply\n",
 	}
-	if err := store.SeedThread(paths, prior); err != nil {
-		t.Fatalf("seed save: %v", err)
-	}
-	if err := store.AppendSpineRecord(paths, memops.SpineRecord{
-		ID:           prior.Meta.ID,
-		Project:      prior.Meta.Project,
-		Anchors:      prior.Meta.Anchors,
-		Summary:      prior.Meta.Summary,
-		State:        prior.Meta.State,
-		Created:      prior.Meta.Created,
-		LastEngaged:  prior.Meta.LastEngaged,
-		StateChanged: prior.Meta.StateChanged,
-		TurnCount:    prior.Meta.TurnCount,
+	if err := home.ops.CreateThread(context.Background(), memops.ThreadWrite{
+		Spine: memops.SpineRecord{
+			ID:           prior.ID,
+			Project:      prior.Project,
+			Anchors:      prior.Anchors,
+			Summary:      prior.Summary,
+			State:        prior.State,
+			Created:      prior.Created,
+			LastEngaged:  prior.LastEngaged,
+			StateChanged: prior.StateChanged,
+			TurnCount:    prior.TurnCount,
+		},
+		Meta:        prior,
+		TurnExcerpt: "## Turn 7 · 2026-04-01T00:00:00Z · [trefoil, unknot, body-topology, electron-shape]\n\n**user:** earlier prompt\n\n**agent:** earlier reply\n",
 	}); err != nil {
-		t.Fatalf("seed spine: %v", err)
+		t.Fatalf("seed CreateThread: %v", err)
 	}
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [trefoil, unknot, body-topology, electron-shape]*\nFollow-up reply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	// Pre-populate ActiveThreads so the mid-turn fetch does not
 	// fire — this test is about the close-time engagement-update path,
 	// not the re-prompt path.
@@ -625,7 +659,7 @@ func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	thr, err := store.LoadThread(paths, "thr_42")
+	thr, err := home.ops.LoadThread(context.Background(), "thr_42")
 	if err != nil {
 		t.Fatalf("LoadThread: %v", err)
 	}
@@ -651,7 +685,7 @@ func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
 	}
 
 	// Spine and frontmatter must stay in sync.
-	rec, found, err := store.FindSpineRecord(paths, "thr_42")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_42")
 	if err != nil || !found {
 		t.Fatalf("find: %v found=%v", err, found)
 	}
@@ -668,14 +702,14 @@ func TestRunExistingThreadAppendsExcerpt(t *testing.T) {
 // the history_symbols entry is incremented and its source upgrades per
 // the source dominance rule (curator > user > model > deterministic).
 func TestRunHistorySymbolsAccumulation(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	// Turn 1: model emits "alpha" (and three other anchors so the
 	// new-topic flow accepts the cardinality).
 	mock1 := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [alpha, beta, gamma, delta]*\nFirst."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock1)
+	state := NewState(home.ops, meta, mock1)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	if _, err := Run(context.Background(), state, "first", io.Discard); err != nil {
 		t.Fatalf("turn 1: %v", err)
@@ -690,7 +724,7 @@ func TestRunHistorySymbolsAccumulation(t *testing.T) {
 		t.Fatalf("turn 2: %v", err)
 	}
 
-	thr, err := store.LoadThread(paths, "thr_1")
+	thr, err := home.ops.LoadThread(context.Background(), "thr_1")
 	if err != nil {
 		t.Fatalf("LoadThread: %v", err)
 	}
@@ -910,10 +944,10 @@ func TestEvictGracefulDegradationProtectedOverflow(t *testing.T) {
 	}
 }
 
-// seedThreadAndSpine writes a minimal-but-valid thread file plus the
-// matching spine record for thrID. Returns nothing — t.Fatalf on any
-// error so tests fail fast at setup.
-func seedThreadAndSpine(t *testing.T, paths store.MemproPaths, project, thrID string) {
+// seedThreadAndSpine creates a minimal-but-valid thread thrID with one
+// turn excerpt. Returns nothing — t.Fatalf on any error so tests fail
+// fast at setup.
+func seedThreadAndSpine(t *testing.T, home testHome, project, thrID string) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:           thrID,
@@ -926,26 +960,7 @@ func seedThreadAndSpine(t *testing.T, paths store.MemproPaths, project, thrID st
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           rec.ID,
-			Project:      rec.Project,
-			Anchors:      rec.Anchors,
-			Summary:      rec.Summary,
-			State:        rec.State,
-			Created:      rec.Created,
-			LastEngaged:  rec.LastEngaged,
-			StateChanged: rec.StateChanged,
-			TurnCount:    rec.TurnCount,
-		},
-		Body: "# " + thrID + "\n\n## Turn 1 · 2026-04-01T00:00:00Z · [a, b, c, d]\n\n**user:** seed\n\n**agent:** seed reply\n",
-	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
-	}
+	createThread(t, home.ops, rec, "## Turn 1 · 2026-04-01T00:00:00Z · [a, b, c, d]\n\n**user:** seed\n\n**agent:** seed reply\n")
 }
 
 // TestRunRePromptFiresForMissingThread — when the model's first-stream
@@ -956,14 +971,14 @@ func seedThreadAndSpine(t *testing.T, paths store.MemproPaths, project, thrID st
 // same tag + body), so the assertion is that the body appears exactly
 // once — the aborted first stream must not leak a duplicate.
 func TestRunRePromptFiresForMissingThread(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nBODY."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	var out bytes.Buffer
@@ -991,22 +1006,23 @@ func TestRunRePromptFiresForMissingThread(t *testing.T) {
 // thread file on disk, fetch fails, no re-prompt is issued, and the
 // user sees the first stream's body.
 func TestRunRePromptSkippedWhenFetchFails(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	// Spine record exists but no thread file — LoadThread returns
 	// ErrThreadFileNotFound.
-	if err := store.AppendSpineRecord(paths, memops.SpineRecord{
+	createThread(t, home.ops, memops.SpineRecord{
 		ID: "thr_99", Project: meta.ID,
 		Anchors: []string{"a", "b", "c", "d"},
 		Summary: "thr_99", State: memops.ThreadActive,
-	}); err != nil {
-		t.Fatalf("seed spine: %v", err)
+	}, "")
+	if err := fileadaptertest.RemoveThreadDir(home.dir, "thr_99"); err != nil {
+		t.Fatal(err)
 	}
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_99 [a, b, c, d]*\nFIRST."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "ask", io.Discard)
@@ -1027,9 +1043,9 @@ func TestRunRePromptSkippedWhenFetchFails(t *testing.T) {
 // thread is not fetched mid-turn (it would enter ActiveThreads at
 // close via the LRU fallback path, not via the mid-turn fetch).
 func TestRunRePromptCappedAtOnePerTurn(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_99")
-	seedThreadAndSpine(t, paths, meta.ID, "thr_88")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_99")
+	seedThreadAndSpine(t, home, meta.ID, "thr_88")
 
 	// Per-consult mock: the cap test needs the re-prompt to see a
 	// DIFFERENT response than the aborted first stream — response 2's
@@ -1039,7 +1055,7 @@ func TestRunRePromptCappedAtOnePerTurn(t *testing.T) {
 		{Content: "*topic: thr_88 [a, b, c, d]*\nSECOND."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "ask", io.Discard)
@@ -1063,14 +1079,14 @@ func TestRunRePromptCappedAtOnePerTurn(t *testing.T) {
 // the model's tag is already in Layer B, the runtime drains the stream
 // without re-prompting.
 func TestRunNoRePromptWhenTagThreadsAlreadyActive(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nbody."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_42"}
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
@@ -1090,14 +1106,14 @@ func TestRunNoRePromptWhenTagThreadsAlreadyActive(t *testing.T) {
 // thread.fetched context delta (logged as context.modified) and a
 // topic.re-prompt event line.
 func TestRunRePromptLogsThreadFetchedDelta(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nFIRST."},
 		{Content: "*topic: thr_42 [a, b, c, d]*\nSECOND."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "ask", io.Discard); err != nil {
@@ -1106,7 +1122,7 @@ func TestRunRePromptLogsThreadFetchedDelta(t *testing.T) {
 
 	// The eventlog uses its own clock (real time.Now at write); read the
 	// day log, ignoring the logs/archive/ rotation subdir.
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "context.modified source=thread.fetched") {
 		t.Errorf("log missing thread.fetched context-modified line:\n%s", logBody)
 	}
@@ -1138,16 +1154,16 @@ func TestRunPreambleBeforeTagDrivesFetchSuppressEngage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
+			home, meta := newTestHome(t)
 			// thr_42 exists on disk with a known TurnCount but is NOT in
 			// ActiveThreads, so the tag reference must trigger a mid-turn fetch.
-			seedThreadAndSpine(t, paths, meta.ID, "thr_42") // TurnCount seeded at 1
+			seedThreadAndSpine(t, home, meta.ID, "thr_42") // TurnCount seeded at 1
 
 			base := model.Response{Content: "*topic: thr_42 [a, b, c, d]*\nANSWER-BODY."}
 			mock := model.NewScriptedMock(
 				[]model.Response{model.WithPreamble(base, tc.preamble)})
 			mock.RecordCalls = true
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+			state := NewState(home.ops, meta, mock)
 			now := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
 			pinClock(t, now)
 
@@ -1176,7 +1192,7 @@ func TestRunPreambleBeforeTagDrivesFetchSuppressEngage(t *testing.T) {
 				t.Errorf("returned body still carries the tag: %q", body)
 			}
 			// (c) engagement recorded: thr_42's TurnCount advanced past its seed.
-			rec, found, ferr := store.FindSpineRecord(paths, "thr_42")
+			rec, found, ferr := home.ops.FindThread(context.Background(), "thr_42")
 			if ferr != nil || !found {
 				t.Fatalf("find spine thr_42: err=%v found=%v", ferr, found)
 			}
@@ -1191,9 +1207,9 @@ func TestRunPreambleBeforeTagDrivesFetchSuppressEngage(t *testing.T) {
 }
 
 // trackedEntry returns path's entry in threadID's tracked-file store.
-func trackedEntry(t *testing.T, paths store.MemproPaths, threadID, path string) (memops.TrackedFileEntry, bool) {
+func trackedEntry(t *testing.T, home testHome, threadID, path string) (memops.TrackedFileEntry, bool) {
 	t.Helper()
-	entries, err := store.ReadTrackedIndex(paths, threadID)
+	entries, err := home.ops.LoadTrackedFiles(context.Background(), threadID)
 	if err != nil {
 		t.Fatalf("ReadTrackedIndex %s: %v", threadID, err)
 	}
@@ -1211,14 +1227,14 @@ func trackedEntry(t *testing.T, paths store.MemproPaths, threadID, path string) 
 // tracked-file store holds one entry for the path at the owner's excerpt
 // number. The engaged non-owner gets neither.
 func TestRunBuffersFileEditsIntoThreadStore(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
-	seedThreadAndSpine(t, paths, meta.ID, "thr_43")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
+	seedThreadAndSpine(t, home, meta.ID, "thr_43")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42, thr_43 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_42", "thr_43"}
 	pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
@@ -1237,14 +1253,14 @@ func TestRunBuffersFileEditsIntoThreadStore(t *testing.T) {
 		"[file write #28c218c44b49] src/a.go\n" +
 		"[file commit @deadbee] src/a.go\n\n" +
 		"**user:** edit it\n"
-	owner, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+	owner, err := loadThreadBody(home.ops, "thr_42")
 	if err != nil {
 		t.Fatalf("ReadThreadBody thr_42: %v", err)
 	}
 	if !strings.Contains(owner, wantLines) {
 		t.Errorf("owner excerpt lacks the identifier lines in order:\n%s", owner)
 	}
-	other, err := store.ReadThreadBody(paths, "thr_43", 1<<20)
+	other, err := loadThreadBody(home.ops, "thr_43")
 	if err != nil {
 		t.Fatalf("ReadThreadBody thr_43: %v", err)
 	}
@@ -1252,7 +1268,7 @@ func TestRunBuffersFileEditsIntoThreadStore(t *testing.T) {
 		t.Errorf("non-owner body carries identifier lines:\n%s", other)
 	}
 
-	entries, err := store.ReadTrackedIndex(paths, "thr_42")
+	entries, err := home.ops.LoadTrackedFiles(context.Background(), "thr_42")
 	if err != nil {
 		t.Fatalf("ReadTrackedIndex: %v", err)
 	}
@@ -1263,7 +1279,7 @@ func TestRunBuffersFileEditsIntoThreadStore(t *testing.T) {
 	if e.ID != "28c218c44b49222f91536daf5b4d9871638edc8e" || e.Turn != 2 {
 		t.Errorf("entry id=%s turn=%d, want the v1 id at turn 2", e.ID, e.Turn)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_43", "src/a.go"); ok {
+	if _, ok := trackedEntry(t, home, "thr_43", "src/a.go"); ok {
 		t.Error("non-owner thr_43 has a tracked-file entry")
 	}
 }
@@ -1272,13 +1288,13 @@ func TestRunBuffersFileEditsIntoThreadStore(t *testing.T) {
 // path writes its identifier line, adds no store entry, and does not
 // fail the turn.
 func TestRunFileCommitUntrackedIsNonFatal(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1288,17 +1304,17 @@ func TestRunFileCommitUntrackedIsNonFatal(t *testing.T) {
 		t.Fatalf("RunWithDeltas must not fail on untracked commit: %v", err)
 	}
 
-	body, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+	body, err := loadThreadBody(home.ops, "thr_42")
 	if err != nil {
 		t.Fatalf("ReadThreadBody: %v", err)
 	}
 	if !strings.Contains(body, "[file commit @abc1234] never-written.go\n") {
 		t.Errorf("excerpt lacks the commit identifier line:\n%s", body)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "never-written.go"); ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "never-written.go"); ok {
 		t.Error("untracked commit should not have created a file entry")
 	}
-	if strings.Contains(readDayLog(t, paths), "fs.write-error") {
+	if strings.Contains(readDayLog(t, home), "fs.write-error") {
 		t.Error("a commit-only turn logged fs.write-error")
 	}
 }
@@ -1307,13 +1323,13 @@ func TestRunFileCommitUntrackedIsNonFatal(t *testing.T) {
 // be the remainder of an identifier line: it is logged and buffered
 // nowhere, so neither the excerpt nor the store sees it.
 func TestRunFileEditNewlineInPathIsRejected(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1322,17 +1338,17 @@ func TestRunFileEditNewlineInPathIsRejected(t *testing.T) {
 	if _, err := RunWithDeltas(context.Background(), state, pre, "edit it", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
-	if !strings.Contains(readDayLog(t, paths), "fs.edit-no-path source=fs.write reason=newline-in-path") {
+	if !strings.Contains(readDayLog(t, home), "fs.edit-no-path source=fs.write reason=newline-in-path") {
 		t.Error("log lacks fs.edit-no-path reason=newline-in-path")
 	}
-	body, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+	body, err := loadThreadBody(home.ops, "thr_42")
 	if err != nil {
 		t.Fatalf("ReadThreadBody: %v", err)
 	}
 	if strings.Contains(body, "[file ") {
 		t.Errorf("rejected path reached the excerpt:\n%s", body)
 	}
-	if entries, err := store.ReadTrackedIndex(paths, "thr_42"); err != nil || len(entries) != 0 {
+	if entries, err := home.ops.LoadTrackedFiles(context.Background(), "thr_42"); err != nil || len(entries) != 0 {
 		t.Errorf("tracked entries = %+v, err = %v; want none", entries, err)
 	}
 }
@@ -1341,13 +1357,13 @@ func TestRunFileEditNewlineInPathIsRejected(t *testing.T) {
 // would be rewritten as U+FFFD in the tracked index and collide with
 // another path; it is logged and buffered nowhere.
 func TestRunFileEditInvalidUTF8PathIsRejected(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1356,17 +1372,17 @@ func TestRunFileEditInvalidUTF8PathIsRejected(t *testing.T) {
 	if _, err := RunWithDeltas(context.Background(), state, pre, "edit it", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
-	if !strings.Contains(readDayLog(t, paths), "fs.edit-no-path source=fs.write reason=invalid-utf8-path") {
+	if !strings.Contains(readDayLog(t, home), "fs.edit-no-path source=fs.write reason=invalid-utf8-path") {
 		t.Error("log lacks fs.edit-no-path reason=invalid-utf8-path")
 	}
-	body, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+	body, err := loadThreadBody(home.ops, "thr_42")
 	if err != nil {
 		t.Fatalf("ReadThreadBody: %v", err)
 	}
 	if strings.Contains(body, "[file ") {
 		t.Errorf("rejected path reached the excerpt:\n%s", body)
 	}
-	if entries, err := store.ReadTrackedIndex(paths, "thr_42"); err != nil || len(entries) != 0 {
+	if entries, err := home.ops.LoadTrackedFiles(context.Background(), "thr_42"); err != nil || len(entries) != 0 {
 		t.Errorf("tracked entries = %+v, err = %v; want none", entries, err)
 	}
 }
@@ -1380,13 +1396,13 @@ func TestRunFileCommitBadHashIsRejected(t *testing.T) {
 		{"newline", "abc1234\nff"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
-			seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+			home, meta := newTestHome(t)
+			seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 			mock := model.NewScriptedMock([]model.Response{
 				{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 			})
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+			state := NewState(home.ops, meta, mock)
 			pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
 			pre := []Delta{
@@ -1396,10 +1412,10 @@ func TestRunFileCommitBadHashIsRejected(t *testing.T) {
 				t.Fatalf("RunWithDeltas: %v", err)
 			}
 			const want = "fs.edit-no-path source=fs.commit reason=bad-commit-hash"
-			if n := strings.Count(readDayLog(t, paths), want); n != 1 {
+			if n := strings.Count(readDayLog(t, home), want); n != 1 {
 				t.Errorf("log has %d %q lines, want 1", n, want)
 			}
-			body, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+			body, err := loadThreadBody(home.ops, "thr_42")
 			if err != nil {
 				t.Fatalf("ReadThreadBody: %v", err)
 			}
@@ -1422,13 +1438,13 @@ func (failRecordOps) RecordFileEvents(context.Context, string, int, string, []me
 // TestRunFileEditStoreErrorLoggedOnce — a RecordFileEvents failure does not
 // fail the turn and is logged as exactly one fs.write-error.
 func TestRunFileEditStoreErrorLoggedOnce(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(failRecordOps{fileadapter.NewFileAdapter(paths)}, meta, mock)
+	state := NewState(failRecordOps{home.ops}, meta, mock)
 	pinClock(t, time.Date(2026, 5, 18, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1437,7 +1453,7 @@ func TestRunFileEditStoreErrorLoggedOnce(t *testing.T) {
 	if _, err := RunWithDeltas(context.Background(), state, pre, "edit it", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
-	log := readDayLog(t, paths)
+	log := readDayLog(t, home)
 	if n := strings.Count(log, "fs.write-error"); n != 1 {
 		t.Errorf("log has %d fs.write-error lines, want 1:\n%s", n, log)
 	}
@@ -1447,13 +1463,13 @@ func TestRunFileEditStoreErrorLoggedOnce(t *testing.T) {
 }
 
 func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "Just a plain response with no topic tag."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1470,7 +1486,7 @@ func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 	}
 
 	// A new thread owns the turn: one spine record, TurnCount 1.
-	records, rerr := store.ReadSpine(paths.Spine)
+	records, rerr := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if rerr != nil {
 		t.Fatalf("read spine: %v", rerr)
 	}
@@ -1484,14 +1500,14 @@ func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 
 	// Both edits bound to the new thread's tracked-file store.
 	for _, p := range []string{"src/a.go", "src/b.go"} {
-		if _, ok := trackedEntry(t, paths, newID, p); !ok {
+		if _, ok := trackedEntry(t, home, newID, p); !ok {
 			t.Errorf("tracked-file store missing entry for %s", p)
 		}
 	}
 
 	// Forensic surface: exactly the tag-defaulted line, naming the bound
 	// thread; the retracted abort's unsynced lines must be gone.
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	want := "thread.tag-defaulted thr=" + newID + " cause=missing-tag reprompted=yes"
 	if !strings.Contains(logBody, want) {
 		t.Errorf("log missing %q:\n%s", want, logBody)
@@ -1502,13 +1518,13 @@ func TestRunFileEditWithoutTopicTagOwnerDefaultsToNewThread(t *testing.T) {
 }
 
 func TestRunFileEditWithTopicTagSucceeds(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nDone."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC))
 
 	pre := []Delta{
@@ -1517,7 +1533,7 @@ func TestRunFileEditWithTopicTagSucceeds(t *testing.T) {
 	if _, err := RunWithDeltas(context.Background(), state, pre, "edit it", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas with topic tag must succeed: %v", err)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/a.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/a.go"); !ok {
 		t.Error("src/a.go must be tracked when fs.write rides a valid topic tag")
 	}
 }

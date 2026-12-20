@@ -10,10 +10,9 @@ import (
 	"time"
 
 	"mempro/internal/curator"
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // stubCurator is a deterministic Curator for the closure tests: a fixed
@@ -44,18 +43,18 @@ func (emptyDraftCurator) DraftClosure(_ context.Context, _ memops.Thread) (strin
 	return "   ", nil
 }
 
-// seedClosureThread writes a thread + spine record with explicit
-// state / last-engaged-turn / last-engaged-timestamp, for decay tests,
-// with four anchors and one engaged turn.
-func seedClosureThread(t *testing.T, paths store.MemproPaths, project, thrID string, state memops.ThreadState, lastEngagedTurn int, lastEngaged string) {
+// seedClosureThread creates a thread with explicit state /
+// last-engaged-turn / last-engaged-timestamp, for decay tests, with four
+// anchors and one engaged turn.
+func seedClosureThread(t *testing.T, home testHome, project, thrID string, state memops.ThreadState, lastEngagedTurn int, lastEngaged string) {
 	t.Helper()
-	seedClosureThreadShape(t, paths, project, thrID, state, lastEngagedTurn, lastEngaged,
+	seedClosureThreadShape(t, home, project, thrID, state, lastEngagedTurn, lastEngaged,
 		[]string{"alpha", "beta", "gamma", "delta"}, 1)
 }
 
 // seedClosureThreadShape is seedClosureThread with the anchor set and the
 // engaged-turn count under the test's control.
-func seedClosureThreadShape(t *testing.T, paths store.MemproPaths, project, thrID string, state memops.ThreadState, lastEngagedTurn int, lastEngaged string, anchors []string, turnCount int) {
+func seedClosureThreadShape(t *testing.T, home testHome, project, thrID string, state memops.ThreadState, lastEngagedTurn int, lastEngaged string, anchors []string, turnCount int) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:              thrID,
@@ -69,9 +68,6 @@ func seedClosureThreadShape(t *testing.T, paths store.MemproPaths, project, thrI
 		TurnCount:       turnCount,
 		LastEngagedTurn: lastEngagedTurn,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
 	// Seed history_symbols matching the anchors so the closure projection
 	// (closure stores a final authoritative projection from
 	// history_symbols, not the curator draft) has a deterministic canonical
@@ -81,33 +77,29 @@ func seedClosureThreadShape(t *testing.T, paths store.MemproPaths, project, thrI
 	for i, a := range anchors {
 		hist[i] = memops.HistorySymbol{Raw: a, Normalized: a, FirstSeenTurn: 1, Count: 1, Source: memops.SourceModel}
 	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:              rec.ID,
-			Project:         rec.Project,
-			Anchors:         rec.Anchors,
-			Summary:         rec.Summary,
-			State:           rec.State,
-			Created:         rec.Created,
-			LastEngaged:     rec.LastEngaged,
-			StateChanged:    rec.StateChanged,
-			TurnCount:       rec.TurnCount,
-			LastEngagedTurn: rec.LastEngagedTurn,
-			HistorySymbols:  hist,
-		},
-		Body: "# " + thrID + "\n\n## Turn 1 · 2026-04-01T00:00:00Z · [" +
-			strings.Join(anchors, ", ") + "]\n\n**user:** seed\n\n**agent:** seed reply\n",
+	meta := memops.ThreadMeta{
+		ID:              rec.ID,
+		Project:         rec.Project,
+		Anchors:         rec.Anchors,
+		Summary:         rec.Summary,
+		State:           rec.State,
+		Created:         rec.Created,
+		LastEngaged:     rec.LastEngaged,
+		StateChanged:    rec.StateChanged,
+		TurnCount:       rec.TurnCount,
+		LastEngagedTurn: rec.LastEngagedTurn,
+		HistorySymbols:  hist,
 	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
-	}
+	createThreadAtTurn1(t, home.ops, memops.ThreadWrite{Spine: rec, Meta: meta,
+		TurnExcerpt: "## Turn 1 · 2026-04-01T00:00:00Z · [" + strings.Join(anchors, ", ") +
+			"]\n\n**user:** seed\n\n**agent:** seed reply\n"})
 }
 
 // allLogs returns every day log concatenated; unlike readDayLog it
 // accepts an empty logs directory.
-func allLogs(t *testing.T, paths store.MemproPaths) string {
+func allLogs(t *testing.T, home testHome) string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -116,7 +108,7 @@ func allLogs(t *testing.T, paths store.MemproPaths) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -171,10 +163,10 @@ func TestDecayEligible(t *testing.T) {
 // TestClosure_NothingClosesWithoutCurator — with no curator installed the
 // scan is a no-op: no retire.prompt, and the decayed thread stays active.
 func TestClosure_NothingClosesWithoutCurator(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 0, "")
+	home, meta := newTestHome(t)
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 0, "")
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.TurnNumber = 100 // well past the decay threshold
 
 	if err := surfaceClosureCandidates(context.Background(), state); err != nil {
@@ -185,7 +177,7 @@ func TestClosure_NothingClosesWithoutCurator(t *testing.T) {
 	if !found || rec.State != memops.ThreadActive {
 		t.Errorf("thr_1 state = %q found=%v, want unchanged active", rec.State, found)
 	}
-	if log := allLogs(t, paths); strings.Contains(log, "retire.prompt") {
+	if log := allLogs(t, home); strings.Contains(log, "retire.prompt") {
 		t.Errorf("closure ran without a curator:\n%s", log)
 	}
 }
@@ -207,11 +199,11 @@ func TestClosure_DecayedThreadClosesResolved(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
-			seedClosureThreadShape(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "",
+			home, meta := newTestHome(t)
+			seedClosureThreadShape(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "",
 				tt.anchors, tt.turnCount)
 
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+			state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 			pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 			state.TurnNumber = 1 + DecayTurns
 			state.ActiveThreads = []string{"thr_1"}
@@ -240,7 +232,7 @@ func TestClosure_DecayedThreadClosesResolved(t *testing.T) {
 					state.ActiveThreads, state.DormantThreads)
 			}
 
-			log := readDayLog(t, paths)
+			log := readDayLog(t, home)
 			for _, want := range []string{"retire.prompt thr=thr_1 inactivity=", "retire.complete thr=thr_1 resolution=resolved"} {
 				if !strings.Contains(log, want) {
 					t.Errorf("log missing %q\n%s", want, log)
@@ -254,10 +246,10 @@ func TestClosure_DecayedThreadClosesResolved(t *testing.T) {
 // outstanding leaves the working set the way a demoted thread does: its
 // flush is requested and its debt cleared.
 func TestClosure_FlushesOnClose(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+	home, meta := newTestHome(t)
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	rec := &recordingRecaller{}
 	state.Recaller = rec
@@ -291,10 +283,10 @@ func TestClosure_EmptyDraftIsRetried(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
-			seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+			home, meta := newTestHome(t)
+			seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
 
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+			state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 			pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 			state.TurnNumber = 1 + DecayTurns
 			state.ActiveThreads = []string{"thr_1"}
@@ -310,7 +302,7 @@ func TestClosure_EmptyDraftIsRetried(t *testing.T) {
 			if !containsString(state.ActiveThreads, "thr_1") {
 				t.Errorf("thread evicted after failed draft: %v", state.ActiveThreads)
 			}
-			log := readDayLog(t, paths)
+			log := readDayLog(t, home)
 			if !strings.Contains(log, "retire.curator-error thr=thr_1") {
 				t.Errorf("log missing retire.curator-error\n%s", log)
 			}
@@ -335,15 +327,12 @@ func TestClosure_EmptyDraftIsRetried(t *testing.T) {
 // active-project-scoped: an idle, decay-eligible active thread in a
 // SIBLING project must not be touched.
 func TestClosure_CrossProjectScanLeavesSiblingUntouched(t *testing.T) {
-	paths, meta := newTestHome(t)
-	other := memops.ProjectMeta{ID: "prj_2", Name: "beta", CurrentRootPath: paths.Home}
-	if err := store.SaveProjectMeta(paths, other); err != nil {
-		t.Fatalf("save prj_2 meta: %v", err)
-	}
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "")
-	seedClosureThread(t, paths, other.ID, "thr_2", memops.ThreadActive, 1, "")
+	home, meta := newTestHome(t)
+	other := createProject(t, home.ops, filepath.Join(home.dir, "beta"))
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+	seedClosureThread(t, home, other.ID, "thr_2", memops.ThreadActive, 1, "")
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.TurnNumber = 1 + DecayTurns
 	state.Curator = stubCurator{}
@@ -440,14 +429,14 @@ func TestDecayEligible_VacationSuppression(t *testing.T) {
 // absence, the decay scan must not close a thread idle only because the
 // user was away (B5/PRT3-F3).
 func TestClosure_VacationClosesNothing(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
 	eightDaysAgo := now.Add(-8 * 24 * time.Hour).Format(time.RFC3339)
 
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, eightDaysAgo)
-	seedClosureThread(t, paths, meta.ID, "thr_2", memops.ThreadActive, 1, eightDaysAgo)
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, eightDaysAgo)
+	seedClosureThread(t, home, meta.ID, "thr_2", memops.ThreadActive, 1, eightDaysAgo)
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	pinClock(t, now)
 	// TurnNumber 1 mimics a fresh post-resume session: turn-count decay
 	// cannot fire (1 < 1+DecayTurns), so any close would be wall-clock.
@@ -463,7 +452,7 @@ func TestClosure_VacationClosesNothing(t *testing.T) {
 			t.Errorf("%s state after vacation resume = %q, want active", id, rec.State)
 		}
 	}
-	if log := allLogs(t, paths); strings.Contains(log, "retire.prompt") {
+	if log := allLogs(t, home); strings.Contains(log, "retire.prompt") {
 		t.Errorf("vacation resume logged a retire.prompt\n%s", log)
 	}
 }

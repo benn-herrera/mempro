@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -34,13 +33,13 @@ func (c cancelOnConsult) ConsultStream(ctx context.Context, _ model.Request) (mo
 // in the cross-turn staging buffer.
 func stageSymbolTurn(t *testing.T, stagedPath string) *State {
 	t.Helper()
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nSeen it."},
 		{Content: "*topic: thr_1*\nStill here."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 
 	_, err := RunWithDeltas(context.Background(), state,
 		[]Delta{{Source: memops.SourceToolResult, Content: "ran the linter over " + stagedPath}},
@@ -149,9 +148,9 @@ func TestPreCanonicalAbort_LogsTurnAborted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
+			home, meta := newTestHome(t)
 			pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+			state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			state.Client = tt.client(state.Client, cancel)
@@ -161,7 +160,7 @@ func TestPreCanonicalAbort_LogsTurnAborted(t *testing.T) {
 				t.Fatal("the aborted turn reported success")
 			}
 			want := fmt.Sprintf("system.turn-aborted turn=%s bytes=%d\n", info.TurnID, len(prompt))
-			if log := readDayLog(t, paths); !strings.Contains(log, want) {
+			if log := readDayLog(t, home); !strings.Contains(log, want) {
 				t.Errorf("log missing %q\n%s", want, log)
 			}
 		})

@@ -7,9 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/eventlog"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/recall/scoring"
-	"mempro/internal/store"
 )
 
 // TestClassifyW1Divergence locks in the W1 diagnostic classifier: it
@@ -147,9 +148,10 @@ func TestEmitW1Diag_ReturnsClassItBumps(t *testing.T) {
 // under the home's logs/ directory — the substrate the recall.W1-diag line is
 // written to. A live run greps these for `recall.W1-diag`; this test reads
 // them the same way.
-func readRecallLog(t *testing.T, paths store.MemproPaths) string {
+func readRecallLog(t *testing.T, home string) string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	logsDir := eventlog.Dir(home)
+	entries, err := os.ReadDir(logsDir)
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -158,7 +160,7 @@ func readRecallLog(t *testing.T, paths store.MemproPaths) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(logsDir, e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
@@ -258,13 +260,10 @@ func TestW1Diag_TallyAndForensicLineCoEmit(t *testing.T) {
 		t.Fatal("forced-miss tree did not diverge at the production beam; adjust the decoy count")
 	}
 
-	// Drive the production divergence hook against a REAL fileadapter so the
-	// log path is exercised end-to-end (not a nil-ops short-circuit).
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	svc := &Service{ops: fileadapter.NewFileAdapter(paths)}
+	// Drive the production divergence hook against a REAL store so the log
+	// path is exercised end-to-end (not a nil-ops short-circuit).
+	ops, home := memopstest.Open(t, backend.Default)
+	svc := &Service{ops: ops}
 
 	div, class := svc.intraThreadDivergence(context.Background(), query, snap, "thr_eng")
 	if div == 0 {
@@ -283,7 +282,7 @@ func TestW1Diag_TallyAndForensicLineCoEmit(t *testing.T) {
 	// Half 2: the per-probe forensic line reached the substrate log and is
 	// greppable, carrying the class + cosine detail (so a future run can tell a
 	// strict-miss from a tie). This is the half that regressed.
-	logs := readRecallLog(t, paths)
+	logs := readRecallLog(t, home)
 	if !strings.Contains(logs, "recall.W1-diag") {
 		t.Fatalf("no recall.W1-diag line in logs/ despite tally=%d — the forensic emission regressed.\nlogs:\n%s", tally, logs)
 	}

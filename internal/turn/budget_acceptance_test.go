@@ -10,10 +10,8 @@ import (
 
 	"mempro/internal/compose"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // captureClient wraps a model.Client and records the messages of the last
@@ -53,8 +51,9 @@ func (c *captureClient) assembledBytes() int {
 	return n
 }
 
-// seedThread appends a spine record so a scripted turn can engage it.
-func seedThread(t *testing.T, paths store.MemproPaths, projectID, id string) {
+// seedThread creates a thread with no excerpts so a scripted turn can
+// engage it.
+func seedThread(t *testing.T, home testHome, projectID, id string) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:           id,
@@ -67,9 +66,7 @@ func seedThread(t *testing.T, paths store.MemproPaths, projectID, id string) {
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("append spine %s: %v", id, err)
-	}
+	createThread(t, home.ops, rec, "")
 }
 
 // TestRejectOversizeUserInput — the user-input reject path end-to-end: a
@@ -77,13 +74,13 @@ func seedThread(t *testing.T, paths store.MemproPaths, projectID, id string) {
 // user-facing message BEFORE any model round-trip, and leaves no
 // half-applied state (TurnNumber does not advance, no request issued).
 func TestRejectOversizeUserInput(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	mock := model.NewScriptedMock(nil)
 	cap := &captureClient{inner: mock}
 	// Small ceiling → small live-turn reserve → small userInput share.
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, cap,
+	state := NewState(home.ops, meta, cap,
 		WithTokenCeiling(1000))
 
 	share, _, _ := liveTurnShares(state.Budget)
@@ -132,18 +129,18 @@ func TestRejectOversizeUserInput(t *testing.T) {
 // scaffolding a share because a fixed deduction would zero the tiny
 // ceilings tests use.
 func TestA4PreflightAssembledBytesWithinBudget(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	// Several seeded threads so the working set has real content to compose
 	// into the system prompt (Layers A1/C exercise the memory byte budget).
 	for i := 1; i <= 8; i++ {
-		seedThread(t, paths, meta.ID, itoaThreadID(i))
+		seedThread(t, home, meta.ID, itoaThreadID(i))
 	}
 
 	mock := model.NewScriptedMock(nil)
 	cap := &captureClient{inner: mock}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, cap,
+	state := NewState(home.ops, meta, cap,
 		WithTokenCeiling(2000))
 
 	// The static scaffolding, measured exactly: build the system prompt
@@ -200,13 +197,13 @@ func TestA3LiveTurnAndMemoryNeverSilentlyTraded(t *testing.T) {
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	t.Run("live-turn-present-with-large-memory", func(t *testing.T) {
-		paths, meta := newTestHome(t)
+		home, meta := newTestHome(t)
 		for i := 1; i <= 10; i++ {
-			seedThread(t, paths, meta.ID, itoaThreadID(i))
+			seedThread(t, home, meta.ID, itoaThreadID(i))
 		}
 		mock := model.NewScriptedMock(nil)
 		cap := &captureClient{inner: mock}
-		state := NewState(fileadapter.NewFileAdapter(paths), meta, cap)
+		state := NewState(home.ops, meta, cap)
 		mock.SetResponse(model.Response{Content: "*topic: thr_1 [alpha, beta, gamma, delta]*\nok"})
 
 		const marker = "USER-INTENT-MARKER-PRESENT"
@@ -229,13 +226,13 @@ func TestA3LiveTurnAndMemoryNeverSilentlyTraded(t *testing.T) {
 	})
 
 	t.Run("memory-composed-with-oversized-live-turn", func(t *testing.T) {
-		paths, meta := newTestHome(t)
+		home, meta := newTestHome(t)
 		for i := 1; i <= 6; i++ {
-			seedThread(t, paths, meta.ID, itoaThreadID(i))
+			seedThread(t, home, meta.ID, itoaThreadID(i))
 		}
 		mock := model.NewScriptedMock(nil)
 		cap := &captureClient{inner: mock}
-		state := NewState(fileadapter.NewFileAdapter(paths), meta, cap,
+		state := NewState(home.ops, meta, cap,
 			WithTokenCeiling(2000))
 		mock.SetResponse(model.Response{Content: "*topic: thr_1 [alpha, beta, gamma, delta]*\nok"})
 
@@ -270,7 +267,7 @@ func TestA3LiveTurnAndMemoryNeverSilentlyTraded(t *testing.T) {
 // old 20-thread / ~4KB ceiling, so Layer C content can exceed it. Mock-
 // independent: drives the LRU directly, then composes.
 func TestA5LayerCExceedsOldCeiling(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	// Seed many dormant threads with full-length (200-char) summaries so
 	// the composed Layer C, were the old 20-count cap still in force, would
@@ -291,14 +288,11 @@ func TestA5LayerCExceedsOldCeiling(t *testing.T) {
 			StateChanged: "2026-04-01T00:00:00Z",
 			TurnCount:    1,
 		}
-		if err := store.AppendSpineRecord(paths, rec); err != nil {
-			t.Fatalf("append %s: %v", id, err)
-		}
+		createThread(t, home.ops, rec, "")
 		dormant = append(dormant, id)
 	}
 
-	ops := fileadapter.NewFileAdapter(paths)
-	ws, err := compose.WorkingSet(context.Background(), ops, memops.WorksetInput{
+	ws, err := compose.WorkingSet(context.Background(), home.ops, memops.WorksetInput{
 		ActiveProject:  meta,
 		DormantThreads: dormant,
 		Budget:         memops.DefaultBudget(),

@@ -6,51 +6,49 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/autogit"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // headHash returns the substrate HEAD commit hash for the test home.
-func headHash(t *testing.T, paths store.MemproPaths) string {
+func headHash(t *testing.T, home testHome) string {
 	t.Helper()
-	h, err := autogit.HeadHash(context.Background(), paths, autogit.Daily)
+	h, err := fileadaptertest.DailyHead(context.Background(), home.dir)
 	if err != nil {
-		t.Fatalf("HeadHash: %v", err)
+		t.Fatal(err)
 	}
 	return h
 }
 
 // runTurn drives one full Run with the given scripted model content and
 // returns the substrate HEAD before and after the turn.
-func runTurn(t *testing.T, paths store.MemproPaths, state *State, content, input string) (before, after string) {
+func runTurn(t *testing.T, home testHome, state *State, content, input string) (before, after string) {
 	t.Helper()
 	state.Client = model.NewScriptedMock([]model.Response{{Content: content}})
-	before = headHash(t, paths)
+	before = headHash(t, home)
 	var out bytes.Buffer
 	if _, err := Run(context.Background(), state, input, &out); err != nil {
 		t.Fatalf("Run(%q): %v", input, err)
 	}
-	after = headHash(t, paths)
+	after = headHash(t, home)
 	return before, after
 }
 
 // TestCheckpoint_ThreadCreateCommitsOnce: a turn that creates a thread
 // (*new-topic*) yields exactly one new substrate commit (HEAD advances by 1).
 func TestCheckpoint_ThreadCreateCommitsOnce(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 
-	before, after := runTurn(t, paths,
+	before, after := runTurn(t, home,
 		state, "*topic: *new-topic* [foo, bar, baz, qux]*\nHello.", "new thread please")
 
 	if after == before {
 		t.Fatalf("thread-create turn did not advance HEAD (still %s)", before)
 	}
-	if n := commitCountBetween(t, paths, before, after); n != 1 {
+	if n := commitCountBetween(t, home, before, after); n != 1 {
 		t.Fatalf("thread-create turn produced %d commits, want exactly 1", n)
 	}
 }
@@ -61,22 +59,22 @@ func TestCheckpoint_ThreadCreateCommitsOnce(t *testing.T) {
 // — the durability recovery point that bounds crash loss to ≤1 turn —
 // and that commit carries the Mempro-Turn trailer.
 func TestCheckpoint_ContentOnlyTurnCommitsOnce(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 
 	// No topic tag → no thread created, no thread engaged → content-only.
-	before, after := runTurn(t, paths, state, "Just a plain reply, no topic.", "hi")
+	before, after := runTurn(t, home, state, "Just a plain reply, no topic.", "hi")
 
 	if after == before {
 		t.Fatalf("content-only turn did not advance HEAD (per-turn commit missing, still %s)", before)
 	}
-	if n := commitCountBetween(t, paths, before, after); n != 1 {
+	if n := commitCountBetween(t, home, before, after); n != 1 {
 		t.Fatalf("content-only turn produced %d commits, want exactly 1", n)
 	}
-	headTurn, err := autogit.HeadTurn(context.Background(), paths, autogit.Daily)
+	headTurn, err := fileadaptertest.DailyHeadTurn(context.Background(), home.dir)
 	if err != nil {
-		t.Fatalf("HeadTurn: %v", err)
+		t.Fatal(err)
 	}
 	if headTurn == "" {
 		t.Fatalf("per-turn commit carries no Mempro-Turn trailer")
@@ -87,11 +85,11 @@ func TestCheckpoint_ContentOnlyTurnCommitsOnce(t *testing.T) {
 // exactly one substrate commit. Closure fires in the same Run via the
 // decay-triggered closure scan; the cadence check at turn close commits once.
 func TestCheckpoint_CloseCommitsOnce(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 	// Arm decay: TurnNumber jumps past the idle threshold so the seeded
 	// thread is closure-eligible on this turn. Run increments TurnNumber, so
 	// seed one below the firing value.
@@ -102,7 +100,7 @@ func TestCheckpoint_CloseCommitsOnce(t *testing.T) {
 	// Content-only model output: the structural change is the closure, not
 	// a create. The closure write and the turn's content ride the SAME
 	// per-turn commit — still exactly one.
-	before, after := runTurn(t, paths, state, "plain reply", "anything")
+	before, after := runTurn(t, home, state, "plain reply", "anything")
 
 	rec, found, err := state.Ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
@@ -114,7 +112,7 @@ func TestCheckpoint_CloseCommitsOnce(t *testing.T) {
 	if after == before {
 		t.Fatalf("closure turn did not advance HEAD (still %s)", before)
 	}
-	if n := commitCountBetween(t, paths, before, after); n != 1 {
+	if n := commitCountBetween(t, home, before, after); n != 1 {
 		t.Fatalf("closure turn produced %d commits, want exactly 1", n)
 	}
 }
@@ -123,17 +121,17 @@ func TestCheckpoint_CloseCommitsOnce(t *testing.T) {
 // closes a decayed thread AND creates a new one yields exactly ONE commit —
 // the whole point of checking once at turn close rather than per mutation.
 func TestCheckpoint_CloseAndCreateCoalesceToOneCommit(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	seedClosureThread(t, paths, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 	state.TurnNumber = DecayTurns
 	state.ActiveThreads = []string{"thr_1"}
 	state.Curator = stubCurator{summary: "gist"}
 
 	// New-topic create on the same turn the decayed thr_1 retires.
-	before, after := runTurn(t, paths,
+	before, after := runTurn(t, home,
 		state, "*topic: *new-topic* [foo, bar, baz, qux]*\nHello.", "new thread")
 
 	// Both structural changes happened.
@@ -148,7 +146,7 @@ func TestCheckpoint_CloseAndCreateCoalesceToOneCommit(t *testing.T) {
 		t.Fatalf("thr_2 not created (found=%v err=%v): create half of switch missing", found, err)
 	}
 
-	if n := commitCountBetween(t, paths, before, after); n != 1 {
+	if n := commitCountBetween(t, home, before, after); n != 1 {
 		t.Fatalf("close+create switch produced %d commits, want exactly 1 (coalescing)", n)
 	}
 }
@@ -159,44 +157,43 @@ func TestCheckpoint_CloseAndCreateCoalesceToOneCommit(t *testing.T) {
 // production calls Checkpoint; the clean-stop checkpoint belongs to the
 // plugin route's service.
 func TestCheckpoint_SessionCloseBackstopIsNoOp(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 
-	// newTestHome seeds projects/prj_1/meta.json OUTSIDE the adapter.
-	// Under scoped per-turn staging out-of-band
-	// writes are absorbed only by a FULL sweep, never by a turn commit —
-	// so baseline-checkpoint the fixture before measuring, exactly as a
-	// real home's `mempro init`/first backstop would have.
+	// newTestHome creates prj_1 outside any turn, and opening the store
+	// logs outside one too. Baseline-checkpoint the fixture before
+	// measuring, exactly as a real home's `mempro init`/first backstop
+	// would have, so the turns below start from a clean tree.
 	if err := state.Ops.Checkpoint(context.Background(), "fixture-baseline"); err != nil {
 		t.Fatalf("fixture-baseline Checkpoint: %v", err)
 	}
 
 	// Two content-only turns, each landing its own per-turn commit.
-	runTurn(t, paths, state, "plain reply one", "hi")
-	runTurn(t, paths, state, "plain reply two", "again")
-	before := headHash(t, paths)
+	runTurn(t, home, state, "plain reply one", "hi")
+	runTurn(t, home, state, "plain reply two", "again")
+	before := headHash(t, home)
 
 	// Clean-stop checkpoint: the per-turn commits left a clean tree, so
 	// this must be a no-op.
 	if err := state.Ops.Checkpoint(context.Background(), "session-close"); err != nil {
 		t.Fatalf("session-close Checkpoint: %v", err)
 	}
-	if after := headHash(t, paths); after != before {
+	if after := headHash(t, home); after != before {
 		t.Fatalf("session-close backstop committed on a clean tree: %s -> %s", before, after)
 	}
 }
 
 // commitCountBetween returns the number of commits on the first-parent path
 // from `after` back to (but excluding) `before`.
-func commitCountBetween(t *testing.T, paths store.MemproPaths, before, after string) int {
+func commitCountBetween(t *testing.T, home testHome, before, after string) int {
 	t.Helper()
 	ctx := context.Background()
 	count := 0
 	cur := after
 	for cur != before && cur != "" {
 		count++
-		parent, err := autogit.ParentCommitHash(ctx, paths, autogit.Daily, cur)
+		parent, err := fileadaptertest.DailyParent(ctx, home.dir, cur)
 		if err != nil {
 			t.Fatalf("walk parents from %s: %v", after, err)
 		}

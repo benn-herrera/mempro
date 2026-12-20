@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // TestIndexer_WatermarkTieSecondFlushPublishes is the watermark-tie
@@ -38,11 +38,8 @@ func TestIndexer_WatermarkTieSecondFlushPublishes(t *testing.T) {
 	const probeTurn = seedTurns + 1
 	const probeToken = "quasarwxyz"
 
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	texts := seedDeadZoneThread(t, paths, "thr_1", seedTurns, 0, "")
+	ops, _ := memopstest.Open(t, backend.Default)
+	texts := seedDeadZoneThread(t, ops, "thr_1", seedTurns, 0, "")
 	_ = texts
 
 	ge := &gatedEmbedder{
@@ -50,7 +47,7 @@ func TestIndexer_WatermarkTieSecondFlushPublishes(t *testing.T) {
 		entered: make(chan struct{}, 1),
 		gate:    make(chan struct{}),
 	}
-	s := &Service{ops: fileadapter.NewFileAdapter(paths), embedder: ge}
+	s := &Service{ops: ops, embedder: ge}
 	s.cur.Store(emptySnapshot())
 	s.jobs = make(chan indexJob, jobQueueDepth)
 	s.stop = make(chan struct{})
@@ -70,9 +67,7 @@ func TestIndexer_WatermarkTieSecondFlushPublishes(t *testing.T) {
 
 	// The probe turn lands AFTER job A's load — only job B's load sees it.
 	probeText := fmt.Sprintf("turn %d %s spectroscopy luminosity", probeTurn, probeToken)
-	if err := store.AppendThreadTurn(paths, "thr_1", probeTurn, probeText); err != nil {
-		t.Fatalf("append probe turn: %v", err)
-	}
+	WriteExcerpt(t, ops, "thr_1", probeTurn, probeText)
 
 	// Job B (the same-turn dormancy flush): SAME watermark.
 	s.EnqueueFlush("thr_1", watermark)

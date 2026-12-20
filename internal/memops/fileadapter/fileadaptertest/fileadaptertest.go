@@ -332,6 +332,113 @@ func CheckOpenClean(rep memops.RecoveryReport) error {
 	return nil
 }
 
+// The crash cells Reconcile reports for a turn left in flight: the
+// turn's commit had landed (CellTurnCommitted), or nothing of it had
+// (CellTurnNoWrites).
+const (
+	CellTurnCommitted = recovery.Cell5TurnCommitted
+	CellTurnNoWrites  = recovery.Cell6TurnNoWrites
+)
+
+// TurnJournal returns the path of the store's turn journal.
+func TurnJournal(dir string) string {
+	return store.PathsForHome(dir).TurnJournal
+}
+
+// RecoveryDir returns the directory holding the store's recovered-journal
+// artifacts.
+func RecoveryDir(dir string) string {
+	return store.PathsForHome(dir).RecoveryDir
+}
+
+// OpMarkerPresent reports whether the store's in-flight operation marker
+// is present.
+func OpMarkerPresent(dir string) (bool, error) {
+	_, present, err := store.ReadMarker(store.PathsForHome(dir))
+	if err != nil {
+		return present, fmt.Errorf("fileadaptertest: read op marker: %w", err)
+	}
+	return present, nil
+}
+
+// CorruptOpMarker writes an in-flight operation marker that does not
+// parse.
+func CorruptOpMarker(dir string) error {
+	if err := os.WriteFile(store.PathsForHome(dir).OpMarker, []byte("{corrupt"), 0o644); err != nil {
+		return fmt.Errorf("fileadaptertest: corrupt op marker: %w", err)
+	}
+	return nil
+}
+
+// CorruptHomeFormat overwrites the store's format stamp with bytes that do
+// not parse.
+func CorruptHomeFormat(dir string) error {
+	if err := os.WriteFile(store.PathsForHome(dir).HomeVersion, []byte("not toml"), 0o644); err != nil {
+		return fmt.Errorf("fileadaptertest: corrupt format stamp: %w", err)
+	}
+	return nil
+}
+
+// RemoveHomeFormat deletes the store's format stamp, leaving a store as
+// mempro wrote it before stamps existed.
+func RemoveHomeFormat(dir string) error {
+	if err := os.Remove(store.PathsForHome(dir).HomeVersion); err != nil {
+		return fmt.Errorf("fileadaptertest: remove format stamp: %w", err)
+	}
+	return nil
+}
+
+// RemoveThreadDir deletes threadID's thread directory and keeps its
+// registry record: the drift state a store is in when the directory is
+// lost.
+func RemoveThreadDir(dir, threadID string) error {
+	if err := os.RemoveAll(store.ThreadDir(store.PathsForHome(dir), threadID)); err != nil {
+		return fmt.Errorf("fileadaptertest: remove thread directory %s: %w", threadID, err)
+	}
+	return nil
+}
+
+// RepoPresent reports whether dir holds the store's repository directory.
+func RepoPresent(dir string) (bool, error) {
+	info, err := os.Stat(filepath.Join(dir, store.RepoDirName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("fileadaptertest: stat repository: %w", err)
+	}
+	return info.IsDir(), nil
+}
+
+// DailyHead returns the daily repository's HEAD commit.
+func DailyHead(ctx context.Context, dir string) (string, error) {
+	h, err := autogit.HeadHash(ctx, store.PathsForHome(dir), autogit.Daily)
+	if err != nil {
+		return "", fmt.Errorf("fileadaptertest: daily HEAD: %w", err)
+	}
+	return h, nil
+}
+
+// DailyHeadTurn returns the turn id the daily repository's HEAD commit
+// carries, "" when it carries none.
+func DailyHeadTurn(ctx context.Context, dir string) (string, error) {
+	turn, err := autogit.HeadTurn(ctx, store.PathsForHome(dir), autogit.Daily)
+	if err != nil {
+		return "", fmt.Errorf("fileadaptertest: daily HEAD turn: %w", err)
+	}
+	return turn, nil
+}
+
+// DailyParent returns the first parent of commit in the daily repository,
+// "" for a root commit.
+func DailyParent(ctx context.Context, dir, commit string) (string, error) {
+	parent, err := autogit.ParentCommitHash(ctx, store.PathsForHome(dir), autogit.Daily, commit)
+	if err != nil {
+		return "", fmt.Errorf("fileadaptertest: parent of %s: %w", commit, err)
+	}
+	return parent, nil
+}
+
 // DayIndex is the day index the store's day commits carry for instant t.
 func DayIndex(t time.Time) int {
 	return autogit.DayIndexOf(t)

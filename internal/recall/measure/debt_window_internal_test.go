@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/scoring"
-	"mempro/internal/store"
 )
 
 // TestRecall_DebtWindowCompleteness is the recall-completeness regression
@@ -30,25 +30,11 @@ import (
 // POST-FIX the bounded lexical debt pass (EngagedDebtWindow > 0) surfaces it,
 // closing the dead zone continuously.
 func TestRecall_DebtWindowCompleteness(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	ts := "2026-04-01T00:00:00Z"
 	rec := memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
-			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		},
-	}); err != nil {
-		t.Fatalf("seed thread: %v", err)
 	}
 
 	// Lay down more than the assembly window of excerpts so the oldest scroll
@@ -67,14 +53,10 @@ func TestRecall_DebtWindowCompleteness(t *testing.T) {
 			excerpts[turn] = fmt.Sprintf("turn %d generic filler content body number %d", turn, turn)
 		}
 	}
-	for turn, text := range excerpts {
-		if err := store.AppendThreadTurn(paths, "thr_1", turn, text); err != nil {
-			t.Fatalf("append turn %d: %v", turn, err)
-		}
-	}
+	SeedThread(t, ops, rec, excerpts)
 
 	emb := model.NewMockEmbedder()
-	s := &Service{ops: fileadapter.NewFileAdapter(paths), embedder: emb}
+	s := &Service{ops: ops, embedder: emb}
 
 	// Build the fine tier to represent the async-flush lag: it covers the
 	// in-window excerpts (turns 17..total) but NOT the debt window (turns
@@ -142,39 +124,25 @@ func TestRecall_DebtWindowCompleteness(t *testing.T) {
 // exactly as before this fix. A thread whose only matching content is in the
 // (here intentionally unscanned) debt window surfaces no intra hit.
 func TestRecall_NoDebtWindow_NoExtraPass(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	ts := "2026-04-01T00:00:00Z"
 	rec := memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
-			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		},
-	}); err != nil {
-		t.Fatalf("seed thread: %v", err)
-	}
 	const total = memops.ThreadTurnWindow + 16
 	const probeToken = "quasarxyz"
+	excerpts := make(map[int]string, total)
 	for turn := 1; turn <= total; turn++ {
 		text := fmt.Sprintf("turn %d generic filler %d", turn, turn)
 		if turn == 8 {
 			text = fmt.Sprintf("turn %d %s", turn, probeToken)
 		}
-		if err := store.AppendThreadTurn(paths, "thr_1", turn, text); err != nil {
-			t.Fatalf("append turn %d: %v", turn, err)
-		}
+		excerpts[turn] = text
 	}
+	SeedThread(t, ops, rec, excerpts)
 
-	s := &Service{ops: fileadapter.NewFileAdapter(paths), embedder: model.NewMockEmbedder()}
+	s := &Service{ops: ops, embedder: model.NewMockEmbedder()}
 	s.cur.Store(emptySnapshot()) // empty fine tier: nothing embedded
 
 	results, err := s.Recall(context.Background(), Request{

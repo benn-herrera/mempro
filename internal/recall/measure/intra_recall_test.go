@@ -8,7 +8,6 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 )
 
 // flushAndWait enqueues a re-index of threadID at the given dispatch
@@ -40,20 +39,12 @@ func flushAndWait(t *testing.T, svc *measure.Service, threadID string, dispatchT
 	return measure.Result{}
 }
 
-// seedThreadTurns seeds a thread whose body is laid down as distinct
-// per-turn excerpts (one block per "## Turn" heading), so the fine tier
-// has multiple chunks to retrieve from.
-func seedThreadTurns(t *testing.T, paths store.MemproPaths, id string, anchors []string, body string) {
-	t.Helper()
-	seedThread(t, paths, id, anchors, body)
-}
-
 // TestService_NilEmbedder_ByteIdenticalSymbolic is AC5/I7: a nil-embedder
 // Service produces exactly the symbolic-only Result stream — no embedding
 // or intra-thread hits, regardless of QueryText/Engaged being set.
 func TestService_NilEmbedder_ByteIdenticalSymbolic(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	seedThread(t, paths, "thr_1", []string{"alpha", "beta", "gamma", "delta"}, "alpha beta gamma delta")
+	ops, _ := newRecallHome(t)
+	seedThread(t, ops, "thr_1", []string{"alpha", "beta", "gamma", "delta"}, "alpha beta gamma delta\n")
 
 	svc := measure.NewService(ops, nil)
 	if err := svc.Prepare(context.Background()); err != nil {
@@ -92,13 +83,13 @@ func TestService_NilEmbedder_ByteIdenticalSymbolic(t *testing.T) {
 // snapshot (observable via a later Recall), and Close stops the goroutine
 // cleanly.
 func TestService_IndexerEnqueueSwap(t *testing.T) {
-	paths, ops := newRecallHome(t)
+	ops, _ := newRecallHome(t)
 	// Distinct per-turn content; an early turn (turn 1) is topically
 	// distinct from the rest, so a probe for it retrieves that chunk.
-	body := "## Turn 1\nquasar redshift spectroscopy luminosity\n\n" +
-		"## Turn 2\nglacier moraine sediment erosion\n\n" +
-		"## Turn 3\nenzyme catalysis substrate kinetics\n"
-	seedThreadTurns(t, paths, "thr_1", []string{"thr_1"}, body)
+	seedThread(t, ops, "thr_1", []string{"thr_1"},
+		"## Turn 1\nquasar redshift spectroscopy luminosity\n",
+		"## Turn 2\nglacier moraine sediment erosion\n",
+		"## Turn 3\nenzyme catalysis substrate kinetics\n")
 
 	svc := measure.NewService(ops, model.NewMockEmbedder())
 	if err := svc.Prepare(context.Background()); err != nil {
@@ -123,13 +114,13 @@ func TestService_IndexerEnqueueSwap(t *testing.T) {
 // when the thread is in Exclude (so it cannot appear via the coarse/
 // thread-level pass) — the bypass admits its chunks by ID.
 func TestService_EngagedBypassBelowCoarse(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	body := "## Turn 1\ntrefoil knot topology invariant chirality\n\n" +
-		"## Turn 2\nmonsoon humidity precipitation tropics\n\n" +
-		"## Turn 3\nledger reconciliation accrual depreciation\n"
-	seedThreadTurns(t, paths, "thr_eng", []string{"thr_eng"}, body)
+	ops, _ := newRecallHome(t)
+	seedThread(t, ops, "thr_eng", []string{"thr_eng"},
+		"## Turn 1\ntrefoil knot topology invariant chirality\n",
+		"## Turn 2\nmonsoon humidity precipitation tropics\n",
+		"## Turn 3\nledger reconciliation accrual depreciation\n")
 	// A second, unrelated thread so the coarse tier is non-trivial.
-	seedThread(t, paths, "thr_2", []string{"thr_2"}, "neutrino oscillation flavor lepton")
+	seedThread(t, ops, "thr_2", []string{"thr_2"}, "neutrino oscillation flavor lepton\n")
 
 	svc := measure.NewService(ops, model.NewMockEmbedder())
 	if err := svc.Prepare(context.Background()); err != nil {

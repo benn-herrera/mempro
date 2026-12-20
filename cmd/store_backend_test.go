@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"mempro/internal/memops/backend"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 )
 
 // builtBinary is the mempro binary `just build` writes; the just test
@@ -63,8 +63,8 @@ func TestInitWithoutBackendSettingCreatesGitStore(t *testing.T) {
 	if _, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "init", "--quiet"); err != nil {
 		t.Fatalf("init: %v\n%s", err, stderr)
 	}
-	if info, err := os.Stat(filepath.Join(home, fileadapter.RepoDir)); err != nil || !info.IsDir() {
-		t.Errorf("init with no backend setting made no git store at %s (stat err %v)", home, err)
+	if present, err := fileadaptertest.RepoPresent(home); err != nil || !present {
+		t.Errorf("init with no backend setting made no git store at %s (err %v)", home, err)
 	}
 }
 

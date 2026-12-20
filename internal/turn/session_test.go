@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -15,9 +14,9 @@ import (
 // LoadSession and asserts the working set was reconstructed from the
 // substrate rather than cold-starting empty.
 func TestLoadSessionRestoresWorkingSet(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	ops := fileadapter.NewFileAdapter(paths)
+	ops := home.ops
 
 	// Four new-topic turns. With Budget.BTopK defaulting to 3, the fourth
 	// turn overflows Layer B, demoting the oldest thread into Layer C —
@@ -69,10 +68,9 @@ func TestLoadSessionRestoresWorkingSet(t *testing.T) {
 // completed a turn yields an empty working set and no error — the
 // fresh-launch path.
 func TestLoadSessionFreshHome(t *testing.T) {
-	paths, meta := newTestHome(t)
-	ops := fileadapter.NewFileAdapter(paths)
+	home, meta := newTestHome(t)
 
-	state, err := LoadSession(context.Background(), ops, meta, nil)
+	state, err := LoadSession(context.Background(), home.ops, meta, nil)
 	if err != nil {
 		t.Fatalf("LoadSession on fresh home: %v", err)
 	}

@@ -6,34 +6,22 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // newLifecycleService builds a Service over an isolated home with one seeded
 // thread and a mock embedder (so Prepare starts the indexer goroutine).
 func newLifecycleService(t *testing.T) *Service {
 	t.Helper()
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	ts := "2026-04-01T00:00:00Z"
-	rec := memops.SpineRecord{
+	SeedThread(t, ops, memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{Meta: memops.ThreadMeta{
-		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
-		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}}); err != nil {
-		t.Fatalf("seed thread: %v", err)
-	}
-	return NewService(fileadapter.NewFileAdapter(paths), model.NewMockEmbedder())
+	}, nil)
+	return NewService(ops, model.NewMockEmbedder())
 }
 
 // TestEnqueueFlush_AfterClose is the guard that an enqueue arriving after

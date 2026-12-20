@@ -2,14 +2,16 @@ package measure
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/scoring"
-	"mempro/internal/store"
 )
 
 // countingMock wraps the deterministic MockEmbedder and tallies how many
@@ -45,50 +47,31 @@ func (c *countingMock) count() int {
 // per-turn excerpts, plus a Service over it whose indexer goroutine is NOT
 // started — the test drives processJob synchronously for deterministic
 // embed-count assertions (no goroutine timing, no cache). The Service has no
-// recall-cache dir (the in-memory fileadapter via NewService picks one up; we
-// bypass NewService's cache wiring by constructing the Service directly with
-// just ops+embedder), so processJob exercises only the snapshot path the bug
+// recall-cache dir (NewService wires one in from the store; we bypass
+// NewService's cache wiring by constructing the Service directly with just
+// ops+embedder), so processJob exercises only the snapshot path the bug
 // lives in.
-func flushHome(t *testing.T, emb model.Embedder, body string, excerpts map[int]string) (*Service, store.MemproPaths) {
+func flushHome(t *testing.T, emb model.Embedder, excerpts map[int]string) (*Service, memops.MemoryOps) {
 	t.Helper()
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	ts := "2026-04-01T00:00:00Z"
-	rec := memops.SpineRecord{
+	SeedThread(t, ops, memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
-			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		},
-		Body: body,
-	}); err != nil {
-		t.Fatalf("seed thread: %v", err)
-	}
-	appendExcerpts(t, paths, excerpts)
+	}, excerpts)
 
 	// Construct the Service directly (not NewService) so no vector cache is
 	// wired in: the test isolates the snapshot reuse path, and processJob is
-	// driven by hand rather than the goroutine. fileadapter is the only
-	// MemoryOps implementation.
-	s := &Service{ops: fileadapter.NewFileAdapter(paths), embedder: emb}
+	// driven by hand rather than the goroutine.
+	s := &Service{ops: ops, embedder: emb}
 	s.cur.Store(emptySnapshot())
-	return s, paths
+	return s, ops
 }
 
-func appendExcerpts(t *testing.T, paths store.MemproPaths, excerpts map[int]string) {
+func appendExcerpts(t *testing.T, ops memops.MemoryOps, excerpts map[int]string) {
 	t.Helper()
-	for turn, text := range excerpts {
-		if err := store.AppendThreadTurn(paths, "thr_1", turn, text); err != nil {
-			t.Fatalf("append turn %d: %v", turn, err)
-		}
+	for _, turn := range slices.Sorted(maps.Keys(excerpts)) {
+		WriteExcerpt(t, ops, "thr_1", turn, excerpts[turn])
 	}
 }
 
@@ -96,8 +79,7 @@ func appendExcerpts(t *testing.T, paths store.MemproPaths, excerpts map[int]stri
 // snapshot entry) embeds the body + every chunk — the from-scratch path.
 func TestProcessJob_FirstFlushEmbedsAll(t *testing.T) {
 	emb := newCountingMock()
-	body := "## Turn 1\nquasar redshift\n\n## Turn 2\nglacier moraine\n\n## Turn 3\nenzyme catalysis\n"
-	s, _ := flushHome(t, emb, body, map[int]string{
+	s, _ := flushHome(t, emb, map[int]string{
 		1: "quasar redshift",
 		2: "glacier moraine",
 		3: "enzyme catalysis",
@@ -121,8 +103,7 @@ func TestProcessJob_FirstFlushEmbedsAll(t *testing.T) {
 // The embed-count delta is the O(Δ), not O(thread), proof.
 func TestProcessJob_SecondFlushEmbedsOnlyDelta(t *testing.T) {
 	emb := newCountingMock()
-	body1 := "## Turn 1\nquasar redshift\n\n## Turn 2\nglacier moraine\n\n## Turn 3\nenzyme catalysis\n"
-	s, paths := flushHome(t, emb, body1, map[int]string{
+	s, ops := flushHome(t, emb, map[int]string{
 		1: "quasar redshift",
 		2: "glacier moraine",
 		3: "enzyme catalysis",
@@ -136,7 +117,7 @@ func TestProcessJob_SecondFlushEmbedsOnlyDelta(t *testing.T) {
 	}
 
 	// Append K=2 new turns (4, 5) and bump the watermark.
-	appendExcerpts(t, paths, map[int]string{
+	appendExcerpts(t, ops, map[int]string{
 		4: "plasma tokamak confinement",
 		5: "ledger accrual depreciation",
 	})
@@ -163,8 +144,7 @@ func TestProcessJob_SecondFlushEmbedsOnlyDelta(t *testing.T) {
 // result.
 func TestProcessJob_ReuseIsEquivalent(t *testing.T) {
 	emb := newCountingMock()
-	body := "## Turn 1\nquasar redshift\n\n## Turn 2\nglacier moraine\n\n## Turn 3\nenzyme catalysis\n"
-	s, paths := flushHome(t, emb, body, map[int]string{
+	s, ops := flushHome(t, emb, map[int]string{
 		1: "quasar redshift",
 		2: "glacier moraine",
 		3: "enzyme catalysis",
@@ -173,7 +153,7 @@ func TestProcessJob_ReuseIsEquivalent(t *testing.T) {
 	s.processJob(context.Background(), indexJob{threadID: "thr_1", dispatchTurncount: 3})
 	firstVecs := chunkVecByTurn(s.cur.Load().fine["thr_1"])
 
-	appendExcerpts(t, paths, map[int]string{4: "plasma tokamak confinement"})
+	appendExcerpts(t, ops, map[int]string{4: "plasma tokamak confinement"})
 	s.processJob(context.Background(), indexJob{threadID: "thr_1", dispatchTurncount: 4})
 	secondVecs := chunkVecByTurn(s.cur.Load().fine["thr_1"])
 
@@ -197,8 +177,7 @@ func TestProcessJob_ReuseIsEquivalent(t *testing.T) {
 // the unchanged sibling is reused.
 func TestProcessJob_ChangedChunkReEmbeds(t *testing.T) {
 	emb := newCountingMock()
-	body := "## Turn 1\nquasar redshift\n\n## Turn 2\nglacier moraine\n"
-	s, paths := flushHome(t, emb, body, map[int]string{
+	s, ops := flushHome(t, emb, map[int]string{
 		1: "quasar redshift",
 		2: "glacier moraine",
 	})
@@ -208,9 +187,7 @@ func TestProcessJob_ChangedChunkReEmbeds(t *testing.T) {
 	firstVecs := chunkVecByTurn(s.cur.Load().fine["thr_1"])
 
 	// Overwrite turn 2's excerpt text (same turn number, new content).
-	if err := store.AppendThreadTurn(paths, "thr_1", 2, "tropical monsoon precipitation"); err != nil {
-		t.Fatalf("rewrite turn 2: %v", err)
-	}
+	WriteExcerpt(t, ops, "thr_1", 2, "tropical monsoon precipitation")
 	s.processJob(context.Background(), indexJob{threadID: "thr_1", dispatchTurncount: 3})
 
 	// Delta: body (always) + turn-2 re-embed = 2. Turn 1 is reused.

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/recall/exact"
-	"mempro/internal/store"
 )
 
 // fakeSource is a deterministic in-memory excerptSource (no I/O) so the
@@ -193,20 +193,17 @@ func TestGrepThreads_MetadataMatch(t *testing.T) {
 }
 
 // TestGrepThreads_RealSubstrate exercises the primitive end-to-end over the
-// real file substrate via the fileadapter (which satisfies excerptSource),
-// proving the port wiring and that retained excerpts on disk are scanned.
+// real substrate through a port opened by memopstest (which satisfies
+// excerptSource), proving the port wiring and that retained excerpts in the
+// store are scanned.
 func TestGrepThreads_RealSubstrate(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	seedThreadWithTurns(t, paths, "thr_1", []string{
+	ops, _ := memopstest.Open(t, backend.Default)
+	seedThreadWithTurns(t, ops, "thr_1", []string{
 		"early on we chose quaternion math",
 		"a later turn, no keyword",
 		"back to quaternion details",
 	})
 
-	ops := fileadapter.NewFileAdapter(paths)
 	got, err := exact.GrepThreads(context.Background(), ops, []string{"thr_1"}, "quaternion", exact.Options{}, nil)
 	if err != nil {
 		t.Fatalf("GrepThreads: %v", err)
@@ -219,25 +216,23 @@ func TestGrepThreads_RealSubstrate(t *testing.T) {
 	}
 }
 
-func seedThreadWithTurns(t *testing.T, paths store.MemproPaths, id string, turns []string) {
+// seedThreadWithTurns writes thread id through the port, one excerpt per
+// turn in order, turn numbers from 1.
+func seedThreadWithTurns(t *testing.T, ops memops.MemoryOps, id string, turns []string) {
 	t.Helper()
+	ctx := context.Background()
 	ts := "2026-04-01T00:00:00Z"
-	rec := memops.SpineRecord{
-		ID: id, Project: "prj_1", Summary: id, State: memops.ThreadActive,
-		Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: len(turns),
-	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", id, err)
-	}
-	if err := store.SaveThreadFrontmatter(paths, id, memops.ThreadMeta{
-		ID: id, Project: "prj_1", Summary: id, State: memops.ThreadActive,
-		Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: len(turns),
-	}); err != nil {
-		t.Fatalf("seed frontmatter %s: %v", id, err)
-	}
 	for i, text := range turns {
-		if err := store.AppendThreadTurn(paths, id, i+1, text); err != nil {
-			t.Fatalf("append turn %d to %s: %v", i+1, id, err)
+		w := memopstest.SpineWrite(memops.SpineRecord{
+			ID: id, Project: "prj_1", Summary: id, State: memops.ThreadActive,
+			Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: i + 1,
+		}, text)
+		write := ops.EngageThread
+		if i == 0 {
+			write = ops.CreateThread
+		}
+		if err := write(ctx, w); err != nil {
+			t.Fatalf("write turn %d of %s: %v", i+1, id, err)
 		}
 	}
 }

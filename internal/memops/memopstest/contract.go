@@ -42,6 +42,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("ArchiveAndRestore", func(t *testing.T) { archiveAndRestore(t, b) })
 	t.Run("TornTurn", func(t *testing.T) { tornTurn(t, b) })
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
+	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
@@ -442,6 +443,74 @@ func committedTurn(t *testing.T, b Backend) {
 	}
 	if !rep.Quiet() || rep.PreservedTurn != "" {
 		t.Errorf("Reconcile after a committed turn reported a repair: %+v", rep)
+	}
+}
+
+// inProcessRecovery: a turn that writes a new project and a thread and is
+// never committed is rolled back by Reconcile on the same open store, and
+// the next turn commits cleanly with only its own write. Fails on an
+// adapter whose Reconcile leaves the rolled-back turn's write scope open,
+// so the next commit stages paths the reset removed.
+func inProcessRecovery(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	ops, _ := Open(t, b.Name)
+
+	const tornID, nextID = "torn-turn", "next-turn"
+	if err := ops.JournalTurn(ctx, tornID, memops.TurnContentPrompt, []byte("prompt "+tornID)); err != nil {
+		t.Fatalf("JournalTurn %s: %v", tornID, err)
+	}
+	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(t.TempDir(), "torn")})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject: %v", err)
+	}
+	if res.Step != memops.StepCreated {
+		t.Fatalf("ResolveActiveProject step %v, want a created project", res.Step)
+	}
+	tornThread, err := ops.NextThreadID(ctx)
+	if err != nil {
+		t.Fatalf("NextThreadID: %v", err)
+	}
+	if err := ops.CreateThread(ctx, threadWrite(tornThread, res.Project.ID, 1, "written in "+tornID)); err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	if _, err := ops.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+
+	_, _, id := turnWrite(t, ops, nextID)
+	if err := ops.CommitTurn(ctx, nextID, "contract"); err != nil {
+		t.Fatalf("CommitTurn after in-process Reconcile: %v", err)
+	}
+	// The rolled-back turn's ids are free again after the reset, so its
+	// writes are told apart by what they hold, not by id.
+	metas, err := ops.ListProjects(ctx)
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	for _, m := range metas {
+		if m.CurrentRootPath == res.Project.CurrentRootPath {
+			t.Errorf("rolled-back turn's project %s (%s) is present", m.ID, m.CurrentRootPath)
+		}
+	}
+	recs, err := ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	var excerpts []string
+	for _, r := range recs {
+		es, err := ops.LoadThreadExcerpts(ctx, r.ID)
+		if err != nil {
+			t.Fatalf("LoadThreadExcerpts %s: %v", r.ID, err)
+		}
+		excerpts = append(excerpts, excerptTexts(es)...)
+	}
+	if !slices.Contains(excerpts, "written in "+nextID) {
+		t.Errorf("committed turn's thread %s excerpt missing; store holds %q", id, excerpts)
+	}
+	if slices.Contains(excerpts, "written in "+tornID) {
+		t.Errorf("rolled-back turn's excerpt is present; store holds %q", excerpts)
 	}
 }
 

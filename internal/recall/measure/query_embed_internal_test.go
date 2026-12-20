@@ -6,9 +6,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // queryRecorder embeds through the mock and records each query text.
@@ -25,12 +25,9 @@ func (r *queryRecorder) EmbedQuery(ctx context.Context, texts []string) ([][]flo
 // TestQueryEmbedKeepsNewestText fails when an over-cap query loses its
 // newest text or is cut inside a rune.
 func TestQueryEmbedKeepsNewestText(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	emb := &queryRecorder{MockEmbedder: *model.NewMockEmbedder()}
-	svc := NewService(fileadapter.NewFileAdapter(paths), emb)
+	svc := NewService(ops, emb)
 
 	const newest = "the newest delta."
 	query := strings.Repeat("é", maxQueryEmbedChars) + newest

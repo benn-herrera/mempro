@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -57,14 +56,14 @@ func TestInferenceTelemetryEvent(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
+			home, meta := newTestHome(t)
 			pinClock(t, time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC))
 
 			mock := model.NewScriptedMock([]model.Response{{
 				Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello world.",
 				Usage:   tc.usage,
 			}})
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+			state := NewState(home.ops, meta, mock)
 
 			_, info, err := RunWithInfo(context.Background(), state, nil, "hi", &bytes.Buffer{})
 			if err != nil {
@@ -74,7 +73,7 @@ func TestInferenceTelemetryEvent(t *testing.T) {
 				t.Errorf("TurnInfo.Telemetry = %+v; want %+v", info.Telemetry, tc.usage.Telemetry)
 			}
 
-			logged := readArchivalEventLog(t, paths)
+			logged := readArchivalEventLog(t, home)
 			if len(tc.want) == 0 {
 				if strings.Contains(logged, event) {
 					t.Errorf("%s emitted with no telemetry on the wire:\n%s", event, logged)

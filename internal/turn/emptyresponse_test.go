@@ -17,10 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // TestRunEmptyResponseRepromptRecovers — stage 1 on a conversational turn:
@@ -28,14 +27,14 @@ import (
 // prompt.EmptyResponseReminder appended; the second response proceeds
 // normally and no persistent-empty forensic line is emitted.
 func TestRunEmptyResponseRepromptRecovers(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "", FinishReason: "stop"},
 		{Content: "Recovered content, no tag."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "hello", io.Discard)
@@ -56,7 +55,7 @@ func TestRunEmptyResponseRepromptRecovers(t *testing.T) {
 		t.Errorf("body: %q; want the recovered second response", body)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.re-prompt cause=empty-response") {
 		t.Errorf("log missing empty-response re-prompt line:\n%s", logBody)
 	}
@@ -73,15 +72,15 @@ func TestRunEmptyResponseRepromptRecovers(t *testing.T) {
 // the most recently engaged Layer-B thread, the excerpt's agent section is
 // honestly empty, and both forensic lines carry cause=empty-response.
 func TestRunEmptyResponsePersistentBindingOwnerDefault(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "", FinishReason: "stop"},
 		{Content: "", FinishReason: "stop"},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_42"}
 	pinClock(t, time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC))
 
@@ -99,17 +98,17 @@ func TestRunEmptyResponsePersistentBindingOwnerDefault(t *testing.T) {
 
 	// Owner-default bound the turn: thr_42 owns (excerpt + turn_count++)
 	// and the tracked-file store carries the edit.
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2 (seed 1 + owner-defaulted turn)", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/e.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/e.go"); !ok {
 		t.Error("tracked-file store missing src/e.go on default owner thr_42")
 	}
 	// The excerpt's agent section is EMPTY — the honest record of a model
 	// that produced nothing (fabricated content would forge the history).
-	threadBody, err := store.ReadThreadBody(paths, "thr_42", 1<<20)
+	threadBody, err := loadThreadBody(home.ops, "thr_42")
 	if err != nil {
-		t.Fatalf("ReadThreadBody: %v", err)
+		t.Fatalf("LoadThread: %v", err)
 	}
 	if !strings.Contains(threadBody, "**user:** edit it") {
 		t.Errorf("excerpt missing the user prompt:\n%s", threadBody)
@@ -120,7 +119,7 @@ func TestRunEmptyResponsePersistentBindingOwnerDefault(t *testing.T) {
 		t.Errorf("excerpt agent section must be empty for a persistent-empty response, got %q", got)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	want := "thread.tag-defaulted thr=thr_42 cause=empty-response reprompted=yes"
 	if !strings.Contains(logBody, want) {
 		t.Errorf("log missing %q:\n%s", want, logBody)
@@ -139,14 +138,14 @@ func TestRunEmptyResponsePersistentBindingOwnerDefault(t *testing.T) {
 // owner-default), and system.empty-response keeps the blank turn
 // forensically visible — the user sees nothing for it.
 func TestRunEmptyResponsePersistentConversational(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "", FinishReason: "stop"},
 		{Content: "", FinishReason: "stop"},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "hello", io.Discard)
@@ -159,7 +158,7 @@ func TestRunEmptyResponsePersistentConversational(t *testing.T) {
 	if got := len(mock.Calls()); got != 2 {
 		t.Fatalf("mock call count: got %d want 2 (one re-prompt, then accept the empty)", got)
 	}
-	records, err := store.ReadSpine(paths.Spine)
+	records, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
@@ -167,7 +166,7 @@ func TestRunEmptyResponsePersistentConversational(t *testing.T) {
 		t.Errorf("spine must not advance on a persistent-empty conversational turn; got %d records", len(records))
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.re-prompt cause=empty-response") {
 		t.Errorf("log missing empty-response re-prompt line:\n%s", logBody)
 	}
@@ -186,8 +185,8 @@ func TestRunEmptyResponsePersistentConversational(t *testing.T) {
 // buffered edits (→ missing-tag re-prompt), response 4 drains and binds.
 // Four streams total, all three causes spent once, no owner-default.
 func TestRunEmptyThenFetchThenTagRepromptAllCausesCapped(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "", FinishReason: "stop"},                // empty-response re-prompt
@@ -196,7 +195,7 @@ func TestRunEmptyThenFetchThenTagRepromptAllCausesCapped(t *testing.T) {
 		{Content: "*topic: thr_42 [a, b, c, d]*\nFOURTH."}, // binds
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	// thr_42 NOT in ActiveThreads: response 2's tag triggers the fetch.
 	pinClock(t, time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC))
 
@@ -221,7 +220,7 @@ func TestRunEmptyThenFetchThenTagRepromptAllCausesCapped(t *testing.T) {
 		t.Error("final request missing TopicTagReminder")
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	for _, cause := range []string{"cause=empty-response", "cause=missing-thread", "cause=missing-tag"} {
 		if !strings.Contains(logBody, "topic.re-prompt "+cause) {
 			t.Errorf("log missing re-prompt line for %s:\n%s", cause, logBody)
@@ -230,10 +229,10 @@ func TestRunEmptyThenFetchThenTagRepromptAllCausesCapped(t *testing.T) {
 	if strings.Contains(logBody, "tag-defaulted") {
 		t.Errorf("owner-default must not fire when the tag recovered:\n%s", logBody)
 	}
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/g.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/g.go"); !ok {
 		t.Error("tracked-file store missing src/g.go on thr_42")
 	}
 }

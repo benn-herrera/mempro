@@ -3,36 +3,17 @@ package turn
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
 )
 
-func newChainHome(t *testing.T) (store.MemproPaths, memops.ProjectMeta) {
-	t.Helper()
-	tmp := t.TempDir()
-	paths := store.PathsForHome(tmp)
-	for _, dir := range []string{paths.ThreadsDir, paths.ProjectsDir, paths.LogsDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", dir, err)
-		}
-	}
-	if err := store.WriteSpine(paths.Spine, nil); err != nil {
-		t.Fatalf("write spine: %v", err)
-	}
-	meta := memops.ProjectMeta{ID: "prj_1", Name: "alpha", CurrentRootPath: tmp}
-	if err := store.SaveProjectMeta(paths, meta); err != nil {
-		t.Fatalf("save meta: %v", err)
-	}
-	return paths, meta
-}
-
 func TestChainExtractsUserHashTags(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "user.prompt",
@@ -55,8 +36,8 @@ func TestChainExtractsUserHashTags(t *testing.T) {
 }
 
 func TestChainExtractsModelTopicTag(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "model.response",
@@ -77,8 +58,8 @@ func TestChainExtractsModelTopicTag(t *testing.T) {
 }
 
 func TestChainTopicTagAbsentIsNonFatal(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "model.response",
 		Content: "no topic tag here",
@@ -107,10 +88,10 @@ func TestChainTopicTagAbsentIsNonFatal(t *testing.T) {
 // implemented, delete or invert this test as part of that change — its
 // failure is the signal, not a bug.
 func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
-	spineBefore, err := store.ReadSpine(paths.Spine)
+	spineBefore, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine before: %v", err)
 	}
@@ -128,7 +109,7 @@ func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 
 	// Contract 1: the chain's Step-4 no-op must not mutate persistent
 	// engagement state. Eviction would surface as spine churn.
-	spineAfter, err := store.ReadSpine(paths.Spine)
+	spineAfter, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine after: %v", err)
 	}
@@ -139,7 +120,7 @@ func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 	}
 
 	// Contract 2: no eviction/truncation event was logged by the chain.
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -147,7 +128,7 @@ func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(paths.LogsDir + string(os.PathSeparator) + e.Name())
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
@@ -162,20 +143,21 @@ func TestBudgetCheckIsExplicitNoOpV01(t *testing.T) {
 }
 
 func TestChainLogsContextModified(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	if err := onContextDelta(context.Background(), state, Delta{Source: "user.prompt", Content: "hello"}); err != nil {
 		t.Fatalf("onContextDelta: %v", err)
 	}
-	// Find the log file (we don't pin a clock, so any *.log file under LogsDir works).
-	entries, err := os.ReadDir(paths.LogsDir)
+	// Find the log file (we don't pin a clock, so any *.log file in the
+	// event-log directory works).
+	logs, err := filepath.Glob(filepath.Join(eventlog.Dir(home.dir), "*.log"))
 	if err != nil {
-		t.Fatalf("read logs dir: %v", err)
+		t.Fatalf("glob logs: %v", err)
 	}
-	if len(entries) != 1 {
-		t.Fatalf("expected 1 log file, got %d", len(entries))
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log file, got %d", len(logs))
 	}
-	data, err := os.ReadFile(paths.LogsDir + string(os.PathSeparator) + entries[0].Name())
+	data, err := os.ReadFile(logs[0])
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}

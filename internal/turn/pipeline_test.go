@@ -10,13 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/autogit"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/model"
 	"mempro/internal/opstate"
-	"mempro/internal/recovery"
-	"mempro/internal/store"
 )
 
 // Crash-stability turn-pipeline tests: journal-before-
@@ -117,11 +114,11 @@ func assertOrdered(t *testing.T, calls []string, tokens ...string) {
 // journaled BEFORE any canonical write, and CommitTurn lands after the
 // canonical writes.
 func TestPipeline_JournalModelCommitOrdering(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	var calls []string
-	rec := &opsRecorder{MemoryOps: fileadapter.NewFileAdapter(paths), calls: &calls}
+	rec := &opsRecorder{MemoryOps: home.ops, calls: &calls}
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
 	})
@@ -135,10 +132,10 @@ func TestPipeline_JournalModelCommitOrdering(t *testing.T) {
 		"journal:prompt", "consult", "journal:response", "canonical:create", "commit-turn")
 
 	// Post-conditions of a committed turn: marker cleared, journal empty.
-	if _, present, err := store.ReadMarker(paths); err != nil || present {
+	if present, err := fileadaptertest.OpMarkerPresent(home.dir); err != nil || present {
 		t.Fatalf("marker after committed turn: present=%v err=%v", present, err)
 	}
-	if recs, torn, err := opstate.ScanJournal(paths.TurnJournal); err != nil || torn != 0 || len(recs) != 0 {
+	if recs, torn, err := opstate.ScanJournal(fileadaptertest.TurnJournal(home.dir)); err != nil || torn != 0 || len(recs) != 0 {
 		t.Fatalf("journal after committed turn: records=%d torn=%d err=%v", len(recs), torn, err)
 	}
 }
@@ -157,12 +154,12 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 		{"response", memops.TurnContentResponse, "journal response"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
+			home, meta := newTestHome(t)
 			pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 			var calls []string
 			rec := &opsRecorder{
-				MemoryOps:       fileadapter.NewFileAdapter(paths),
+				MemoryOps:       home.ops,
 				calls:           &calls,
 				failJournalKind: tc.kind,
 			}
@@ -171,9 +168,9 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 			})
 			state := NewState(rec, meta, mock)
 
-			headBefore, herr := autogit.HeadHash(context.Background(), paths, autogit.Daily)
+			headBefore, herr := fileadaptertest.DailyHead(context.Background(), home.dir)
 			if herr != nil {
-				t.Fatalf("HeadHash: %v", herr)
+				t.Fatal(herr)
 			}
 
 			_, err := Run(context.Background(), state, "doomed prompt", io.Discard)
@@ -185,23 +182,23 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 			if i := indexOf(calls, "canonical:create"); i >= 0 {
 				t.Fatalf("canonical write after journal failure: %v", calls)
 			}
-			recs, rerr := store.ReadSpine(paths.Spine)
+			recs, rerr := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 			if rerr != nil {
-				t.Fatalf("ReadSpine: %v", rerr)
+				t.Fatalf("ListThreads: %v", rerr)
 			}
 			if len(recs) != 0 {
 				t.Fatalf("spine has %d records after aborted turn, want 0", len(recs))
 			}
 			// The scope was released: no marker survives to wedge the next turn.
-			if _, present, merr := store.ReadMarker(paths); merr != nil || present {
+			if present, merr := fileadaptertest.OpMarkerPresent(home.dir); merr != nil || present {
 				t.Fatalf("marker after pre-canonical abort: present=%v err=%v", present, merr)
 			}
 			// And released WITHOUT a commit (R3 review F3): the tree is at
 			// most logs-dirty, so a commit-per-abort would be pure churn
 			// under a provider-outage retry loop.
-			headAfter, herr := autogit.HeadHash(context.Background(), paths, autogit.Daily)
+			headAfter, herr := fileadaptertest.DailyHead(context.Background(), home.dir)
 			if herr != nil {
-				t.Fatalf("HeadHash: %v", herr)
+				t.Fatal(herr)
 			}
 			if headAfter != headBefore {
 				t.Fatalf("aborted-turn release minted a commit: %s → %s", headBefore, headAfter)
@@ -217,10 +214,10 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 // (cell 4), preserves the journaled bytes as a surfaced artifact, and a
 // fresh session continues cleanly on the repaired substrate.
 func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 	var calls []string
 	rec := &opsRecorder{MemoryOps: adapter, calls: &calls, failCommit: true}
 	mock := model.NewScriptedMock([]model.Response{
@@ -236,7 +233,7 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	// The scope is LEFT OPEN (the journal is not truncated — never
 	// half-release) and the canonical writes sit uncommitted — exactly
 	// the cell-4 torn-turn shape.
-	owner, inFlight, jerr := opstate.JournalOwner(paths.TurnJournal)
+	owner, inFlight, jerr := opstate.JournalOwner(fileadaptertest.TurnJournal(home.dir))
 	if jerr != nil || !inFlight || owner == "" {
 		t.Fatalf("scope after commit failure: owner=%q inFlight=%v err=%v (want an in-flight turn)", owner, inFlight, jerr)
 	}
@@ -265,10 +262,10 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 		}
 	}
 	// The torn turn was rolled back: ≤1 turn lost, spine back to empty.
-	if recs, serr := store.ReadSpine(paths.Spine); serr != nil || len(recs) != 0 {
+	if recs, serr := adapter.ListThreads(context.Background(), memops.ThreadFilter{}); serr != nil || len(recs) != 0 {
 		t.Fatalf("spine after recovery: %d records err=%v, want 0", len(recs), serr)
 	}
-	if _, inFlight, jerr := opstate.JournalOwner(paths.TurnJournal); jerr != nil || inFlight {
+	if _, inFlight, jerr := opstate.JournalOwner(fileadaptertest.TurnJournal(home.dir)); jerr != nil || inFlight {
 		t.Fatalf("scope after recovery: inFlight=%v err=%v", inFlight, jerr)
 	}
 
@@ -282,9 +279,9 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 	if rerr2 != nil {
 		t.Fatalf("post-recovery Run: %v", rerr2)
 	}
-	headTurn, herr := autogit.HeadTurn(context.Background(), paths, autogit.Daily)
+	headTurn, herr := fileadaptertest.DailyHeadTurn(context.Background(), home.dir)
 	if herr != nil {
-		t.Fatalf("HeadTurn: %v", herr)
+		t.Fatal(herr)
 	}
 	if headTurn != info.TurnID || info.TurnID == "" {
 		t.Fatalf("post-recovery HEAD trailer %q != turn id %q", headTurn, info.TurnID)
@@ -295,12 +292,12 @@ func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
 // Mempro-Turn trailer matching TurnInfo.TurnID, and CommitDuration is
 // a real measurement.
 func TestPipeline_TrailerAndInfo(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 
 	_, info, err := RunWithInfo(context.Background(), state, nil, "hi", io.Discard)
 	if err != nil {
@@ -309,9 +306,9 @@ func TestPipeline_TrailerAndInfo(t *testing.T) {
 	if info.TurnID == "" {
 		t.Fatalf("TurnInfo.TurnID empty")
 	}
-	headTurn, herr := autogit.HeadTurn(context.Background(), paths, autogit.Daily)
+	headTurn, herr := fileadaptertest.DailyHeadTurn(context.Background(), home.dir)
 	if herr != nil {
-		t.Fatalf("HeadTurn: %v", herr)
+		t.Fatal(herr)
 	}
 	if headTurn != info.TurnID {
 		t.Fatalf("HEAD trailer %q != TurnInfo.TurnID %q", headTurn, info.TurnID)
@@ -328,17 +325,17 @@ func TestPipeline_TrailerAndInfo(t *testing.T) {
 // op=barrier scope by the time Run returns.
 func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	// Push the spine over the archival high-water mark with retired
 	// threads so the barrier's B1 drain fires.
 	for i := 0; i < memops.ArchiveHighWater+5; i++ {
-		seedArchivalThread(t, paths, meta.ID, fmt.Sprintf("thr_%d", i+1),
+		seedArchivalThread(t, home, meta.ID, fmt.Sprintf("thr_%d", i+1),
 			memops.ThreadResolved, monotonicTS(i))
 	}
 
 	var calls []string
-	rec := &opsRecorder{MemoryOps: fileadapter.NewFileAdapter(paths), calls: &calls}
+	rec := &opsRecorder{MemoryOps: home.ops, calls: &calls}
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "plain reply, no topic tag"},
 	})
@@ -354,12 +351,12 @@ func TestPipeline_BarrierRunsBeforeTurnScope(t *testing.T) {
 
 	// The barrier ran, drained, and released its op=barrier scope; no
 	// marker of any kind survives the turn.
-	if _, present, err := store.ReadMarker(paths); err != nil || present {
+	if present, err := fileadaptertest.OpMarkerPresent(home.dir); err != nil || present {
 		t.Fatalf("marker after barrier turn: present=%v err=%v", present, err)
 	}
-	recs, err := store.ReadSpine(paths.Spine)
+	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
-		t.Fatalf("ReadSpine: %v", err)
+		t.Fatalf("ListThreads: %v", err)
 	}
 	if len(recs) > memops.ArchiveHighWater {
 		t.Fatalf("spine not drained: %d records (high water %d)", len(recs), memops.ArchiveHighWater)
@@ -401,9 +398,9 @@ func TestTurnID_DistinctUnderPinnedTimeline(t *testing.T) {
 // crash as cell 6 — nothing landed, journal preserved — never cell 5,
 // which would truncate the journal as redundant and lose the prompt.
 func TestTurnID_CrossSessionCrashLandsCell6NotCell5(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 
 	// Session 1: one committed turn; HEADTURN = its id.
 	mock := model.NewScriptedMock([]model.Response{
@@ -426,8 +423,8 @@ func TestTurnID_CrossSessionCrashLandsCell6NotCell5(t *testing.T) {
 	// Crash shape: journaled prompt for session 2's turn (the in-flight
 	// signal), clean tree (killed during the model call) — the cell-6
 	// observables.
-	if err := opstate.AppendJournal(paths.TurnJournal, id2, opstate.JournalPrompt, []byte("session two prompt")); err != nil {
-		t.Fatalf("AppendJournal: %v", err)
+	if err := adapter.JournalTurn(context.Background(), id2, memops.TurnContentPrompt, []byte("session two prompt")); err != nil {
+		t.Fatalf("JournalTurn: %v", err)
 	}
 
 	rep, err := adapter.Reconcile(context.Background())
@@ -435,10 +432,10 @@ func TestTurnID_CrossSessionCrashLandsCell6NotCell5(t *testing.T) {
 		t.Fatalf("Reconcile: %v", err)
 	}
 	cells := strings.Join(rep.CellsHit, ",")
-	if !strings.Contains(cells, recovery.Cell6TurnNoWrites) {
-		t.Errorf("cells = %s, want %s", cells, recovery.Cell6TurnNoWrites)
+	if !strings.Contains(cells, fileadaptertest.CellTurnNoWrites) {
+		t.Errorf("cells = %s, want %s", cells, fileadaptertest.CellTurnNoWrites)
 	}
-	if strings.Contains(cells, recovery.Cell5TurnCommitted) {
+	if strings.Contains(cells, fileadaptertest.CellTurnCommitted) {
 		t.Errorf("cells = %s: cell-5 misclassification would truncate an unpreserved journal", cells)
 	}
 	if rep.PreservedContentPath == "" {

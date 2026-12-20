@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
 )
@@ -176,7 +177,7 @@ func (h *harness) turn(n int, text string) time.Duration {
 // logLines returns the store's event-log lines holding substr.
 func (h *harness) logLines(substr string) []string {
 	h.t.Helper()
-	files, err := filepath.Glob(filepath.Join(h.paths.LogsDir, "*.log"))
+	files, err := filepath.Glob(filepath.Join(eventlog.Dir(h.storeDir), "*.log"))
 	if err != nil {
 		h.t.Fatal(err)
 	}

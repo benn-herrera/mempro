@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -17,7 +16,7 @@ import (
 // fully-assembled request must reach the caller without re-derivation. The
 // value flows through honestly — no special-casing of the mock path.
 func TestRunWithInfoSurfacesPromptTokens(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	const wantTokens = 4242
 	mock := model.NewScriptedMock([]model.Response{
@@ -27,7 +26,7 @@ func TestRunWithInfoSurfacesPromptTokens(t *testing.T) {
 		},
 	})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	var out bytes.Buffer
@@ -47,7 +46,7 @@ func TestRunWithInfoSurfacesPromptTokens(t *testing.T) {
 // existing RunWithDeltas entry point still returns exactly (body, err) and
 // compiles unchanged for callers that do not need the per-turn measurements.
 func TestRunWithDeltasDropsTurnInfo(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{
@@ -56,7 +55,7 @@ func TestRunWithDeltasDropsTurnInfo(t *testing.T) {
 		},
 	})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	// Two-value form must compile and run; this is the compile-time guard

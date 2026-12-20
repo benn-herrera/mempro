@@ -9,11 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // A topic tag naming a nonexistent thread
@@ -25,9 +24,9 @@ import (
 // assignment is a runtime decision).
 
 // assertNoThread fails if thrID has a spine record.
-func assertNoThread(t *testing.T, paths store.MemproPaths, thrID string) {
+func assertNoThread(t *testing.T, home testHome, thrID string) {
 	t.Helper()
-	_, found, err := store.FindSpineRecord(paths, thrID)
+	_, found, err := home.ops.FindThread(context.Background(), thrID)
 	if err != nil {
 		t.Fatalf("find %s: %v", thrID, err)
 	}
@@ -52,14 +51,14 @@ func assertNotMember(t *testing.T, what string, list []string, thrID string) {
 // valid thr_2 owns instead, and thr_1 never reaches ActiveThreads or the
 // persisted working set.
 func TestPhantomOwnerFallsBackToValidEngaged(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, meta.ID, "thr_2", 3, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_2", 3, anchors)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_1, thr_2 [alpha, beta, gamma, delta]*\nPhantom-owner reply."},
 	})
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 	state := NewState(adapter, meta, mock)
 	state.ActiveThreads = []string{"thr_2"} // suppress mid-turn fetch for the valid thread
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
@@ -69,20 +68,20 @@ func TestPhantomOwnerFallsBackToValidEngaged(t *testing.T) {
 	}
 
 	// Fallback owner thr_2: turn_count 3 → 4, excerpt appended.
-	owner, found, err := store.FindSpineRecord(paths, "thr_2")
+	owner, found, err := home.ops.FindThread(context.Background(), "thr_2")
 	if err != nil || !found {
 		t.Fatalf("find thr_2: %v found=%v", err, found)
 	}
 	if owner.TurnCount != 4 {
 		t.Errorf("fallback owner turn_count: got %d want 4", owner.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 2 {
+	if got := turnFileCount(t, home, "thr_2"); got != 2 {
 		t.Errorf("fallback owner turn files: got %d want 2 (seed + this turn)", got)
 	}
 
 	// The phantom is nowhere: no spine record, no working-set membership,
 	// no persisted membership.
-	assertNoThread(t, paths, "thr_1")
+	assertNoThread(t, home, "thr_1")
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_1")
 	assertNotMember(t, "DormantThreads", state.DormantThreads, "thr_1")
 	active, dormant, err := adapter.LoadWorkingSet(context.Background())
@@ -99,11 +98,11 @@ func TestPhantomOwnerFallsBackToValidEngaged(t *testing.T) {
 // turn_count 1, description from the prompt — and the phantom
 // never persists anywhere.
 func TestPhantomOwnerNoValidCreatesNewThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_5 [foo, bar, baz, qux]*\nPhantom-only reply."},
 	})
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 	state := NewState(adapter, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
@@ -114,7 +113,7 @@ func TestPhantomOwnerNoValidCreatesNewThread(t *testing.T) {
 
 	// Fallback-created thread owns the turn: excerpt, turn_count 1,
 	// description from the prompt.
-	rec, found, err := store.FindSpineRecord(paths, "thr_1")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
 		t.Fatalf("find fallback thread thr_1: %v found=%v", err, found)
 	}
@@ -124,11 +123,11 @@ func TestPhantomOwnerNoValidCreatesNewThread(t *testing.T) {
 	if rec.Description != utterance {
 		t.Errorf("fallback thread Description: got %q want %q", rec.Description, utterance)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("fallback thread turn files: got %d want 1 (excerpt never dropped)", got)
 	}
 
-	assertNoThread(t, paths, "thr_5")
+	assertNoThread(t, home, "thr_5")
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_5")
 	active, dormant, err := adapter.LoadWorkingSet(context.Background())
 	if err != nil {
@@ -143,14 +142,14 @@ func TestPhantomOwnerNoValidCreatesNewThread(t *testing.T) {
 // record, no ActiveThreads entry, no persisted membership, and no
 // fallback thread is created.
 func TestPhantomNonOwnerDropped(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, meta.ID, "thr_1", 5, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_1", 5, anchors)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_1, thr_9 [alpha, beta, gamma, delta]*\nNon-owner phantom reply."},
 	})
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 	state := NewState(adapter, meta, mock)
 	state.ActiveThreads = []string{"thr_1"}
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
@@ -159,17 +158,17 @@ func TestPhantomNonOwnerDropped(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	owner, _, _ := store.FindSpineRecord(paths, "thr_1")
+	owner, _, _ := home.ops.FindThread(context.Background(), "thr_1")
 	if owner.TurnCount != 6 {
 		t.Errorf("owner turn_count: got %d want 6", owner.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 2 {
+	if got := turnFileCount(t, home, "thr_1"); got != 2 {
 		t.Errorf("owner turn files: got %d want 2", got)
 	}
 
-	assertNoThread(t, paths, "thr_9")
+	assertNoThread(t, home, "thr_9")
 	// No fallback thread either — the owner was valid.
-	assertNoThread(t, paths, "thr_2")
+	assertNoThread(t, home, "thr_2")
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_9")
 	active, dormant, err := adapter.LoadWorkingSet(context.Background())
 	if err != nil {
@@ -184,12 +183,12 @@ func TestPhantomNonOwnerDropped(t *testing.T) {
 // Driven through closeTurnAndUpdateEngagement directly so the assertion
 // targets the engagement path itself (the mid-turn fetch is out of scope).
 func TestCrossProjectOwnerFallsBackToValidEngaged(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, "prj_other", "thr_1", 8, anchors)
-	seedActiveThread(t, paths, meta.ID, "thr_2", 3, anchors)
+	seedActiveThread(t, home, "prj_other", "thr_1", 8, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_2", 3, anchors)
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.TurnNumber = 7
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.coalesce.addThread("thr_1")
@@ -200,24 +199,24 @@ func TestCrossProjectOwnerFallsBackToValidEngaged(t *testing.T) {
 	}
 
 	// Valid thr_2 owns: turn_count 3 → 4, excerpt appended.
-	owner, _, _ := store.FindSpineRecord(paths, "thr_2")
+	owner, _, _ := home.ops.FindThread(context.Background(), "thr_2")
 	if owner.TurnCount != 4 {
 		t.Errorf("fallback owner turn_count: got %d want 4", owner.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 2 {
+	if got := turnFileCount(t, home, "thr_2"); got != 2 {
 		t.Errorf("fallback owner turn files: got %d want 2", got)
 	}
 
 	// The declined cross-project record is untouched: no count bump, no
 	// excerpt, recency unchanged.
-	other, _, _ := store.FindSpineRecord(paths, "thr_1")
+	other, _, _ := home.ops.FindThread(context.Background(), "thr_1")
 	if other.TurnCount != 8 {
 		t.Errorf("cross-project turn_count: got %d want 8 (untouched)", other.TurnCount)
 	}
 	if other.LastEngaged != "2026-04-01T00:00:00Z" {
 		t.Errorf("cross-project last_engaged mutated: got %q", other.LastEngaged)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("cross-project turn files: got %d want 1 (seed only)", got)
 	}
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_1")
@@ -229,11 +228,11 @@ func TestCrossProjectOwnerFallsBackToValidEngaged(t *testing.T) {
 // the ACTIVE project owns the turn; the other project's record is never
 // mutated.
 func TestCrossProjectOwnerNoValidCreatesNewThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, "prj_other", "thr_1", 8, anchors)
+	seedActiveThread(t, home, "prj_other", "thr_1", 8, anchors)
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.TurnNumber = 4
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.coalesce.addThread("thr_1")
@@ -244,7 +243,7 @@ func TestCrossProjectOwnerNoValidCreatesNewThread(t *testing.T) {
 	}
 
 	// NextThreadID scans the full spine, so the fallback thread is thr_2.
-	rec, found, err := store.FindSpineRecord(paths, "thr_2")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_2")
 	if err != nil || !found {
 		t.Fatalf("find fallback thread thr_2: %v found=%v", err, found)
 	}
@@ -257,15 +256,15 @@ func TestCrossProjectOwnerNoValidCreatesNewThread(t *testing.T) {
 	if rec.Description != utterance {
 		t.Errorf("fallback thread Description: got %q want %q", rec.Description, utterance)
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 1 {
+	if got := turnFileCount(t, home, "thr_2"); got != 1 {
 		t.Errorf("fallback thread turn files: got %d want 1 (excerpt never dropped)", got)
 	}
 
-	other, _, _ := store.FindSpineRecord(paths, "thr_1")
+	other, _, _ := home.ops.FindThread(context.Background(), "thr_1")
 	if other.TurnCount != 8 {
 		t.Errorf("cross-project turn_count: got %d want 8 (untouched)", other.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("cross-project turn files: got %d want 1 (seed only)", got)
 	}
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_1")
@@ -276,15 +275,15 @@ func TestCrossProjectOwnerNoValidCreatesNewThread(t *testing.T) {
 // co-engaged threads, the one with the higher LastEngagedTurn owns —
 // NOT the lower-id one.
 func TestPhantomOwnerFallbackPicksMostRecentValid(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, meta.ID, "thr_2", 3, anchors)
-	seedActiveThread(t, paths, meta.ID, "thr_3", 5, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_2", 3, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_3", 5, anchors)
 	// Stamp recency: thr_3 engaged more recently than thr_2.
-	stampLastEngagedTurn(t, paths, "thr_2", 3)
-	stampLastEngagedTurn(t, paths, "thr_3", 7)
+	stampLastEngagedTurn(t, home, "thr_2", 3)
+	stampLastEngagedTurn(t, home, "thr_3", 7)
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.TurnNumber = 9
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.coalesce.addThread("thr_1") // phantom, lowest id → would-be owner
@@ -296,29 +295,30 @@ func TestPhantomOwnerFallbackPicksMostRecentValid(t *testing.T) {
 	}
 
 	// Most-recent valid thread thr_3 owns.
-	rec3, _, _ := store.FindSpineRecord(paths, "thr_3")
+	rec3, _, _ := home.ops.FindThread(context.Background(), "thr_3")
 	if rec3.TurnCount != 6 {
 		t.Errorf("most-recent thr_3 turn_count: got %d want 6 (owner)", rec3.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_3"); got != 2 {
+	if got := turnFileCount(t, home, "thr_3"); got != 2 {
 		t.Errorf("most-recent thr_3 turn files: got %d want 2 (owns excerpt)", got)
 	}
 	// thr_2 is engaged-but-not-owner: no count bump, no excerpt.
-	rec2, _, _ := store.FindSpineRecord(paths, "thr_2")
+	rec2, _, _ := home.ops.FindThread(context.Background(), "thr_2")
 	if rec2.TurnCount != 3 {
 		t.Errorf("thr_2 turn_count: got %d want 3 (non-owner)", rec2.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 1 {
+	if got := turnFileCount(t, home, "thr_2"); got != 1 {
 		t.Errorf("thr_2 turn files: got %d want 1 (no excerpt)", got)
 	}
-	assertNoThread(t, paths, "thr_1")
+	assertNoThread(t, home, "thr_1")
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_1")
 }
 
-// logsContain reports whether any *.log file under LogsDir contains marker.
-func logsContain(t *testing.T, paths store.MemproPaths, marker string) bool {
+// logsContain reports whether any *.log file in the event-log directory
+// contains marker.
+func logsContain(t *testing.T, home testHome, marker string) bool {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -326,7 +326,7 @@ func logsContain(t *testing.T, paths store.MemproPaths, marker string) bool {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
@@ -346,15 +346,15 @@ func logsContain(t *testing.T, paths store.MemproPaths, marker string) bool {
 // NEITHER ActiveThreads nor DormantThreads of the PERSISTED working set,
 // and the foreign record is never mutated.
 func TestCrossProjectDeclinedAtRepromptFetch_FullRun(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, "prj_other", "thr_1", 8, anchors)
-	seedActiveThread(t, paths, meta.ID, "thr_2", 3, anchors)
+	seedActiveThread(t, home, "prj_other", "thr_1", 8, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_2", 3, anchors)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_1, thr_2 [alpha, beta, gamma, delta]*\nCross-project fetch reply."},
 	})
-	adapter := fileadapter.NewFileAdapter(paths)
+	adapter := home.ops
 	state := NewState(adapter, meta, mock)
 	// thr_2 resident in Layer B; thr_1 absent → the tag triggers the
 	// mid-turn fetch for exactly the cross-project thread.
@@ -366,22 +366,22 @@ func TestCrossProjectDeclinedAtRepromptFetch_FullRun(t *testing.T) {
 	}
 
 	// The mid-turn fetch seam was exercised and declined (not silently skipped).
-	if !logsContain(t, paths, "fetch-cross-project") {
+	if !logsContain(t, home, "fetch-cross-project") {
 		t.Errorf("no thread.fetch-cross-project log line: the §5.5 fetch seam did not decline the foreign thread")
 	}
 
 	// Valid thr_2 owns: turn_count 3 → 4, excerpt appended.
-	owner, _, _ := store.FindSpineRecord(paths, "thr_2")
+	owner, _, _ := home.ops.FindThread(context.Background(), "thr_2")
 	if owner.TurnCount != 4 {
 		t.Errorf("owner turn_count: got %d want 4", owner.TurnCount)
 	}
 
 	// The foreign record is untouched.
-	other, _, _ := store.FindSpineRecord(paths, "thr_1")
+	other, _, _ := home.ops.FindThread(context.Background(), "thr_1")
 	if other.TurnCount != 8 || other.LastEngaged != "2026-04-01T00:00:00Z" {
 		t.Errorf("cross-project record mutated: turn_count=%d last_engaged=%q", other.TurnCount, other.LastEngaged)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("cross-project turn files: got %d want 1 (seed only)", got)
 	}
 
@@ -403,9 +403,9 @@ func TestCrossProjectDeclinedAtRepromptFetch_FullRun(t *testing.T) {
 // prompt) — and exactly ONE thread is created (the len(engaged)==0
 // fallback must not fire a second one). The phantom persists nowhere.
 func TestPhantomWithNewTopicOwnsNewThread(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.TurnNumber = 3
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	state.coalesce.addThread("thr_9") // phantom: not in the spine
@@ -417,7 +417,7 @@ func TestPhantomWithNewTopicOwnsNewThread(t *testing.T) {
 	}
 
 	// The new thread (empty spine → thr_1) owns the turn.
-	rec, found, err := store.FindSpineRecord(paths, "thr_1")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
 		t.Fatalf("find new thread thr_1: %v found=%v", err, found)
 	}
@@ -427,13 +427,13 @@ func TestPhantomWithNewTopicOwnsNewThread(t *testing.T) {
 	if rec.Description != utterance {
 		t.Errorf("new thread Description: got %q want %q", rec.Description, utterance)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("new thread turn files: got %d want 1 (owns the excerpt)", got)
 	}
 
 	// Exactly one thread created; the phantom persists nowhere.
-	assertNoThread(t, paths, "thr_2")
-	assertNoThread(t, paths, "thr_9")
+	assertNoThread(t, home, "thr_2")
+	assertNoThread(t, home, "thr_9")
 	assertNotMember(t, "ActiveThreads", state.ActiveThreads, "thr_9")
 	assertNotMember(t, "DormantThreads", state.DormantThreads, "thr_9")
 }
@@ -467,16 +467,22 @@ func TestMostRecentEngagedID_TieBreakLowestID(t *testing.T) {
 	}
 }
 
-// stampLastEngagedTurn rewrites thrID's spine record with the given
-// LastEngagedTurn so fallback-(i) recency selection has distinct inputs.
-func stampLastEngagedTurn(t *testing.T, paths store.MemproPaths, thrID string, lastEngagedTurn int) {
+// stampLastEngagedTurn rewrites thrID's registry record and metadata with
+// the given LastEngagedTurn so fallback-(i) recency selection has
+// distinct inputs.
+func stampLastEngagedTurn(t *testing.T, home testHome, thrID string, lastEngagedTurn int) {
 	t.Helper()
-	rec, found, err := store.FindSpineRecord(paths, thrID)
+	ctx := context.Background()
+	rec, found, err := home.ops.FindThread(ctx, thrID)
 	if err != nil || !found {
 		t.Fatalf("find %s: %v found=%v", thrID, err, found)
 	}
-	rec.LastEngagedTurn = lastEngagedTurn
-	if err := store.UpdateSpineRecord(paths, rec); err != nil {
-		t.Fatalf("update spine %s: %v", thrID, err)
+	meta, err := home.ops.LoadThreadMeta(ctx, thrID)
+	if err != nil {
+		t.Fatalf("load meta %s: %v", thrID, err)
+	}
+	rec.LastEngagedTurn, meta.LastEngagedTurn = lastEngagedTurn, lastEngagedTurn
+	if err := home.ops.EngageThread(ctx, memops.ThreadWrite{Spine: rec, Meta: meta}); err != nil {
+		t.Fatalf("update %s: %v", thrID, err)
 	}
 }

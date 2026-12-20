@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/prompt"
 )
 
@@ -15,8 +14,8 @@ import (
 // additive topic.tag-invalid forensic with a reason and snippet. This pins
 // the chain call site's wiring of prompt.ClassifyNearMiss.
 func TestChainTagInvalidLogEmission(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "model.response",
@@ -25,7 +24,7 @@ func TestChainTagInvalidLogEmission(t *testing.T) {
 		t.Fatalf("onContextDelta: %v", err)
 	}
 
-	logs := readChainLogs(t, paths)
+	logs := readChainLogs(t, home)
 	// The missing-tag measure must still fire (additive contract).
 	if !strings.Contains(logs, "topic.tag-missing ") {
 		t.Errorf("expected topic.tag-missing to still fire; logs:\n%s", logs)
@@ -46,8 +45,8 @@ func TestChainTagInvalidLogEmission(t *testing.T) {
 // candidate emits topic.tag-missing but NOT topic.tag-invalid, so the two
 // bins ("never attempted" vs "attempted but malformed") stay disjoint.
 func TestChainNoTagInvalidWhenNeverAttempted(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "model.response",
@@ -56,7 +55,7 @@ func TestChainNoTagInvalidWhenNeverAttempted(t *testing.T) {
 		t.Fatalf("onContextDelta: %v", err)
 	}
 
-	logs := readChainLogs(t, paths)
+	logs := readChainLogs(t, home)
 	if !strings.Contains(logs, "topic.tag-missing ") {
 		t.Errorf("expected topic.tag-missing; logs:\n%s", logs)
 	}

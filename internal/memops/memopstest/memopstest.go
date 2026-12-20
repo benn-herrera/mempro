@@ -126,6 +126,27 @@ func SeedThread(t testing.TB, ops memops.MemoryOps, project string, excerpts ...
 	return w
 }
 
+// SpineWrite is the write of rec's thread with metadata mirroring rec and
+// excerpt as turn rec.TurnCount; an empty excerpt writes the metadata
+// alone.
+func SpineWrite(rec memops.SpineRecord, excerpt string) memops.ThreadWrite {
+	meta := memops.ThreadMeta{
+		ID:              rec.ID,
+		Project:         rec.Project,
+		Anchors:         rec.Anchors,
+		Summary:         rec.Summary,
+		State:           rec.State,
+		Description:     rec.Description,
+		Created:         rec.Created,
+		LastEngaged:     rec.LastEngaged,
+		StateChanged:    rec.StateChanged,
+		TurnCount:       rec.TurnCount,
+		RecallFires:     rec.RecallFires,
+		LastEngagedTurn: rec.LastEngagedTurn,
+	}
+	return memops.ThreadWrite{Spine: rec, Meta: meta, TurnExcerpt: excerpt}
+}
+
 // threadWrite is the write that records excerpt as turn of thread id,
 // with every metadata field set.
 func threadWrite(id, project string, turn int, excerpt string) memops.ThreadWrite {

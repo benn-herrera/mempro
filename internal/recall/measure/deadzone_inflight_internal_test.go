@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // gatedEmbedder wraps the deterministic mock embedder with a gate on
@@ -39,23 +39,12 @@ func (g *gatedEmbedder) Embed(ctx context.Context, texts []string) ([][]float64,
 // seedDeadZoneThread lays down one active thread with `turns` retained
 // excerpts (turn 1..turns), planting probeToken in probeTurn only. Returns
 // the excerpt text by turn so the test can build queries from it.
-func seedDeadZoneThread(t *testing.T, paths store.MemproPaths, threadID string, turns, probeTurn int, probeToken string) map[int]string {
+func seedDeadZoneThread(t *testing.T, ops memops.MemoryOps, threadID string, turns, probeTurn int, probeToken string) map[int]string {
 	t.Helper()
 	ts := "2026-07-01T00:00:00Z"
 	rec := memops.SpineRecord{
 		ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	if err := store.SeedThread(paths, memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID: threadID, Project: "prj_1", Anchors: []string{threadID}, Summary: threadID,
-			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		},
-	}); err != nil {
-		t.Fatalf("seed thread: %v", err)
 	}
 	texts := make(map[int]string, turns)
 	for turn := 1; turn <= turns; turn++ {
@@ -64,10 +53,8 @@ func seedDeadZoneThread(t *testing.T, paths store.MemproPaths, threadID string, 
 			text = fmt.Sprintf("turn %d %s spectroscopy luminosity", turn, probeToken)
 		}
 		texts[turn] = text
-		if err := store.AppendThreadTurn(paths, threadID, turn, text); err != nil {
-			t.Fatalf("append turn %d: %v", turn, err)
-		}
 	}
+	SeedThread(t, ops, rec, texts)
 	return texts
 }
 
@@ -117,14 +104,11 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			paths := store.PathsForHome(t.TempDir())
-			if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-				t.Fatalf("store.Init: %v", err)
-			}
+			ops, _ := memopstest.Open(t, backend.Default)
 			// debtCap scrolled-out excerpts (turns 1..debtCap) below a full
 			// assembly window — the state at the instant the cap-flush fires.
 			total := memops.ThreadTurnWindow + debtCap
-			texts := seedDeadZoneThread(t, paths, "thr_1", total, probeTurn, probeToken)
+			texts := seedDeadZoneThread(t, ops, "thr_1", total, probeTurn, probeToken)
 
 			ge := &gatedEmbedder{
 				inner:   model.NewMockEmbedder(),
@@ -134,7 +118,7 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 			// Wire the Service exactly as Prepare does, minus the synchronous
 			// warm build (which would embed the scrolled-out tail before the
 			// scenario starts and erase the lag under test).
-			s := &Service{ops: fileadapter.NewFileAdapter(paths), embedder: ge}
+			s := &Service{ops: ops, embedder: ge}
 			s.cur.Store(emptySnapshot())
 			s.jobs = make(chan indexJob, jobQueueDepth)
 			s.stop = make(chan struct{})
@@ -157,10 +141,8 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 			next := total
 			appendTurn := func() {
 				next++
-				if err := store.AppendThreadTurn(paths, "thr_1", next,
-					fmt.Sprintf("turn %d generic filler content body number %d", next, next)); err != nil {
-					t.Fatalf("append turn %d: %v", next, err)
-				}
+				WriteExcerpt(t, ops, "thr_1", next,
+					fmt.Sprintf("turn %d generic filler content body number %d", next, next))
 			}
 			for i := 0; i < tc.queuedBatches; i++ {
 				for j := 0; j < debtCap; j++ {

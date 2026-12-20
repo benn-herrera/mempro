@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"mempro/internal/model"
-	"mempro/internal/opstate"
 	"mempro/internal/prompt"
 	"mempro/internal/testsupport"
 )
@@ -129,7 +128,7 @@ func TestRecallReturnsEvictedThread_Live(t *testing.T) {
 
 	// 1. thr_1 has left the active set: the saved working set no longer
 	// lists it, and the last composed request carries none of its content.
-	active, dormant, err := opstate.LoadWorkingSet(h.paths.WorkingSet)
+	active, dormant, err := h.rec.LoadWorkingSet(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +179,7 @@ func TestRecallReturnsEvictedThread_Live(t *testing.T) {
 	if len(h.logLines("thread.engaged thr_1 ")) == engagedBefore {
 		t.Errorf("thr_1 was not engaged by the turn that tagged it")
 	}
-	active, _, err = opstate.LoadWorkingSet(h.paths.WorkingSet)
+	active, _, err = h.rec.LoadWorkingSet(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

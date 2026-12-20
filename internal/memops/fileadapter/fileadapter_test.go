@@ -1216,3 +1216,14 @@ func TestVerify_OKOnFreshInit(t *testing.T) {
 			report.Errors, report.Drift)
 	}
 }
+
+// TestTreeCache_GitignoreLocation asserts the .tree lives under .recall-cache
+// (already gitignored) — no new tracked path is introduced (W5/G4). The path
+// is composed from store.MemproPaths.RecallCache, the gitignored dir.
+func TestTreeCache_GitignoreLocation(t *testing.T) {
+	paths := store.PathsForHome(t.TempDir())
+	treeDir := filepath.Join(paths.RecallCache, "threads")
+	if !strings.Contains(treeDir, ".recall-cache") {
+		t.Fatalf(".tree dir %q is not under .recall-cache (would not be gitignored)", treeDir)
+	}
+}

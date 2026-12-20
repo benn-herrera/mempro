@@ -11,31 +11,31 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 )
 
 // readDayLog reads the single day-log file produced by tests; fails
 // when the directory does not contain exactly one entry. Returns the
 // log body as a string.
-func readDayLog(t *testing.T, paths store.MemproPaths) string {
+func readDayLog(t *testing.T, home testHome) string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
-	// LogsDir holds the YYYY-MM-DD.log files plus a logs/archive/ rotation
-	// subdir (created by store.Init). Read every .log file, skipping the
-	// subdir — counting raw entries would over-count the archive dir.
+	// The event-log directory holds the YYYY-MM-DD.log files plus a
+	// logs/archive/ rotation subdir (created by Init). Read every .log
+	// file, skipping the subdir — counting raw entries would over-count
+	// the archive dir.
 	var b strings.Builder
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
@@ -44,10 +44,10 @@ func readDayLog(t *testing.T, paths store.MemproPaths) string {
 	return b.String()
 }
 
-// seedThreadWithAnchors writes a minimal-but-valid thread file plus
-// matching spine record for thrID with caller-provided anchors. Used
-// by recall tests that need specific anchor sets per thread.
-func seedThreadWithAnchors(t *testing.T, paths store.MemproPaths, project, thrID string, anchors []string) {
+// seedThreadWithAnchors creates a minimal-but-valid thread thrID with
+// caller-provided anchors. Used by recall tests that need specific
+// anchor sets per thread.
+func seedThreadWithAnchors(t *testing.T, home testHome, project, thrID string, anchors []string) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:           thrID,
@@ -60,37 +60,18 @@ func seedThreadWithAnchors(t *testing.T, paths store.MemproPaths, project, thrID
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           rec.ID,
-			Project:      rec.Project,
-			Anchors:      rec.Anchors,
-			Summary:      rec.Summary,
-			State:        rec.State,
-			Created:      rec.Created,
-			LastEngaged:  rec.LastEngaged,
-			StateChanged: rec.StateChanged,
-			TurnCount:    rec.TurnCount,
-		},
-		Body: "# " + thrID + "\n\n## Turn 1 · 2026-04-01T00:00:00Z · [" + strings.Join(anchors, ", ") + "]\n\n**user:** seed\n\n**agent:** seed reply\n",
-	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
-	}
+	createThread(t, home.ops, rec, "## Turn 1 · 2026-04-01T00:00:00Z · ["+strings.Join(anchors, ", ")+"]\n\n**user:** seed\n\n**agent:** seed reply\n")
 }
 
 // TestSurfaceRecallCandidates_LogsMatchFire — two threads share two
 // query symbols each (Jaccard 2/4 = 0.5, above default 0.4). Both
 // fire one spine.match-fire log line apiece.
 func TestSurfaceRecallCandidates_LogsMatchFire(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_2", []string{"alpha", "beta", "zeta", "eta"})
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_2", []string{"alpha", "beta", "zeta", "eta"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.coalesce.addSymbol("alpha", "alpha", memops.SourceUser)
 	state.coalesce.addSymbol("beta", "beta", memops.SourceUser)
 
@@ -98,7 +79,7 @@ func TestSurfaceRecallCandidates_LogsMatchFire(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	for _, want := range []string{
 		"spine.match-fire thr_1 score=0.50 matched=alpha,beta query_size=2",
 		"spine.match-fire thr_2 score=0.50 matched=alpha,beta query_size=2",
@@ -116,11 +97,11 @@ func TestSurfaceRecallCandidates_LogsMatchFire(t *testing.T) {
 // TestSurfaceRecallCandidates_ExcludesEngaged — passing thr_1 in the
 // engaged set drops it from results; only thr_2 fires.
 func TestSurfaceRecallCandidates_ExcludesEngaged(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_2", []string{"alpha", "beta", "zeta", "eta"})
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_2", []string{"alpha", "beta", "zeta", "eta"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.coalesce.addSymbol("alpha", "alpha", memops.SourceUser)
 	state.coalesce.addSymbol("beta", "beta", memops.SourceUser)
 
@@ -129,7 +110,7 @@ func TestSurfaceRecallCandidates_ExcludesEngaged(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if strings.Contains(logBody, "spine.match-fire thr_1") {
 		t.Errorf("thr_1 was excluded but still fired:\n%s", logBody)
 	}
@@ -144,10 +125,10 @@ func TestSurfaceRecallCandidates_ExcludesEngaged(t *testing.T) {
 // TestSurfaceRecallCandidates_NoCandidatesIsQuiet — query has no
 // overlap with any thread's symbols; no spine.match-fire entries.
 func TestSurfaceRecallCandidates_NoCandidatesIsQuiet(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.coalesce.addSymbol("nope1", "nope1", memops.SourceUser)
 	state.coalesce.addSymbol("nope2", "nope2", memops.SourceUser)
 
@@ -157,7 +138,7 @@ func TestSurfaceRecallCandidates_NoCandidatesIsQuiet(t *testing.T) {
 
 	// No match-fire entries — but also no log file at all is acceptable
 	// (eventlog only creates the day file when something gets logged).
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -165,7 +146,7 @@ func TestSurfaceRecallCandidates_NoCandidatesIsQuiet(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -182,16 +163,16 @@ func TestSurfaceRecallCandidates_NoCandidatesIsQuiet(t *testing.T) {
 // the composition (the prompt's two symbols, under the fetch bar) and
 // again at turn close (all four).
 func TestRunFiresRecallAtTurnClose(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	// Seed thr_42 with anchors whose four symbols all appear in the
 	// turn's coalesced set — Q ∩ T = full 4, score = 1.0.
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_42",
+	seedThreadWithAnchors(t, home, meta.ID, "thr_42",
 		[]string{"alpha", "beta", "gamma", "delta"})
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [alpha, beta, gamma, delta]*\nNew thread."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	var out bytes.Buffer
@@ -199,7 +180,7 @@ func TestRunFiresRecallAtTurnClose(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	wantLine := "spine.match-fire thr_42 score=1.00 matched=alpha,beta,delta,gamma query_size=4"
 	if !strings.Contains(logBody, wantLine) {
 		t.Errorf("expected match-fire for thr_42:\n  want substring: %q\n  log body:\n%s", wantLine, logBody)
@@ -223,24 +204,24 @@ func TestRunFiresRecallAtTurnClose(t *testing.T) {
 // closeTurnAndUpdateEngagement returns early before recall runs. No
 // spine.match-fire entries.
 func TestRunNoRecallWhenNoSymbols(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	// Seed a thread so a Propose call would have something to match
 	// against IF it ran — confirms the absence of fires is because of
 	// the early-return path, not lack of corpus.
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1",
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1",
 		[]string{"alpha", "beta", "gamma", "delta"})
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "Just a plain reply, nothing to see."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "hey there", io.Discard); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -248,7 +229,7 @@ func TestRunNoRecallWhenNoSymbols(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -261,21 +242,21 @@ func TestRunNoRecallWhenNoSymbols(t *testing.T) {
 // recallBandState seeds thr_1 at symbolic score 1.0 (anchors = the query,
 // at or above the 0.65 auto-fetch bar) and thr_2 at 0.5 (below it), and
 // returns a State with no resolver of any kind whose query is alpha+beta.
-func recallBandState(t *testing.T) (store.MemproPaths, *State) {
+func recallBandState(t *testing.T) (testHome, *State) {
 	t.Helper()
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_2", []string{"alpha", "beta", "gamma", "delta"})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1", []string{"alpha", "beta"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_2", []string{"alpha", "beta", "gamma", "delta"})
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.coalesce.addSymbol("alpha", "alpha", memops.SourceUser)
 	state.coalesce.addSymbol("beta", "beta", memops.SourceUser)
-	return paths, state
+	return home, state
 }
 
 // recallFires reads thrID's recall_fires counter off the spine.
-func recallFires(t *testing.T, paths store.MemproPaths, thrID string) int {
+func recallFires(t *testing.T, home testHome, thrID string) int {
 	t.Helper()
-	recs, err := store.ReadSpine(paths.Spine)
+	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
@@ -295,7 +276,7 @@ func recallFires(t *testing.T, paths store.MemproPaths, thrID string) int {
 // fetched through the hook chain (exactly one thread.fetched delta). The
 // below-bar thr_2 gets none of it.
 func TestRecall_AutoBandCandidateIsFetched(t *testing.T) {
-	paths, state := recallBandState(t)
+	home, state := recallBandState(t)
 
 	if err := surfaceRecallCandidates(context.Background(), state, "", map[string]struct{}{}, ""); err != nil {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
@@ -307,11 +288,11 @@ func TestRecall_AutoBandCandidateIsFetched(t *testing.T) {
 	if _, ok := state.recallSurfaced["thr_1"]; !ok {
 		t.Errorf("fetched thr_1 not marked recallSurfaced: %v", state.recallSurfaced)
 	}
-	if got := recallFires(t, paths, "thr_1"); got != 1 {
+	if got := recallFires(t, home, "thr_1"); got != 1 {
 		t.Errorf("thr_1 recall_fires = %d, want 1", got)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "recall.accept thr=thr_1 layers=symbolic at=close\n") {
 		t.Errorf("want recall.accept thr=thr_1 layers=symbolic at=close; log:\n%s", logBody)
 	}
@@ -324,7 +305,7 @@ func TestRecall_AutoBandCandidateIsFetched(t *testing.T) {
 // auto-fetch bar leaves its match-fire record and nothing else: no Layer-B
 // promotion, no recallSurfaced mark, no recall_fires bump, no recall.accept.
 func TestRecall_BelowBarCandidateIsNotFetched(t *testing.T) {
-	paths, state := recallBandState(t)
+	home, state := recallBandState(t)
 
 	if err := surfaceRecallCandidates(context.Background(), state, "", map[string]struct{}{}, ""); err != nil {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
@@ -336,10 +317,10 @@ func TestRecall_BelowBarCandidateIsNotFetched(t *testing.T) {
 	if _, ok := state.recallSurfaced["thr_2"]; ok {
 		t.Errorf("below-bar thr_2 marked recallSurfaced: %v", state.recallSurfaced)
 	}
-	if got := recallFires(t, paths, "thr_2"); got != 0 {
+	if got := recallFires(t, home, "thr_2"); got != 0 {
 		t.Errorf("thr_2 recall_fires = %d, want 0", got)
 	}
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "spine.match-fire thr_2 ") {
 		t.Errorf("below-bar thr_2 must still leave its match-fire record; log:\n%s", logBody)
 	}
@@ -354,7 +335,7 @@ func TestRecall_BelowBarCandidateIsNotFetched(t *testing.T) {
 // recall.accept. Without the skip it would re-fire every turn the topic
 // continued.
 func TestRecall_ResidentCandidateIsSkipped(t *testing.T) {
-	paths, state := recallBandState(t)
+	home, state := recallBandState(t)
 	state.ActiveThreads = []string{"thr_9", "thr_1"}
 
 	if err := surfaceRecallCandidates(context.Background(), state, "", map[string]struct{}{}, ""); err != nil {
@@ -364,10 +345,10 @@ func TestRecall_ResidentCandidateIsSkipped(t *testing.T) {
 	if want := []string{"thr_9", "thr_1"}; !slices.Equal(state.ActiveThreads, want) {
 		t.Errorf("resident thr_1 re-promoted: ActiveThreads = %v, want %v", state.ActiveThreads, want)
 	}
-	if got := recallFires(t, paths, "thr_1"); got != 0 {
+	if got := recallFires(t, home, "thr_1"); got != 0 {
 		t.Errorf("resident thr_1 recall_fires = %d, want 0", got)
 	}
-	if logBody := readDayLog(t, paths); strings.Contains(logBody, "recall.accept") {
+	if logBody := readDayLog(t, home); strings.Contains(logBody, "recall.accept") {
 		t.Errorf("resident candidate logged recall.accept; log:\n%s", logBody)
 	}
 }
@@ -404,11 +385,11 @@ func TestRecall_AutoFetchBarPerSignal(t *testing.T) {
 // TestRecall_FetchesAtMostThree — four candidates clear the bar; only the
 // top three are fetched.
 func TestRecall_FetchesAtMostThree(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	for _, id := range []string{"thr_1", "thr_2", "thr_3", "thr_4"} {
-		seedThreadWithAnchors(t, paths, meta.ID, id, []string{"alpha", "beta"})
+		seedThreadWithAnchors(t, home, meta.ID, id, []string{"alpha", "beta"})
 	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.coalesce.addSymbol("alpha", "alpha", memops.SourceUser)
 	state.coalesce.addSymbol("beta", "beta", memops.SourceUser)
 
@@ -416,7 +397,7 @@ func TestRecall_FetchesAtMostThree(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if got := strings.Count(logBody, "spine.match-fire "); got != 4 {
 		t.Fatalf("precondition: %d match-fires, want 4; log:\n%s", got, logBody)
 	}
@@ -428,12 +409,12 @@ func TestRecall_FetchesAtMostThree(t *testing.T) {
 // toolResultRecallTurn seeds thr_7, whose anchors are two file paths, and
 // opens a turn whose prompt names neither; a tool result then names both,
 // and the request is composed. It returns the composed system prompt.
-func toolResultRecallTurn(t *testing.T) (store.MemproPaths, *State, *Turn, string) {
+func toolResultRecallTurn(t *testing.T) (testHome, *State, *Turn, string) {
 	t.Helper()
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_7",
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_7",
 		[]string{"src/widget/render.go", "src/widget/layout.go"})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	state := NewState(home.ops, meta, nil)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
@@ -451,7 +432,7 @@ func toolResultRecallTurn(t *testing.T) (store.MemproPaths, *State, *Turn, strin
 	if err != nil {
 		t.Fatalf("ComposeRequest: %v", err)
 	}
-	return paths, state, tr, messages[0].Content
+	return home, state, tr, messages[0].Content
 }
 
 // TestComposeRequest_RecallsFromNewestToolResult: a thread whose symbols
@@ -459,7 +440,7 @@ func toolResultRecallTurn(t *testing.T) (store.MemproPaths, *State, *Turn, strin
 // set before that request's working set is composed, so the request
 // carries it. Its recall_fires increment lands at turn close, not before.
 func TestComposeRequest_RecallsFromNewestToolResult(t *testing.T) {
-	paths, state, tr, system := toolResultRecallTurn(t)
+	home, state, tr, system := toolResultRecallTurn(t)
 	ctx := context.Background()
 
 	if !slices.Contains(state.ActiveThreads, "thr_7") {
@@ -468,7 +449,7 @@ func TestComposeRequest_RecallsFromNewestToolResult(t *testing.T) {
 	if !strings.Contains(system, "# thr_7") {
 		t.Errorf("composed system prompt lacks thr_7's body:\n%s", system)
 	}
-	if got := recallFires(t, paths, "thr_7"); got != 0 {
+	if got := recallFires(t, home, "thr_7"); got != 0 {
 		t.Errorf("recall_fires before close = %d, want 0", got)
 	}
 	if err := IngestModelResponse(ctx, tr, "*topic: *new-topic* [qux]*\nLooking.", model.Usage{}); err != nil {
@@ -477,7 +458,7 @@ func TestComposeRequest_RecallsFromNewestToolResult(t *testing.T) {
 	if _, _, err := CloseTurn(ctx, tr); err != nil {
 		t.Fatalf("CloseTurn: %v", err)
 	}
-	if got := recallFires(t, paths, "thr_7"); got != 1 {
+	if got := recallFires(t, home, "thr_7"); got != 1 {
 		t.Errorf("recall_fires after close = %d, want 1", got)
 	}
 }
@@ -486,7 +467,7 @@ func TestComposeRequest_RecallsFromNewestToolResult(t *testing.T) {
 // fetched at composition that the turn then engages is not a recall
 // candidate, so it gains no recall_fires at close; the fetch stays.
 func TestCloseTurn_OwnerFetchedAtCompositionGainsNoRecallFire(t *testing.T) {
-	paths, state, tr, _ := toolResultRecallTurn(t)
+	home, state, tr, _ := toolResultRecallTurn(t)
 	ctx := context.Background()
 	if !slices.Contains(state.ActiveThreads, "thr_7") {
 		t.Fatalf("precondition: thr_7 not fetched at composition; active = %v", state.ActiveThreads)
@@ -497,7 +478,7 @@ func TestCloseTurn_OwnerFetchedAtCompositionGainsNoRecallFire(t *testing.T) {
 	if _, _, err := CloseTurn(ctx, tr); err != nil {
 		t.Fatalf("CloseTurn: %v", err)
 	}
-	if got := recallFires(t, paths, "thr_7"); got != 0 {
+	if got := recallFires(t, home, "thr_7"); got != 0 {
 		t.Errorf("engaged thr_7 recall_fires after close = %d, want 0", got)
 	}
 }
@@ -507,8 +488,8 @@ func TestCloseTurn_OwnerFetchedAtCompositionGainsNoRecallFire(t *testing.T) {
 // TestRecall_AutoBandCandidateIsFetched pins at=close for a turn-close
 // accept.
 func TestRecallAccept_LogsAtCompose(t *testing.T) {
-	paths, _, _, _ := toolResultRecallTurn(t)
-	logBody := readDayLog(t, paths)
+	home, _, _, _ := toolResultRecallTurn(t)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "recall.accept thr=thr_7 layers=symbolic at=compose\n") {
 		t.Errorf("want recall.accept thr=thr_7 layers=symbolic at=compose; log:\n%s", logBody)
 	}
@@ -518,7 +499,7 @@ func TestRecallAccept_LogsAtCompose(t *testing.T) {
 // accepted a recall candidate leaves the thread's recall_fires unchanged
 // and the active set as it was before the turn.
 func TestAbortTurn_RetractsCompositionRecall(t *testing.T) {
-	paths, state, tr, _ := toolResultRecallTurn(t)
+	home, state, tr, _ := toolResultRecallTurn(t)
 	if !slices.Contains(state.ActiveThreads, "thr_7") {
 		t.Fatalf("precondition: thr_7 not fetched at composition; active = %v", state.ActiveThreads)
 	}
@@ -528,7 +509,7 @@ func TestAbortTurn_RetractsCompositionRecall(t *testing.T) {
 	if len(state.ActiveThreads) != 0 {
 		t.Errorf("active set after abort = %v, want the pre-turn empty set", state.ActiveThreads)
 	}
-	if got := recallFires(t, paths, "thr_7"); got != 0 {
+	if got := recallFires(t, home, "thr_7"); got != 0 {
 		t.Errorf("recall_fires after abort = %d, want 0", got)
 	}
 }

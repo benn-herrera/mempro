@@ -15,10 +15,8 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // fsWriteDelta is the pre-prompt file-edit event the recovery tests buffer
@@ -29,9 +27,9 @@ func fsWriteDelta(path string) Delta {
 
 // spineTurnCount reads thrID's spine TurnCount, failing the test on any
 // read error or a missing record.
-func spineTurnCount(t *testing.T, paths store.MemproPaths, thrID string) int {
+func spineTurnCount(t *testing.T, home testHome, thrID string) int {
 	t.Helper()
-	records, err := store.ReadSpine(paths.Spine)
+	records, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
@@ -49,15 +47,15 @@ func spineTurnCount(t *testing.T, paths store.MemproPaths, thrID string) int {
 // prompt.TopicTagReminder appended; the second response's tag binds
 // normally (owner, excerpt, tracked-file store), and no owner-default is needed.
 func TestRunTagRepromptRecoversBinding(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "Plain response, no tag. FIRST."},
 		{Content: "*topic: thr_42 [a, b, c, d]*\nSECOND."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	// thr_42 already in Layer B so the second response cannot also trigger
 	// a mid-turn fetch — this test isolates the missing-tag cause.
 	state.ActiveThreads = []string{"thr_42"}
@@ -86,14 +84,14 @@ func TestRunTagRepromptRecoversBinding(t *testing.T) {
 	}
 
 	// The second response's tag bound normally: thr_42 owns the turn.
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2 (seed 1 + owned turn)", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/a.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/a.go"); !ok {
 		t.Error("tracked-file store missing src/a.go on thr_42")
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.re-prompt cause=missing-tag") {
 		t.Errorf("log missing missing-tag re-prompt line:\n%s", logBody)
 	}
@@ -103,9 +101,9 @@ func TestRunTagRepromptRecoversBinding(t *testing.T) {
 }
 
 func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
-	seedThreadAndSpine(t, paths, meta.ID, "thr_43")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
+	seedThreadAndSpine(t, home, meta.ID, "thr_43")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nT1."},
@@ -114,7 +112,7 @@ func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 		{Content: "Still no tag. T3-RETRY."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	// Both threads pre-populated in Layer B so turns 1-2 don't spend
 	// mid-turn fetches; the queue then maps one response per consult as scripted.
 	state.ActiveThreads = []string{"thr_42", "thr_43"}
@@ -137,17 +135,17 @@ func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 
 	// thr_43 (LastEngagedTurn 2 > thr_42's 1) owns turn 3: excerpt
 	// (TurnCount 1+1+1=3) and the tracked-file binding. thr_42 stays at 2.
-	if got := spineTurnCount(t, paths, "thr_43"); got != 3 {
+	if got := spineTurnCount(t, home, "thr_43"); got != 3 {
 		t.Errorf("thr_43 TurnCount: got %d want 3 (owner-default owned turn 3)", got)
 	}
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2 (not the default owner)", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_43", "src/b.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_43", "src/b.go"); !ok {
 		t.Error("tracked-file store missing src/b.go on default owner thr_43")
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	want := "thread.tag-defaulted thr=thr_43 cause=missing-tag reprompted=yes"
 	if !strings.Contains(logBody, want) {
 		t.Errorf("log missing %q:\n%s", want, logBody)
@@ -159,13 +157,13 @@ func TestRunOwnerDefaultBindsMostRecentlyEngaged(t *testing.T) {
 // proceeds tag-less with only the topic.tag-missing calibration line. The
 // recovery machinery is scoped to turns whose deltas require owner binding.
 func TestRunTaglessConversationalTurnProceedsWithoutRecovery(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "Just chatting, no tag."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
 	body, err := Run(context.Background(), state, "hello", io.Discard)
@@ -178,14 +176,14 @@ func TestRunTaglessConversationalTurnProceedsWithoutRecovery(t *testing.T) {
 	if got := len(mock.Calls()); got != 1 {
 		t.Fatalf("mock call count: got %d want 1 (no re-prompt on a conversational turn)", got)
 	}
-	records, err := store.ReadSpine(paths.Spine)
+	records, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
 	if len(records) != 0 {
 		t.Errorf("spine must not advance on a tag-less conversational turn; got %d records", len(records))
 	}
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.tag-missing") {
 		t.Errorf("log missing topic.tag-missing calibration line:\n%s", logBody)
 	}
@@ -201,8 +199,8 @@ func TestRunTaglessConversationalTurnProceedsWithoutRecovery(t *testing.T) {
 // streams total — the documented ≤ 1 + 2 bound — and the turn binds
 // normally with no owner-default.
 func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "No tag. FIRST."},
@@ -210,7 +208,7 @@ func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
 		{Content: "*topic: thr_42 [a, b, c, d]*\nTHIRD."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	// thr_42 NOT in ActiveThreads: response 2's tag triggers the fetch.
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
@@ -237,7 +235,7 @@ func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
 		t.Error("post-fetch recompose dropped TopicTagReminder")
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.re-prompt cause=missing-tag") {
 		t.Errorf("log missing missing-tag re-prompt line:\n%s", logBody)
 	}
@@ -249,10 +247,10 @@ func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
 	}
 
 	// The recovered tag bound normally.
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/c.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/c.go"); !ok {
 		t.Error("tracked-file store missing src/c.go on thr_42")
 	}
 }
@@ -267,12 +265,12 @@ func TestRunRepromptCapOnePerCauseBothCausesOneTurn(t *testing.T) {
 // then hits a double-miss tag-less binding turn. The default must bind
 // thr_43 — the session-current thread — not the stale thr_42.
 func TestRunOwnerDefaultSurvivesRestartRecency(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 	// Anchors disjoint from thr_42's, so neither thread's turns pull the
 	// other into the active set through recall.
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_43", []string{"e", "f", "g", "h"})
-	ops := fileadapter.NewFileAdapter(paths)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_43", []string{"e", "f", "g", "h"})
+	ops := home.ops
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
@@ -321,7 +319,7 @@ func TestRunOwnerDefaultSurvivesRestartRecency(t *testing.T) {
 
 	// The double-miss turn binds to thr_43 (ActiveThreads[0], the honest
 	// persisted recency), not thr_42 (stale prior-session LastEngagedTurn 91).
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	want := "thread.tag-defaulted thr=thr_43 cause=missing-tag reprompted=yes"
 	if !strings.Contains(logBody, want) {
 		t.Errorf("log missing %q (anti-recency regression?):\n%s", want, logBody)
@@ -329,7 +327,7 @@ func TestRunOwnerDefaultSurvivesRestartRecency(t *testing.T) {
 	if strings.Contains(logBody, "tag-defaulted thr=thr_42") {
 		t.Error("owner-default bound stale prior-session thr_42 (F1 anti-recency bug)")
 	}
-	if _, ok := trackedEntry(t, paths, "thr_43", "src/f1.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_43", "src/f1.go"); !ok {
 		t.Error("tracked-file store missing src/f1.go on session-current thr_43")
 	}
 }
@@ -340,8 +338,8 @@ func TestRunOwnerDefaultSurvivesRestartRecency(t *testing.T) {
 // the fresh turn's FIRST request must not carry a stale TopicTagReminder
 // from the prior turn.
 func TestRunTagRepromptRearmsAcrossTurns(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "No tag. T1-FIRST."},
@@ -350,7 +348,7 @@ func TestRunTagRepromptRearmsAcrossTurns(t *testing.T) {
 		{Content: "*topic: thr_42 [a, b, c, d]*\nT2-RETRY."},
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_42"}
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
@@ -375,14 +373,14 @@ func TestRunTagRepromptRearmsAcrossTurns(t *testing.T) {
 	if !strings.Contains(calls[3].Request.Messages[0].Content, prompt.TopicTagReminder) {
 		t.Error("turn 2's re-issued request missing TopicTagReminder")
 	}
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if got := strings.Count(logBody, "topic.re-prompt cause=missing-tag"); got != 2 {
 		t.Errorf("missing-tag re-prompt count: got %d want 2 (one per turn):\n%s", got, logBody)
 	}
 	if strings.Contains(logBody, "tag-defaulted") {
 		t.Errorf("owner-default fired though each turn's re-prompt recovered:\n%s", logBody)
 	}
-	if got := spineTurnCount(t, paths, "thr_42"); got != 3 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 3 {
 		t.Errorf("thr_42 TurnCount: got %d want 3 (seed 1 + two recovered turns)", got)
 	}
 }
@@ -394,8 +392,8 @@ func TestRunTagRepromptRearmsAcrossTurns(t *testing.T) {
 // re-prompt), response 3 tags and binds. Three streams, both causes spent,
 // no owner-default; the reminder appears only after the tag cause fires.
 func TestRunFetchFirstThenTagReprompt(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadAndSpine(t, paths, meta.ID, "thr_42")
+	home, meta := newTestHome(t)
+	seedThreadAndSpine(t, home, meta.ID, "thr_42")
 
 	mock := model.NewScriptedMockPerConsult([]model.Response{
 		{Content: "*topic: thr_42 [a, b, c, d]*\nFIRST."}, // fetch fires: thr_42 not in Layer B
@@ -403,7 +401,7 @@ func TestRunFetchFirstThenTagReprompt(t *testing.T) {
 		{Content: "*topic: thr_42 [a, b, c, d]*\nTHIRD."}, // binds
 	})
 	mock.RecordCalls = true
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
 	body, err := RunWithDeltas(context.Background(), state,
@@ -427,7 +425,7 @@ func TestRunFetchFirstThenTagReprompt(t *testing.T) {
 		t.Error("post-tag-re-prompt request missing TopicTagReminder")
 	}
 
-	logBody := readDayLog(t, paths)
+	logBody := readDayLog(t, home)
 	if !strings.Contains(logBody, "topic.re-prompt cause=missing-thread") {
 		t.Errorf("log missing missing-thread re-prompt line:\n%s", logBody)
 	}
@@ -437,10 +435,10 @@ func TestRunFetchFirstThenTagReprompt(t *testing.T) {
 	if strings.Contains(logBody, "tag-defaulted") {
 		t.Errorf("owner-default must not fire when the tag recovered:\n%s", logBody)
 	}
-	if got := spineTurnCount(t, paths, "thr_42"); got != 2 {
+	if got := spineTurnCount(t, home, "thr_42"); got != 2 {
 		t.Errorf("thr_42 TurnCount: got %d want 2", got)
 	}
-	if _, ok := trackedEntry(t, paths, "thr_42", "src/d.go"); !ok {
+	if _, ok := trackedEntry(t, home, "thr_42", "src/d.go"); !ok {
 		t.Error("tracked-file store missing src/d.go on thr_42")
 	}
 }

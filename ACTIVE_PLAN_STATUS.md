@@ -20,7 +20,7 @@
 | P14 | landed | expert | shipped | ad04ae7bd355240da |  |
 | P15 | landed | expert | shipped | ac2db0e84811ec4bf |  |
 | P16 | landed | expert | shipped | a00bcfdc7ddaad237 ae18483d22c8f11c6 |  |
-| P17 | dispatchable | expert | persistent |  |  |
+| P17 | landed | expert | shipped | a2931f2ef1f935ebd ad1ac7f56ed58f7c7 a6364a82bde3e2499 |  |
 | P18 | dispatchable | expert | shipped |  |  |
 | P19 | dispatchable | expert | shipped |  |  |
 | P20 | dispatchable | expert | shipped |  |  |
@@ -33,4 +33,5 @@
 | P27 | dispatchable | expert | persistent |  |  |
 | P28 | dispatchable | expert | persistent |  |  |
 | P29 | dispatchable | expert | persistent |  |  |
-| P26a | drafted | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 | drafted until P20 lands and its schema fact carries its answer |
+| P26a | dispatchable | expert | persistent | a403e735995d0bab4 a7b6543c4ec574e63 |  |
+| P17a | dispatchable | expert | shipped | a9eaba4cdcfba157c |  |

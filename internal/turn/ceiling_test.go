@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -54,21 +53,21 @@ func TestTokenCeilingGuard(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			paths, meta := newTestHome(t)
+			home, meta := newTestHome(t)
 			pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 			mock := model.NewScriptedMock([]model.Response{{
 				Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello world.",
 				Usage:   model.Usage{PromptTokens: tc.promptTokens},
 			}})
-			state := NewState(fileadapter.NewFileAdapter(paths), meta, mock,
+			state := NewState(home.ops, meta, mock,
 				WithTokenCeiling(ceiling))
 
 			if _, _, err := RunWithInfo(context.Background(), state, nil, "hi", &bytes.Buffer{}); err != nil {
 				t.Fatalf("RunWithInfo: %v", err)
 			}
 
-			logged := readArchivalEventLog(t, paths)
+			logged := readArchivalEventLog(t, home)
 			if tc.want != "" && !strings.Contains(logged, tc.want) {
 				t.Errorf("expected %s in the event log; prompt_tokens=%d ceiling=%d\nlog:\n%s",
 					tc.want, tc.promptTokens, ceiling, logged)
@@ -86,19 +85,19 @@ func TestTokenCeilingGuard(t *testing.T) {
 // TestTokenCeilingUnsetIsSilent: with no ceiling configured there is
 // nothing to enforce, so an absent usage count is not a finding.
 func TestTokenCeilingUnsetIsSilent(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	mock := model.NewScriptedMock([]model.Response{{
 		Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello world.",
 	}})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.Budget.TokenCeiling = 0
 
 	if _, _, err := RunWithInfo(context.Background(), state, nil, "hi", &bytes.Buffer{}); err != nil {
 		t.Fatalf("RunWithInfo: %v", err)
 	}
-	if logged := readArchivalEventLog(t, paths); strings.Contains(logged, "context-ceiling-") {
+	if logged := readArchivalEventLog(t, home); strings.Contains(logged, "context-ceiling-") {
 		t.Errorf("no ceiling configured must log nothing:\n%s", logged)
 	}
 }

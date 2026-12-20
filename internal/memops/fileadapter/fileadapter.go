@@ -139,7 +139,8 @@ func (a *FileAdapter) dropFromTurnScope(rels []string) {
 }
 
 // resetTurnScope empties the write set — for callers whose Add(".")
-// full sweep just absorbed every pending path (Checkpoint, archival).
+// full sweep just absorbed every pending path (Checkpoint, archival), and
+// for Reconcile, after which no turn is open.
 func (a *FileAdapter) resetTurnScope() {
 	a.scopeMu.Lock()
 	defer a.scopeMu.Unlock()

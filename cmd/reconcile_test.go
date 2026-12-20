@@ -9,9 +9,10 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/opstate"
-	"mempro/internal/store"
 )
 
 // CLI reconcile wiring: substrate-reading verbs open through
@@ -28,30 +29,26 @@ func TestVerifyReconcilesUncleanHome(t *testing.T) {
 	})
 	t.Cleanup(restore)
 
-	home := t.TempDir()
-	paths := store.PathsForHome(home)
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	ops := fileadapter.NewFileAdapter(paths)
+	ops, home := memopstest.Open(t, backend.Default)
 	if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
 	}
+	journal := fileadaptertest.TurnJournal(home)
 	// Precondition: the unclean shape is on disk (in-flight journal).
-	if owner, inFlight, err := opstate.JournalOwner(paths.TurnJournal); err != nil || !inFlight || owner != "t7" {
+	if owner, inFlight, err := opstate.JournalOwner(journal); err != nil || !inFlight || owner != "t7" {
 		t.Fatalf("precondition scope: owner=%q inFlight=%v err=%v", owner, inFlight, err)
 	}
 
 	runCLI(t, home, "verify", "--quiet")
 
-	if _, inFlight, err := opstate.JournalOwner(paths.TurnJournal); err != nil || inFlight {
+	if _, inFlight, err := opstate.JournalOwner(journal); err != nil || inFlight {
 		t.Fatalf("scope after verify: inFlight=%v err=%v (verify did not reconcile)", inFlight, err)
 	}
-	if recs, torn, err := opstate.ScanJournal(paths.TurnJournal); err != nil || torn != 0 || len(recs) != 0 {
+	if recs, torn, err := opstate.ScanJournal(journal); err != nil || torn != 0 || len(recs) != 0 {
 		t.Fatalf("journal after verify: records=%d torn=%d err=%v (want truncated)", len(recs), torn, err)
 	}
 	// The journaled bytes were preserved, not dropped.
-	entries, err := os.ReadDir(paths.RecoveryDir)
+	entries, err := os.ReadDir(fileadaptertest.RecoveryDir(home))
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("recovery artifacts after verify: entries=%d err=%v (want preserved content)", len(entries), err)
 	}
@@ -61,13 +58,9 @@ func TestVerifyReconcilesUncleanHome(t *testing.T) {
 // read as "no op running" — Reconcile errors and the verb refuses to
 // operate rather than reading possibly-torn state.
 func TestVerbRefusesUnreconcilableHome(t *testing.T) {
-	home := t.TempDir()
-	paths := store.PathsForHome(home)
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	if err := os.WriteFile(paths.OpMarker, []byte("{corrupt"), 0o644); err != nil {
-		t.Fatalf("write corrupt marker: %v", err)
+	_, home := memopstest.Open(t, backend.Default)
+	if err := fileadaptertest.CorruptOpMarker(home); err != nil {
+		t.Fatal(err)
 	}
 
 	for _, args := range [][]string{

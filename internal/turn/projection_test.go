@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 func sym(norm string, count, firstSeen int) memops.HistorySymbol {
@@ -288,15 +286,13 @@ func TestEvictionSupersededFirstDegradation(t *testing.T) {
 // projected SET is unchanged (changed=false) and the watermark must NOT be
 // bumped — the idempotent-write guard.
 func TestIdempotentWriteGuard(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	existing := memops.SpineRecord{
 		ID: "thr_7", Project: meta.ID,
 		Anchors: nil, Summary: "t", State: memops.ThreadActive, TurnCount: 0,
 	}
-	if err := store.AppendSpineRecord(paths, existing); err != nil {
-		t.Fatalf("append: %v", err)
-	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	createThread(t, home.ops, existing, "")
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if state.coalesce == nil {
@@ -315,7 +311,7 @@ func TestIdempotentWriteGuard(t *testing.T) {
 		if err := closeTurnAndUpdateEngagement(context.Background(), state, "in", "Reply."); err != nil {
 			t.Fatalf("close: %v", err)
 		}
-		rec, found, err := store.FindSpineRecord(paths, "thr_7")
+		rec, found, err := home.ops.FindThread(context.Background(), "thr_7")
 		if err != nil || !found {
 			t.Fatalf("find: %v found=%v", err, found)
 		}

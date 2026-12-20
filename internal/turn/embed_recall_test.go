@@ -8,18 +8,18 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 )
 
-// seedThreadWithBody writes a thread (spine record + file) with a
-// caller-controlled body — the embedding tests need the embedded text
-// to be exactly what they specify, free of the boilerplate
-// seedThreadWithAnchors injects.
-func seedThreadWithBody(t *testing.T, paths store.MemproPaths, project, thrID, body string) {
+// seedThreadWithBody creates a thread whose excerpts are caller-controlled
+// — the embedding tests need the embedded text to be exactly what they
+// specify, free of the boilerplate seedThreadWithAnchors injects. Excerpt
+// i is turn i+1, stored with a trailing newline.
+func seedThreadWithBody(t *testing.T, home testHome, project, thrID string, excerpts ...string) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:           thrID,
@@ -30,30 +30,27 @@ func seedThreadWithBody(t *testing.T, paths store.MemproPaths, project, thrID, b
 		Created:      "2026-04-01T00:00:00Z",
 		LastEngaged:  "2026-04-01T00:00:00Z",
 		StateChanged: "2026-04-01T00:00:00Z",
-		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID: rec.ID, Project: rec.Project, Anchors: rec.Anchors,
-			Summary: rec.Summary, State: rec.State, Created: rec.Created,
-			LastEngaged: rec.LastEngaged, StateChanged: rec.StateChanged,
-			TurnCount: rec.TurnCount,
-		},
-		Body: body,
-	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
+	for i, excerpt := range excerpts {
+		if !strings.HasSuffix(excerpt, "\n") {
+			excerpt += "\n"
+		}
+		rec.TurnCount = i + 1
+		if i == 0 {
+			createThread(t, home.ops, rec, excerpt)
+			continue
+		}
+		if err := home.ops.EngageThread(context.Background(), memopstest.SpineWrite(rec, excerpt)); err != nil {
+			t.Fatalf("seed EngageThread %s turn %d: %v", thrID, rec.TurnCount, err)
+		}
 	}
 }
 
 // embeddingState builds a turn State whose Recaller is embedding-enabled
 // (a measure.Service over a MockEmbedder), with its index prepared.
-func embeddingState(t *testing.T, paths store.MemproPaths, meta memops.ProjectMeta) *State {
+func embeddingState(t *testing.T, home testHome, meta memops.ProjectMeta) *State {
 	t.Helper()
-	ops := fileadapter.NewFileAdapter(paths)
+	ops := home.ops
 	state := NewState(ops, meta, model.NewScriptedMock(nil))
 	state.Recaller = measure.NewService(ops, model.NewMockEmbedder())
 	if err := state.Recaller.Prepare(context.Background()); err != nil {
@@ -67,19 +64,19 @@ func embeddingState(t *testing.T, paths store.MemproPaths, meta memops.ProjectMe
 // spine.embed-match-fire for a cosine-similar thread and stays silent
 // for a dissimilar one.
 func TestSurfaceRecall_EmbeddingFires(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	// Disjoint topic vocabularies — the mock embedder is a feature
 	// hasher, so token overlap drives cosine.
-	seedThreadWithBody(t, paths, meta.ID, "thr_1", "trefoil knot topology invariant chirality")
-	seedThreadWithBody(t, paths, meta.ID, "thr_2", "neutrino oscillation flavor lepton boson")
-	state := embeddingState(t, paths, meta)
+	seedThreadWithBody(t, home, meta.ID, "thr_1", "trefoil knot topology invariant chirality")
+	seedThreadWithBody(t, home, meta.ID, "thr_2", "neutrino oscillation flavor lepton boson")
+	state := embeddingState(t, home, meta)
 
 	if err := surfaceRecallCandidates(context.Background(), state,
 		"trefoil knot topology invariant", map[string]struct{}{}, ""); err != nil {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	log := readDayLog(t, paths)
+	log := readDayLog(t, home)
 	if !strings.Contains(log, "spine.embed-match-fire thr_1") {
 		t.Errorf("expected embed-match-fire for thr_1; log:\n%s", log)
 	}
@@ -95,15 +92,15 @@ func TestSurfaceRecall_EmbeddingFires(t *testing.T) {
 // It drives the real Recaller end-to-end — the engaged thread is passed as
 // engagedOwner, so the fine-tier pass admits its chunks by ID.
 func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
-	paths, meta := newTestHome(t)
-	// Per-turn body: an early turn topically distinct from the rest, so a
-	// probe for it retrieves that scrolled-out chunk.
-	body := "## Turn 1\ntrefoil knot topology invariant chirality\n\n" +
-		"## Turn 2\nmonsoon humidity precipitation tropics\n\n" +
-		"## Turn 3\nledger reconciliation accrual depreciation\n"
-	seedThreadWithBody(t, paths, meta.ID, "thr_1", body)
+	home, meta := newTestHome(t)
+	// Per-turn excerpts: an early turn topically distinct from the rest,
+	// so a probe for it retrieves that scrolled-out chunk.
+	seedThreadWithBody(t, home, meta.ID, "thr_1",
+		"## Turn 1\ntrefoil knot topology invariant chirality",
+		"## Turn 2\nmonsoon humidity precipitation tropics",
+		"## Turn 3\nledger reconciliation accrual depreciation")
 
-	ops := fileadapter.NewFileAdapter(paths)
+	ops := home.ops
 	svc := measure.NewService(ops, model.NewMockEmbedder())
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Recaller.Prepare: %v", err)
@@ -141,7 +138,7 @@ func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	log := readDayLog(t, paths)
+	log := readDayLog(t, home)
 	if !strings.Contains(log, "spine.intra-match-fire thr_1") {
 		t.Errorf("expected intra-match-fire for thr_1; log:\n%s", log)
 	}
@@ -152,13 +149,13 @@ func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 // fetched: no recall.accept, no recall_fires bump; its intra-match-fire line
 // stays.
 func TestRecall_IntraHitIsNotFetched(t *testing.T) {
-	paths, meta := newTestHome(t)
-	body := "## Turn 1\ntrefoil knot topology invariant chirality\n\n" +
-		"## Turn 2\nmonsoon humidity precipitation tropics\n\n" +
-		"## Turn 3\nledger reconciliation accrual depreciation\n"
-	seedThreadWithBody(t, paths, meta.ID, "thr_1", body)
+	home, meta := newTestHome(t)
+	seedThreadWithBody(t, home, meta.ID, "thr_1",
+		"## Turn 1\ntrefoil knot topology invariant chirality",
+		"## Turn 2\nmonsoon humidity precipitation tropics",
+		"## Turn 3\nledger reconciliation accrual depreciation")
 
-	ops := fileadapter.NewFileAdapter(paths)
+	ops := home.ops
 	svc := measure.NewService(ops, model.NewMockEmbedder())
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Recaller.Prepare: %v", err)
@@ -197,14 +194,14 @@ func TestRecall_IntraHitIsNotFetched(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	log := readDayLog(t, paths)
+	log := readDayLog(t, home)
 	if !strings.Contains(log, "spine.intra-match-fire thr_1 ") {
 		t.Errorf("intra hit left no match-fire line; log:\n%s", log)
 	}
 	if strings.Contains(log, "recall.accept") {
 		t.Errorf("intra hit was fetched; log:\n%s", log)
 	}
-	if got := recallFires(t, paths, "thr_1"); got != 0 {
+	if got := recallFires(t, home, "thr_1"); got != 0 {
 		t.Errorf("thr_1 recall_fires = %d, want 0", got)
 	}
 }
@@ -223,9 +220,9 @@ func findResultByID(results []measure.Result, threadID string) (measure.Result, 
 // symbolic-only Recaller produces no embedding matches. With an empty
 // coalesce buffer there is no symbolic match either, so nothing logs.
 func TestSurfaceRecall_NoEmbedder(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithBody(t, paths, meta.ID, "thr_1", "trefoil knot topology")
-	ops := fileadapter.NewFileAdapter(paths)
+	home, meta := newTestHome(t)
+	seedThreadWithBody(t, home, meta.ID, "thr_1", "trefoil knot topology")
+	ops := home.ops
 
 	state := NewState(ops, meta, model.NewScriptedMock(nil))
 	if err := surfaceRecallCandidates(context.Background(), state,
@@ -233,12 +230,12 @@ func TestSurfaceRecall_NoEmbedder(t *testing.T) {
 		t.Fatalf("surfaceRecallCandidates: %v", err)
 	}
 
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatalf("read logs dir: %v", err)
 	}
 	for _, e := range entries {
-		data, _ := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, _ := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if strings.Contains(string(data), "embed-match-fire") {
 			t.Errorf("embedding recall ran without an embedder:\n%s", data)
 		}

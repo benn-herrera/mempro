@@ -8,15 +8,14 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
-// seedActiveThread writes a spine record + thread file for thrID with the
-// given turn count and anchors, and returns the record. Helper for the
-// ownership tests, which need pre-existing threads the model can re-tag.
-func seedActiveThread(t *testing.T, paths store.MemproPaths, project, thrID string, turnCount int, anchors []string) {
+// seedActiveThread creates thread thrID with the given turn count and
+// anchors and one excerpt, turn 1's. Helper for the ownership tests,
+// which need pre-existing threads the model can re-tag.
+func seedActiveThread(t *testing.T, home testHome, project, thrID string, turnCount int, anchors []string) {
 	t.Helper()
 	rec := memops.SpineRecord{
 		ID:           thrID,
@@ -29,34 +28,15 @@ func seedActiveThread(t *testing.T, paths store.MemproPaths, project, thrID stri
 		StateChanged: "2026-04-01T00:00:00Z",
 		TurnCount:    turnCount,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           rec.ID,
-			Project:      rec.Project,
-			Anchors:      rec.Anchors,
-			Summary:      rec.Summary,
-			State:        rec.State,
-			Created:      rec.Created,
-			LastEngaged:  rec.LastEngaged,
-			StateChanged: rec.StateChanged,
-			TurnCount:    rec.TurnCount,
-		},
-		Body: "# " + thrID + "\n\n## Turn 1 · 2026-04-01T00:00:00Z · [" +
-			anchors[0] + "]\n\n**user:** seed\n\n**agent:** seed reply\n",
-	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
-	}
+	createThreadAtTurn1(t, home.ops, memopstest.SpineWrite(rec, "## Turn 1 · 2026-04-01T00:00:00Z · ["+
+		anchors[0]+"]\n\n**user:** seed\n\n**agent:** seed reply\n"))
 }
 
-// turnFileCount returns the number of turn-excerpt files in a thread's
-// turns/ directory — the count of turns whose content the thread owns.
-func turnFileCount(t *testing.T, paths store.MemproPaths, thrID string) int {
+// turnFileCount returns the number of turn excerpts a thread holds — the
+// count of turns whose content the thread owns.
+func turnFileCount(t *testing.T, home testHome, thrID string) int {
 	t.Helper()
-	body, err := store.LoadThread(paths, thrID)
+	body, err := home.ops.LoadThread(context.Background(), thrID)
 	if err != nil {
 		t.Fatalf("LoadThread %s: %v", thrID, err)
 	}
@@ -78,14 +58,14 @@ func countTurnHeaders(body string) int {
 // is created metadata-only (no excerpt, TurnCount 0) with a non-empty
 // Description; the turn is NOT duplicated.
 func TestMixedTagExistingOwnsNewMetaOnly(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, meta.ID, "thr_1", 3, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_1", 3, anchors)
 
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_1, *new-topic* [alpha, beta, gamma, delta]*\nMixed reply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_1"} // suppress mid-turn fetch
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
@@ -94,20 +74,20 @@ func TestMixedTagExistingOwnsNewMetaOnly(t *testing.T) {
 	}
 
 	// thr_1 owns: turn_count 3 → 4, exactly one new excerpt appended.
-	owner, found, err := store.FindSpineRecord(paths, "thr_1")
+	owner, found, err := home.ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
 		t.Fatalf("find thr_1: %v found=%v", err, found)
 	}
 	if owner.TurnCount != 4 {
 		t.Errorf("owner turn_count: got %d want 4", owner.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 2 {
+	if got := turnFileCount(t, home, "thr_1"); got != 2 {
 		t.Errorf("owner turn files: got %d want 2 (seed + this turn)", got)
 	}
 
 	// The new thread (thr_2) is metadata-only: TurnCount 0, no excerpt,
 	// non-empty Description.
-	newRec, found, err := store.FindSpineRecord(paths, "thr_2")
+	newRec, found, err := home.ops.FindThread(context.Background(), "thr_2")
 	if err != nil || !found {
 		t.Fatalf("find thr_2: %v found=%v", err, found)
 	}
@@ -117,7 +97,7 @@ func TestMixedTagExistingOwnsNewMetaOnly(t *testing.T) {
 	if newRec.Description == "" {
 		t.Errorf("new-thread Description empty; want the triggering utterance")
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 0 {
+	if got := turnFileCount(t, home, "thr_2"); got != 0 {
 		t.Errorf("new-thread turn files: got %d want 0 (owns no turn)", got)
 	}
 }
@@ -126,16 +106,16 @@ func TestMixedTagExistingOwnsNewMetaOnly(t *testing.T) {
 // (lowest id, the owner) gets the excerpt + turn_count++; thr_2 gets
 // recency + history_symbols but NO excerpt and NO turn_count++.
 func TestMultiExistingFirstOwnsRestEngaged(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
-	seedActiveThread(t, paths, meta.ID, "thr_1", 5, anchors)
-	seedActiveThread(t, paths, meta.ID, "thr_2", 9, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_1", 5, anchors)
+	seedActiveThread(t, home, meta.ID, "thr_2", 9, anchors)
 
 	now := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: thr_1, thr_2 [alpha, beta, gamma, delta]*\nMulti reply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	state.ActiveThreads = []string{"thr_1", "thr_2"} // suppress mid-turn fetch
 	pinClock(t, now)
 
@@ -144,28 +124,28 @@ func TestMultiExistingFirstOwnsRestEngaged(t *testing.T) {
 	}
 
 	// Owner thr_1: turn_count 5 → 6, one new excerpt (seed + this turn).
-	owner, _, _ := store.FindSpineRecord(paths, "thr_1")
+	owner, _, _ := home.ops.FindThread(context.Background(), "thr_1")
 	if owner.TurnCount != 6 {
 		t.Errorf("owner thr_1 turn_count: got %d want 6", owner.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 2 {
+	if got := turnFileCount(t, home, "thr_1"); got != 2 {
 		t.Errorf("owner thr_1 turn files: got %d want 2", got)
 	}
 
 	// Engaged-non-owner thr_2: turn_count unchanged at 9, no new excerpt,
 	// but recency updated.
-	eng, _, _ := store.FindSpineRecord(paths, "thr_2")
+	eng, _, _ := home.ops.FindThread(context.Background(), "thr_2")
 	if eng.TurnCount != 9 {
 		t.Errorf("engaged thr_2 turn_count: got %d want 9 (no turn added)", eng.TurnCount)
 	}
-	if got := turnFileCount(t, paths, "thr_2"); got != 1 {
+	if got := turnFileCount(t, home, "thr_2"); got != 1 {
 		t.Errorf("engaged thr_2 turn files: got %d want 1 (seed only; no new excerpt)", got)
 	}
 	if eng.LastEngaged != now.Format(time.RFC3339) {
 		t.Errorf("engaged thr_2 last_engaged: got %q want %q", eng.LastEngaged, now.Format(time.RFC3339))
 	}
 	// history_symbols merged onto thr_2 (the anchors appear).
-	thr2, err := store.LoadThread(paths, "thr_2")
+	thr2, err := home.ops.LoadThread(context.Background(), "thr_2")
 	if err != nil {
 		t.Fatalf("load thr_2: %v", err)
 	}
@@ -183,18 +163,18 @@ func TestMultiExistingFirstOwnsRestEngaged(t *testing.T) {
 // TestPureNewTopicOwnsTurn — a pure *new-topic* tag: the new thread owns
 // the turn (excerpt + TurnCount 1) and has a non-empty Description.
 func TestPureNewTopicOwnsTurn(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nGenesis reply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	if _, err := Run(context.Background(), state, "brand new topic", io.Discard); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	rec, found, err := store.FindSpineRecord(paths, "thr_1")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
 		t.Fatalf("find thr_1: %v found=%v", err, found)
 	}
@@ -204,7 +184,7 @@ func TestPureNewTopicOwnsTurn(t *testing.T) {
 	if rec.Description == "" {
 		t.Errorf("new-owner Description empty; want the triggering utterance")
 	}
-	if got := turnFileCount(t, paths, "thr_1"); got != 1 {
+	if got := turnFileCount(t, home, "thr_1"); got != 1 {
 		t.Errorf("new-owner turn files: got %d want 1 (owns this turn)", got)
 	}
 }
@@ -231,11 +211,11 @@ func TestOwnerGuardRejectsSecondClaim(t *testing.T) {
 // TestDescriptionRoundTrips — Description set at creation persists through
 // the file adapter on both the spine record and the thread frontmatter.
 func TestDescriptionRoundTrips(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nReply."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 
 	const utterance = "tell me about the trefoil knot"
@@ -243,14 +223,14 @@ func TestDescriptionRoundTrips(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	rec, found, err := store.FindSpineRecord(paths, "thr_1")
+	rec, found, err := home.ops.FindThread(context.Background(), "thr_1")
 	if err != nil || !found {
 		t.Fatalf("find: %v found=%v", err, found)
 	}
 	if rec.Description != utterance {
 		t.Errorf("spine Description: got %q want %q", rec.Description, utterance)
 	}
-	thr, err := store.LoadThread(paths, "thr_1")
+	thr, err := home.ops.LoadThread(context.Background(), "thr_1")
 	if err != nil {
 		t.Fatalf("LoadThread: %v", err)
 	}

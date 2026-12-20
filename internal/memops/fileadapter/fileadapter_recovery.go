@@ -120,6 +120,10 @@ func (a *FileAdapter) Reconcile(ctx context.Context) (memops.RecoveryReport, err
 	}
 	rep, err := recovery.Reconcile(ctx, a.paths)
 	a.fmCache.Reset()
+	// After recovery no turn is open: a rolled-back turn's write set may
+	// name paths the reset removed, and the next CommitTurn stages only
+	// its own writes.
+	a.resetTurnScope()
 	if err != nil {
 		return rep, fmt.Errorf("fileadapter: reconcile: %w", err)
 	}

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/eventlog"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 )
 
 // countingEmbedder wraps the deterministic MockEmbedder and counts the
@@ -84,11 +84,12 @@ func manifestThreadCount(t *testing.T, manifestPath string) int {
 // the same intra-thread chunk with zero new embed calls for the reloaded
 // thread body+chunks (the .vec was loaded verbatim).
 func TestVecCache_RoundTrip(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	body := "## Turn 1\nquasar redshift spectroscopy luminosity\n\n" +
-		"## Turn 2\nglacier moraine sediment erosion\n\n" +
-		"## Turn 3\nenzyme catalysis substrate kinetics\n"
-	seedThread(t, paths, "thr_1", []string{"thr_1"}, body)
+	ops, _ := newRecallHome(t)
+	cacheDir := recallCacheDir(t, ops)
+	seedThread(t, ops, "thr_1", []string{"thr_1"},
+		"## Turn 1\nquasar redshift spectroscopy luminosity\n",
+		"## Turn 2\nglacier moraine sediment erosion\n",
+		"## Turn 3\nenzyme catalysis substrate kinetics\n")
 
 	// First session: index and write through.
 	emb1 := newCountingEmbedder()
@@ -100,13 +101,13 @@ func TestVecCache_RoundTrip(t *testing.T) {
 	if r.IntraThread == nil || r.IntraThread.Turns[0] != 1 {
 		t.Fatalf("session 1 intra-thread hit wrong: %+v", r.IntraThread)
 	}
-	waitForIndexerIdle(t, paths.RecallCache, 1)
+	waitForIndexerIdle(t, cacheDir, 1)
 	if err := svc1.Close(); err != nil {
 		t.Fatalf("Close 1: %v", err)
 	}
 
 	// The .vec file exists on disk.
-	if _, err := os.Stat(filepath.Join(paths.RecallCache, "threads", "thr_1.vec")); err != nil {
+	if _, err := os.Stat(filepath.Join(cacheDir, "threads", "thr_1.vec")); err != nil {
 		t.Fatalf("expected thr_1.vec on disk: %v", err)
 	}
 
@@ -146,28 +147,26 @@ func TestVecCache_RoundTrip(t *testing.T) {
 //     whose body hash moved)
 //   - brand-new thread (no cache entry) → full miss, embedded from scratch
 func TestVecCache_StartupO_Changed(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	bodyA := "## Turn 1\nquasar redshift spectroscopy\n\n## Turn 2\nglacier moraine sediment\n"
-	seedThread(t, paths, "thr_unchanged", []string{"a"}, bodyA)
-	bodyB := "## Turn 1\nenzyme catalysis substrate\n\n## Turn 2\nlepton boson neutrino\n"
-	seedThread(t, paths, "thr_grow", []string{"b"}, bodyB)
+	ops, _ := newRecallHome(t)
+	seedThread(t, ops, "thr_unchanged", []string{"a"},
+		"## Turn 1\nquasar redshift spectroscopy\n", "## Turn 2\nglacier moraine sediment\n")
+	seedThread(t, ops, "thr_grow", []string{"b"},
+		"## Turn 1\nenzyme catalysis substrate\n", "## Turn 2\nlepton boson neutrino\n")
 
 	// Session 1: index both threads, write through, close.
 	svc1 := measure.NewService(ops, newCountingEmbedder())
 	if err := svc1.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 1: %v", err)
 	}
-	waitForIndexerIdle(t, paths.RecallCache, 2)
+	waitForIndexerIdle(t, recallCacheDir(t, ops), 2)
 	if err := svc1.Close(); err != nil {
 		t.Fatalf("Close 1: %v", err)
 	}
 
 	// Between sessions: append a new chunk to thr_grow (turn 3), and add a
 	// brand-new thread thr_new with no cache entry.
-	if err := store.AppendThreadTurn(paths, "thr_grow", 3, "## Turn 3\nplasma tokamak confinement\n"); err != nil {
-		t.Fatalf("append turn: %v", err)
-	}
-	seedThread(t, paths, "thr_new", []string{"c"}, "## Turn 1\nledger accrual depreciation\n")
+	measure.WriteExcerpt(t, ops, "thr_grow", 3, "## Turn 3\nplasma tokamak confinement\n")
+	seedThread(t, ops, "thr_new", []string{"c"}, "## Turn 1\nledger accrual depreciation\n")
 
 	// Session 2: Reconcile runs synchronously in Prepare, so the embed count
 	// is final on return — no indexer wait needed for the startup pass.
@@ -193,12 +192,13 @@ func TestVecCache_StartupO_Changed(t *testing.T) {
 // restarting produces an identical index (rebuilt from canonical) and
 // identical recall output — the cache is never the source of truth.
 func TestVecCache_NeverCanonical(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	body := "## Turn 1\ntrefoil knot topology invariant\n\n" +
-		"## Turn 2\nmonsoon humidity precipitation\n\n" +
-		"## Turn 3\nledger reconciliation accrual\n"
-	seedThread(t, paths, "thr_1", []string{"thr_1"}, body)
-	seedThread(t, paths, "thr_2", []string{"thr_2"}, "## Turn 1\nneutrino oscillation flavor lepton\n")
+	ops, _ := newRecallHome(t)
+	cacheDir := recallCacheDir(t, ops)
+	seedThread(t, ops, "thr_1", []string{"thr_1"},
+		"## Turn 1\ntrefoil knot topology invariant\n",
+		"## Turn 2\nmonsoon humidity precipitation\n",
+		"## Turn 3\nledger reconciliation accrual\n")
+	seedThread(t, ops, "thr_2", []string{"thr_2"}, "## Turn 1\nneutrino oscillation flavor lepton\n")
 
 	probe := measure.Request{
 		QueryText: "trefoil knot topology invariant",
@@ -212,13 +212,13 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 		t.Fatalf("Prepare 1: %v", err)
 	}
 	r1 := flushAndWait(t, svc1, "thr_1", 3, probe.QueryText)
-	waitForIndexerIdle(t, paths.RecallCache, 2)
+	waitForIndexerIdle(t, cacheDir, 2)
 	if err := svc1.Close(); err != nil {
 		t.Fatalf("Close 1: %v", err)
 	}
 
 	// Delete the entire cache directory — it must cost only CPU at restart.
-	if err := os.RemoveAll(paths.RecallCache); err != nil {
+	if err := os.RemoveAll(cacheDir); err != nil {
 		t.Fatalf("rm cache: %v", err)
 	}
 
@@ -264,38 +264,45 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 // TestVecCache_Sweep covers the Consolidate sweep hook: a .vec for an absent
 // thread is dropped on SweepCache; a live thread's .vec is retained.
 func TestVecCache_Sweep(t *testing.T) {
-	paths, ops := newRecallHome(t)
-	seedThread(t, paths, "thr_live", []string{"l"}, "## Turn 1\nquasar redshift\n")
-	seedThread(t, paths, "thr_gone", []string{"g"}, "## Turn 1\nglacier moraine\n")
+	// Archival takes only well-formed thread ids and anchors.
+	const live, gone = "thr_1", "thr_2"
+	ops, _ := newRecallHome(t)
+	cacheDir := recallCacheDir(t, ops)
+	seedThread(t, ops, live, []string{"live"}, "## Turn 1\nquasar redshift\n")
+	seedThread(t, ops, gone, []string{"gone"}, "## Turn 1\nglacier moraine\n")
 
 	svc := measure.NewService(ops, newCountingEmbedder())
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	waitForIndexerIdle(t, paths.RecallCache, 2)
+	waitForIndexerIdle(t, cacheDir, 2)
 
-	liveVec := filepath.Join(paths.RecallCache, "threads", "thr_live.vec")
-	goneVec := filepath.Join(paths.RecallCache, "threads", "thr_gone.vec")
+	liveVec := filepath.Join(cacheDir, "threads", live+".vec")
+	goneVec := filepath.Join(cacheDir, "threads", gone+".vec")
 	for _, p := range []string{liveVec, goneVec} {
 		if _, err := os.Stat(p); err != nil {
 			t.Fatalf("expected %s before sweep: %v", filepath.Base(p), err)
 		}
 	}
 
-	// Remove thr_gone from the spine so it is no longer live, then sweep.
-	if err := store.RemoveSpineRecords(paths, []string{"thr_gone"}); err != nil {
-		t.Fatalf("remove spine record: %v", err)
+	// Archive the gone thread so it is no longer live, then sweep.
+	if _, err := ops.ArchiveThreads(context.Background(), []string{gone}); err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	// Precondition only; the contract suite owns archive removal.
+	if _, found, err := ops.FindThread(context.Background(), gone); err != nil || found {
+		t.Fatalf("precondition: %s still live after archiving: found=%v err=%v", gone, found, err)
 	}
 	if err := svc.SweepCache(context.Background()); err != nil {
 		t.Fatalf("SweepCache: %v", err)
 	}
 
 	if _, err := os.Stat(goneVec); !os.IsNotExist(err) {
-		t.Errorf("thr_gone.vec should be swept; stat err = %v", err)
+		t.Errorf("%s should be swept; stat err = %v", filepath.Base(goneVec), err)
 	}
 	if _, err := os.Stat(liveVec); err != nil {
-		t.Errorf("thr_live.vec should be retained; stat err = %v", err)
+		t.Errorf("%s should be retained; stat err = %v", filepath.Base(liveVec), err)
 	}
 }
 
@@ -333,10 +340,10 @@ func embeddingHit(t *testing.T, svc *measure.Service, threadID, text string) boo
 // thread's failed embedding leaves no embedding index, when the degraded
 // build goes unlogged, or when CatchUp does not index the thread left out.
 func TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt(t *testing.T) {
-	paths, ops := newRecallHome(t)
+	ops, home := newRecallHome(t)
 	const good, bad = "trefoil knot topology invariant chirality", "neutrino oscillation flavor lepton boson"
-	seedThread(t, paths, "thr_1", []string{"thr_1"}, good)
-	seedThread(t, paths, "thr_2", []string{"thr_2"}, bad)
+	seedThread(t, ops, "thr_1", []string{"thr_1"}, good+"\n")
+	seedThread(t, ops, "thr_2", []string{"thr_2"}, bad+"\n")
 	emb := &poisonEmbedder{inner: model.NewMockEmbedder(), poison: "neutrino"}
 	emb.armed.Store(true)
 
@@ -348,7 +355,7 @@ func TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt(t *testing.T) {
 	if !embeddingHit(t, svc, "thr_1", good) {
 		t.Error("thr_1 not in the degraded index")
 	}
-	logs, err := filepath.Glob(filepath.Join(paths.LogsDir, "*.log"))
+	logs, err := filepath.Glob(filepath.Join(eventlog.Dir(home), "*.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

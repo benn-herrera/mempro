@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 )
 
 // extractCoalesce is a thin helper that drives deterministicExtract on
@@ -16,8 +15,8 @@ import (
 // staging_test.go.
 func extractCoalesce(t *testing.T, content string) *coalesceBuffer {
 	t.Helper()
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	deterministicExtract(context.Background(), state, Delta{
 		Source:    "user.prompt",
 		Content:   content,
@@ -93,8 +92,8 @@ func TestIdentifierMatchesMarkdownAndDecimal(t *testing.T) {
 }
 
 func TestDeterministicExtractCoalesceWithUserPrompt(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "user.prompt",
@@ -125,8 +124,8 @@ func TestDeterministicExtractCoalesceWithUserPrompt(t *testing.T) {
 // lands in state.staging, not state.coalesce. The same delta would have
 // populated coalesce pre-B.2.
 func TestDeterministicExtract_ToolResultStagesNotCoalesces(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
 		Source:  "tool.result",

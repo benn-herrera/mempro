@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -111,11 +110,11 @@ func TestPopulateDerivedFrom_EmptySurfacedNoOp(t *testing.T) {
 // thread's loaded symbol set is Anchors ∪ history_symbols Normalized — the
 // same surface the recall scorer matches against. selfID is never loaded.
 func TestSurfacedSymbolSets_MirrorsScorerSet(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_1", []string{"alpha", "beta"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_self", []string{"omega"})
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_1", []string{"alpha", "beta"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_self", []string{"omega"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.recallSurfaced = map[string]struct{}{"thr_1": {}, "thr_self": {}}
 	// Both must be Layer-B resident to be eligible (residency gate).
 	state.ActiveThreads = []string{"thr_1", "thr_self"}
@@ -141,11 +140,11 @@ func TestSurfacedSymbolSets_MirrorsScorerSet(t *testing.T) {
 // candidate origin — its symbols would falsely attribute work emitted long
 // after it left context. Eligibility = recallSurfaced ∩ ActiveThreads.
 func TestSurfacedSymbolSets_EvictedFromLayerB_NotEligible(t *testing.T) {
-	paths, meta := newTestHome(t)
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_resident", []string{"alpha"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_evicted", []string{"beta"})
+	home, meta := newTestHome(t)
+	seedThreadWithAnchors(t, home, meta.ID, "thr_resident", []string{"alpha"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_evicted", []string{"beta"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	// Both were recalled at some point this session...
 	state.recallSurfaced = map[string]struct{}{"thr_resident": {}, "thr_evicted": {}}
 	// ...but only thr_resident remains in Layer B; thr_evicted was displaced.
@@ -177,12 +176,12 @@ func TestSurfacedSymbolSets_EvictedFromLayerB_NotEligible(t *testing.T) {
 // reaches promoteToLayerB via fetchThreadForReprompt; the chokepoint now owns
 // the recallSurfaced marking, so this exercises exactly the production wiring.
 func TestFetchThreadForReprompt_SameTurnDerivedFrom(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	// Parent X carries S; the engaged thread starts without it.
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_X", []string{"shared_sym"})
-	seedThreadWithAnchors(t, paths, meta.ID, "thr_engaged", []string{"engaged_own"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_X", []string{"shared_sym"})
+	seedThreadWithAnchors(t, home, meta.ID, "thr_engaged", []string{"engaged_own"})
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 
 	// Mid-turn fetch of X. This is the path that calls promoteToLayerB:
 	// it both pulls X into ActiveThreads AND marks it recallSurfaced — all

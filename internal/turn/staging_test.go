@@ -9,18 +9,17 @@ import (
 	"strings"
 	"testing"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
-// readLogLinesContaining walks every *.log under paths.LogsDir and
+// readLogLinesContaining walks every *.log in the event-log directory and
 // returns the lines containing substr. Pattern mirrors
 // assertSpineMatchFires in internal/scenarios/scenarios_test.go.
-func readLogLinesContaining(t *testing.T, paths store.MemproPaths, substr string) []string {
+func readLogLinesContaining(t *testing.T, home testHome, substr string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -29,7 +28,7 @@ func readLogLinesContaining(t *testing.T, paths store.MemproPaths, substr string
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		body, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
@@ -45,9 +44,9 @@ func readLogLinesContaining(t *testing.T, paths store.MemproPaths, substr string
 // readPromotionLogLines is a back-compat shim around
 // readLogLinesContaining for the B.3 promotion tests; new callers
 // should use the general helper directly.
-func readPromotionLogLines(t *testing.T, paths store.MemproPaths) []string {
+func readPromotionLogLines(t *testing.T, home testHome) []string {
 	t.Helper()
-	return readLogLinesContaining(t, paths, "staging.promoted")
+	return readLogLinesContaining(t, home, "staging.promoted")
 }
 
 func TestProvisionalRetention_KnownSources(t *testing.T) {
@@ -160,28 +159,15 @@ func TestStagingBuffer_EvictBefore(t *testing.T) {
 	}
 }
 
-// recordingAdapter wraps a real FileAdapter and captures every Delta
-// passed through EmitDelta. The rest of the MemoryOps surface is
-// inherited from the embedded adapter via Go's method promotion — only
-// EmitDelta is shadowed.
-//
-// Used to assert on the Retention field that onContextDelta installs
-// before forwarding to the adapter; that field is invisible at the
-// event-log substrate level because the v0.1 file adapter ignores it.
-type recordingAdapter struct {
-	*fileadapter.FileAdapter
-	emitted []memops.Delta
-}
-
-func (r *recordingAdapter) EmitDelta(ctx context.Context, delta memops.Delta) error {
-	r.emitted = append(r.emitted, delta)
-	return r.FileAdapter.EmitDelta(ctx, delta)
-}
-
-func newRecordingState(t *testing.T) (*State, *recordingAdapter) {
+// newRecordingState returns a State over a port that captures every
+// Delta passed through EmitDelta. Used to assert on the Retention field
+// that onContextDelta installs before forwarding to the adapter; that
+// field is invisible at the event-log substrate level because the v0.1
+// file adapter ignores it.
+func newRecordingState(t *testing.T) (*State, *recordingOps) {
 	t.Helper()
-	paths, meta := newChainHome(t)
-	rec := &recordingAdapter{FileAdapter: fileadapter.NewFileAdapter(paths)}
+	home, meta := newTestHome(t)
+	rec := &recordingOps{MemoryOps: home.ops}
 	state := NewState(rec, meta, nil)
 	return state, rec
 }
@@ -373,8 +359,8 @@ func TestRouting_MixedTurnIsolatesByClass(t *testing.T) {
 // Result: staging empty, coalesce holds the symbol exactly once, and
 // the day's eventlog records a staging.promoted line.
 func TestPromotion_SameTurn_DecisionCitesStaged(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	ctx := context.Background()
 
 	if err := onContextDelta(ctx, state, Delta{
@@ -417,7 +403,7 @@ func TestPromotion_SameTurn_DecisionCitesStaged(t *testing.T) {
 		t.Errorf("coalesce should hold exactly the promoted symbol; symbols=%v", state.coalesce.symbols)
 	}
 
-	lines := readPromotionLogLines(t, paths)
+	lines := readPromotionLogLines(t, home)
 	if len(lines) != 1 {
 		t.Fatalf("expected 1 staging.promoted log line; got %d (%v)", len(lines), lines)
 	}
@@ -434,8 +420,8 @@ func TestPromotion_SameTurn_DecisionCitesStaged(t *testing.T) {
 // boundary without invoking Run. Verifies turn_span is reported
 // correctly in the promotion log line.
 func TestPromotion_CrossTurn_DecisionCitesStagedFromEarlierTurn(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	ctx := context.Background()
 
 	state.TurnNumber = 1
@@ -468,7 +454,7 @@ func TestPromotion_CrossTurn_DecisionCitesStagedFromEarlierTurn(t *testing.T) {
 		t.Fatalf("post-promotion: coalesce missing URL; symbols=%v", state.coalesce.symbols)
 	}
 
-	lines := readPromotionLogLines(t, paths)
+	lines := readPromotionLogLines(t, home)
 	if len(lines) != 1 {
 		t.Fatalf("expected 1 staging.promoted log line; got %d (%v)", len(lines), lines)
 	}
@@ -489,8 +475,8 @@ func TestPromotion_CrossTurn_DecisionCitesStagedFromEarlierTurn(t *testing.T) {
 // untouched. B.4 (window-close GC) is responsible for eventual
 // eviction; B.3 only promotes via citation.
 func TestPromotion_NoCrossReference_StagedSymbolPersists(t *testing.T) {
-	paths, meta := newChainHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	ctx := context.Background()
 
 	if err := onContextDelta(ctx, state, Delta{
@@ -528,7 +514,7 @@ func TestPromotion_NoCrossReference_StagedSymbolPersists(t *testing.T) {
 		}
 	}
 
-	if lines := readPromotionLogLines(t, paths); len(lines) != 0 {
+	if lines := readPromotionLogLines(t, home); len(lines) != 0 {
 		t.Errorf("expected zero staging.promoted lines; got %d (%v)", len(lines), lines)
 	}
 }
@@ -661,11 +647,11 @@ func TestPruneStaging_EvictsMultiple(t *testing.T) {
 // model mock returns a benign topic-tag response so the rest of Run
 // completes without error.
 func TestRun_EvictsStaledStagingAtTopOfRun(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 
 	// Pre-seed: a staged entry from turn 1, and three turns already
 	// elapsed. Run will bump TurnNumber 3 -> 4; cutoff = 2; "old" evicts.
@@ -685,7 +671,7 @@ func TestRun_EvictsStaledStagingAtTopOfRun(t *testing.T) {
 		t.Errorf("expected 'old' evicted at top of turn 4; staging.len=%d", state.staging.len())
 	}
 
-	lines := readLogLinesContaining(t, paths, "staging.evicted")
+	lines := readLogLinesContaining(t, home, "staging.evicted")
 	if len(lines) != 1 {
 		t.Fatalf("expected 1 staging.evicted log line; got %d (%v)", len(lines), lines)
 	}
@@ -700,11 +686,11 @@ func TestRun_EvictsStaledStagingAtTopOfRun(t *testing.T) {
 // TurnNumber=2 going in; Run bumps to 3; cutoff = 3-3+1 = 1; nothing
 // has StagedAt < 1, so no eviction and no log line.
 func TestRun_DoesNotEvictBeforeWindowClose(t *testing.T) {
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{
 		{Content: "*topic: *new-topic* [foo, bar, baz, qux]*\nHello."},
 	})
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, mock)
+	state := NewState(home.ops, meta, mock)
 
 	state.staging.add(stagedSymbol{
 		Normalized: "still-fresh",
@@ -721,7 +707,7 @@ func TestRun_DoesNotEvictBeforeWindowClose(t *testing.T) {
 	if _, ok := state.staging.lookup("still-fresh"); !ok {
 		t.Errorf("expected 'still-fresh' to survive (cutoff=1 at turn 3); staging.len=%d", state.staging.len())
 	}
-	if lines := readLogLinesContaining(t, paths, "staging.evicted"); len(lines) != 0 {
+	if lines := readLogLinesContaining(t, home, "staging.evicted"); len(lines) != 0 {
 		t.Errorf("expected zero staging.evicted log lines; got %d (%v)", len(lines), lines)
 	}
 }

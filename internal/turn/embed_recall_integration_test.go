@@ -17,7 +17,6 @@ import (
 	"context"
 	"testing"
 
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 	"mempro/internal/testsupport"
@@ -45,16 +44,15 @@ func TestEmbeddingRecall_Live(t *testing.T) {
 		return ids, nil
 	}, embeddingModel)
 
-	paths, meta := newTestHome(t)
-	seedThreadWithBody(t, paths, meta.ID, "thr_1",
+	home, meta := newTestHome(t)
+	seedThreadWithBody(t, home, meta.ID, "thr_1",
 		"The trefoil knot is the simplest nontrivial knot in knot theory. "+
 			"It has three crossings and a crossing number of three; it is chiral.")
-	seedThreadWithBody(t, paths, meta.ID, "thr_2",
+	seedThreadWithBody(t, home, meta.ID, "thr_2",
 		"Neutrino oscillation is the quantum phenomenon in which a neutrino "+
 			"changes lepton flavor as it propagates, implying nonzero neutrino mass.")
-	ops := fileadapter.NewFileAdapter(paths)
 
-	svc := measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
+	svc := measure.NewService(home.ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
 	err := svc.Prepare(context.Background())
 	testsupport.FailOnErr(t, "embedding recall prepare", err)
 

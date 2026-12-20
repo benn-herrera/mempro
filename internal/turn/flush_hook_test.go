@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 )
@@ -41,9 +40,8 @@ var (
 
 func newHookState(t *testing.T) (*State, *recordingRecaller) {
 	t.Helper()
-	paths, meta := newTestHome(t)
-	ops := fileadapter.NewFileAdapter(paths)
-	state := NewState(ops, meta, model.NewScriptedMock(nil))
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	rec := &recordingRecaller{}
 	state.Recaller = rec
 	return state, rec
@@ -167,9 +165,8 @@ func TestTouchActiveLRU_DemotionFlushes(t *testing.T) {
 // workload; only the embed dispatch below the turn layer is gated on the
 // embedder, not the debt tracking.
 func TestFlushHooks_SymbolicOnlyCountsButNoDispatch(t *testing.T) {
-	paths, meta := newTestHome(t)
-	ops := fileadapter.NewFileAdapter(paths)
-	state := NewState(ops, meta, model.NewScriptedMock(nil))
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
 	state.Recaller = symbolicOnlyRecaller{} // a Recaller, deliberately NOT a flushEnqueuer
 	state.TurnNumber = 3
 	state.Budget = memops.Budget{BTopK: 1}

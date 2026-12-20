@@ -11,8 +11,8 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 )
 
 // TestArchiveListRecoverRoundTrip drives the real CLI surface end-to-end:
@@ -25,12 +25,7 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 	})
 	t.Cleanup(restore)
 
-	home := t.TempDir()
-	paths := store.PathsForHome(home)
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	ops := fileadapter.NewFileAdapter(paths)
+	ops, home := memopstest.Open(t, backend.Default)
 	ctx := context.Background()
 
 	const thrID = "thr_1"
@@ -54,9 +49,9 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 		t.Fatalf("recover output missing id/state:\n%s", out)
 	}
 
-	rec, found, err := store.FindSpineRecord(paths, thrID)
+	rec, found, err := ops.FindThread(ctx, thrID)
 	if err != nil {
-		t.Fatalf("FindSpineRecord: %v", err)
+		t.Fatalf("FindThread: %v", err)
 	}
 	if !found {
 		t.Fatalf("%s not back on spine after recover", thrID)
@@ -66,9 +61,9 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 	}
 
 	// Index entry retained as a breadcrumb with RecoveredAt stamped.
-	idx, err := store.LoadArchiveIndex(paths)
+	idx, err := ops.ListArchivedThreads(ctx)
 	if err != nil {
-		t.Fatalf("LoadArchiveIndex: %v", err)
+		t.Fatalf("ListArchivedThreads: %v", err)
 	}
 	if len(idx) != 1 {
 		t.Fatalf("index has %d entries after recover, want 1 (breadcrumb retained)", len(idx))
@@ -89,10 +84,7 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 // the cmd translates it to a clean user message). Integrity-failure mapping is
 // covered at the adapter layer (I2 tests).
 func TestArchiveRecoverNotFound(t *testing.T) {
-	home := t.TempDir()
-	if err := store.Init(store.PathsForHome(home), store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	_, home := memopstest.Open(t, backend.Default)
 	err := execCLI(home, "archive", "recover", "thr_404")
 	if err == nil {
 		t.Fatal("recover of unknown id returned nil error, want non-zero")
@@ -105,10 +97,7 @@ func TestArchiveRecoverNotFound(t *testing.T) {
 // TestArchiveListEmpty asserts an empty index prints a friendly line, not an
 // error.
 func TestArchiveListEmpty(t *testing.T) {
-	home := t.TempDir()
-	if err := store.Init(store.PathsForHome(home), store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	_, home := memopstest.Open(t, backend.Default)
 	out := runCLI(t, home, "archive", "list")
 	if !strings.Contains(out, "no archived topics") {
 		t.Errorf("empty index did not print the friendly line:\n%s", out)
@@ -116,7 +105,7 @@ func TestArchiveListEmpty(t *testing.T) {
 }
 
 // seedThreadForCLI creates a minimal valid thread through the port.
-func seedThreadForCLI(t *testing.T, ops *fileadapter.FileAdapter, id, project string) {
+func seedThreadForCLI(t *testing.T, ops memops.MemoryOps, id, project string) {
 	t.Helper()
 	now := clock.Timeline().Format(time.RFC3339)
 	rec := memops.SpineRecord{

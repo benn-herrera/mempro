@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 )
 
 // TestRankTier pins the three-tier assignment the Recall ordering relies on
@@ -49,10 +49,7 @@ func TestRankTier(t *testing.T) {
 // outranked the scored symbolic candidates, bumping one of them out of the
 // fetch's top-3 cut.
 func TestRecall_LexicalFloorRanksAfterScored(t *testing.T) {
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
+	ops, _ := memopstest.Open(t, backend.Default)
 	ts := "2026-04-01T00:00:00Z"
 	const probe = "quasarxyz"
 	// A multi-symbol query so the scored symbolic candidates clear any Jaccard
@@ -60,48 +57,38 @@ func TestRecall_LexicalFloorRanksAfterScored(t *testing.T) {
 	// debt-window excerpt (its only path to surface, as a lexical-floor hit).
 	querySyms := []string{probe, "pulsar", "nebula", "redshift"}
 
-	seed := func(id string, anchors []string) {
-		rec := memops.SpineRecord{
+	seed := func(id string, anchors []string, excerpts map[int]string) {
+		SeedThread(t, ops, memops.SpineRecord{
 			ID: id, Project: "prj_1", Anchors: anchors, Summary: id,
 			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		}
-		if err := store.AppendSpineRecord(paths, rec); err != nil {
-			t.Fatalf("seed spine %s: %v", id, err)
-		}
-		if err := store.SeedThread(paths, memops.Thread{Meta: memops.ThreadMeta{
-			ID: id, Project: "prj_1", Anchors: anchors, Summary: id,
-			State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
-		}}); err != nil {
-			t.Fatalf("seed thread %s: %v", id, err)
-		}
+		}, excerpts)
 	}
 
 	// Three scored symbolic candidates: each carries the probe symbol as an
 	// anchor, so ProposeRecall returns a positive Jaccard hit for each.
 	for _, id := range []string{"thr_2", "thr_3", "thr_4"} {
-		seed(id, querySyms)
+		seed(id, querySyms, nil)
 	}
 
 	// The engaged thread: probe appears ONLY in a scrolled-out debt-window
 	// excerpt (no anchor), so it surfaces only via the lexical completeness
 	// floor as a Score-0 intra hit.
-	seed("thr_1", []string{"thr_1"})
 	const total = memops.ThreadTurnWindow + 16
 	const debtTurn = 8
+	excerpts := make(map[int]string, total)
 	for turn := 1; turn <= total; turn++ {
 		text := fmt.Sprintf("turn %d generic filler content %d", turn, turn)
 		if turn == debtTurn {
 			text = fmt.Sprintf("turn %d %s deep content", turn, probe)
 		}
-		if err := store.AppendThreadTurn(paths, "thr_1", turn, text); err != nil {
-			t.Fatalf("append turn %d: %v", turn, err)
-		}
+		excerpts[turn] = text
 	}
+	seed("thr_1", []string{"thr_1"}, excerpts)
 
 	// Nil embedder: no embedding tier — the ordering under test is purely the
 	// scored-symbolic (tier 1) vs. lexical-floor (tier 2) boundary, kept
 	// deterministic and free of mock-cosine noise.
-	s := &Service{ops: fileadapter.NewFileAdapter(paths)}
+	s := &Service{ops: ops}
 	s.cur.Store(emptySnapshot())
 
 	results, err := s.Recall(context.Background(), Request{

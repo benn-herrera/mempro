@@ -17,10 +17,10 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
-	"mempro/internal/store"
 )
 
 // recordingOps records the deltas the hook chain hands the store, in
@@ -70,14 +70,16 @@ func (r *recordingOps) loggedWith(prefix string) []string {
 // harness drives one service through its protocol calls (h), with h's
 // load connected.
 type harness struct {
-	t     *testing.T
-	svc   *Service
-	h     http.Handler
-	rec   *recordingOps
-	paths store.MemproPaths
-	dir   string
-	load  string
-	seq   int64
+	t   *testing.T
+	svc *Service
+	h   http.Handler
+	rec *recordingOps
+	// storeDir is the store's directory; dir is the host's project
+	// directory.
+	storeDir string
+	dir      string
+	load     string
+	seq      int64
 }
 
 func newHarness(t *testing.T) *harness {
@@ -87,13 +89,10 @@ func newHarness(t *testing.T) *harness {
 
 func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	t.Helper()
-	paths := store.PathsForHome(t.TempDir())
-	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
-		t.Fatalf("store.Init: %v", err)
-	}
-	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
+	ops, storeDir := memopstest.Open(t, backend.Default)
+	rec := &recordingOps{MemoryOps: ops}
 	svc := New(rec, embedding)
-	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, paths: paths, dir: t.TempDir(), load: "load-1"}
+	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, storeDir: storeDir, dir: t.TempDir(), load: "load-1"}
 	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
 	return h
 }
@@ -238,16 +237,14 @@ func TestComposeRecallsFromModelText(t *testing.T) {
 		State: memops.ThreadActive, Created: "2026-04-01T00:00:00Z", LastEngaged: "2026-04-01T00:00:00Z",
 		StateChanged: "2026-04-01T00:00:00Z", TurnCount: 1,
 	}
-	if err := store.AppendSpineRecord(h.paths, rec); err != nil {
-		t.Fatalf("seed spine: %v", err)
-	}
-	thr := memops.Thread{
+	w := memops.ThreadWrite{
+		Spine: rec,
 		Meta: memops.ThreadMeta{ID: rec.ID, Project: rec.Project, Anchors: rec.Anchors, Summary: rec.Summary,
 			State: rec.State, Created: rec.Created, LastEngaged: rec.LastEngaged, StateChanged: rec.StateChanged,
 			TurnCount: rec.TurnCount},
-		Body: "# thr_7\n\n## Turn 1 · 2026-04-01T00:00:00Z · [src/widget/render.go, src/widget/layout.go]\n\n**user:** seed\n\n**agent:** seed reply\n",
+		TurnExcerpt: "## Turn 1 · 2026-04-01T00:00:00Z · [src/widget/render.go, src/widget/layout.go]\n\n**user:** seed\n\n**agent:** seed reply\n",
 	}
-	if err := store.SeedThread(h.paths, thr); err != nil {
+	if err := h.rec.MemoryOps.CreateThread(context.Background(), w); err != nil {
 		t.Fatalf("seed thread: %v", err)
 	}
 

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
 	"mempro/internal/model"
 )
 
@@ -17,8 +16,8 @@ import (
 // State with no model client, as the memory service does: no phase may
 // read State.Client.
 func TestPhasesRunWithoutClient(t *testing.T) {
-	paths, meta := newTestHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
@@ -53,8 +52,8 @@ func TestPhasesRunWithoutClient(t *testing.T) {
 // for is composed from ComposeContext, so it must carry exactly what
 // ComposeRequest puts ahead of the turn's user message.
 func TestComposeContextMatchesComposeRequest(t *testing.T) {
-	paths, meta := newTestHome(t)
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, nil)
+	home, meta := newTestHome(t)
+	state := NewState(home.ops, meta, nil)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
@@ -95,8 +94,8 @@ func TestComposeContextMatchesComposeRequest(t *testing.T) {
 // content into the request's tool results, so it must be the bounded
 // content and the same content the hook chain received.
 func TestIngestToolResultReturnsBoundedDeltas(t *testing.T) {
-	paths, meta := newTestHome(t)
-	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
+	home, meta := newTestHome(t)
+	rec := &recordingOps{MemoryOps: home.ops}
 	state := NewState(rec, meta, nil)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()

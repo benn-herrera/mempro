@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
-	"mempro/internal/store"
+	"mempro/internal/eventlog"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/version"
 )
 
@@ -16,13 +19,13 @@ import (
 // un-bypassable home on-disk format gate with its --allow-newer-home
 // override.
 
-// writeHomeFormat stamps a raw format revision onto an existing home,
+// writeHomeFormat stamps a format revision onto an existing home,
 // standing in for "a home a newer mempro wrote".
 func writeHomeFormat(t *testing.T, home string, format int) {
 	t.Helper()
-	paths := store.PathsForHome(home)
-	if err := os.WriteFile(paths.HomeVersion, []byte("format = "+strconv.Itoa(format)+"\n"), 0o644); err != nil {
-		t.Fatalf("write version.toml: %v", err)
+	ops := memopstest.Reopen(t, backend.Default, home)
+	if err := ops.StampHomeFormat(context.Background(), format); err != nil {
+		t.Fatalf("StampHomeFormat: %v", err)
 	}
 }
 
@@ -78,8 +81,8 @@ func TestVersionSubcommandNeverGates(t *testing.T) {
 func TestVersionSubcommandReportsUnreadableStamp(t *testing.T) {
 	home := t.TempDir()
 	runCLI(t, home, "init", "--quiet")
-	if err := os.WriteFile(store.PathsForHome(home).HomeVersion, []byte("not toml"), 0o644); err != nil {
-		t.Fatalf("corrupt version.toml: %v", err)
+	if err := fileadaptertest.CorruptHomeFormat(home); err != nil {
+		t.Fatal(err)
 	}
 	out := runCLI(t, home, "version")
 	if !strings.Contains(out, "unreadable:") {
@@ -108,7 +111,7 @@ func TestGateRefusesNewerHome(t *testing.T) {
 	}
 
 	// `init` refused BEFORE scaffolding, so it did not overwrite the stamp.
-	if _, format, err := store.ReadHomeFormat(store.PathsForHome(home)); err != nil || format != 99 {
+	if _, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background()); err != nil || format != 99 {
 		t.Errorf("stamp after refused init = (%d, %v), want 99", format, err)
 	}
 }
@@ -143,15 +146,15 @@ func TestAllowNewerHomeOverrideLeavesATrace(t *testing.T) {
 func TestUnversionedHomeIsAdoptedForward(t *testing.T) {
 	home := t.TempDir()
 	runCLI(t, home, "init", "--quiet")
-	if err := os.Remove(store.PathsForHome(home).HomeVersion); err != nil {
-		t.Fatalf("remove version.toml: %v", err)
+	if err := fileadaptertest.RemoveHomeFormat(home); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := execCLI(home, "archive", "list"); err != nil {
 		t.Fatalf("archive list on an unversioned home: %v", err)
 	}
 
-	found, format, err := store.ReadHomeFormat(store.PathsForHome(home))
+	found, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background())
 	if err != nil || !found || format != version.CurrentHomeFormat {
 		t.Errorf("stamp after adopt-forward = (%v, %d, %v), want (true, %d, nil)",
 			found, format, err, version.CurrentHomeFormat)
@@ -163,7 +166,7 @@ func TestUnversionedHomeIsAdoptedForward(t *testing.T) {
 
 func readHomeLogs(t *testing.T, home string) string {
 	t.Helper()
-	entries, err := filepath.Glob(filepath.Join(store.PathsForHome(home).LogsDir, "*.log"))
+	entries, err := filepath.Glob(filepath.Join(eventlog.Dir(home), "*.log"))
 	if err != nil {
 		t.Fatalf("glob logs: %v", err)
 	}

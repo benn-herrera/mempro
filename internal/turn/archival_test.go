@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
-	"mempro/internal/store"
 )
 
 // The archival drain is BARRIER-ONLY — it fires inside the day
@@ -26,10 +27,10 @@ import (
 // crash windows are fixture-tested in internal/memops/fileadapter.
 
 // readArchivalEventLog returns the concatenated contents of every *.log
-// file under the home's LogsDir.
-func readArchivalEventLog(t *testing.T, paths store.MemproPaths) string {
+// file in the home's event-log directory.
+func readArchivalEventLog(t *testing.T, home testHome) string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		t.Fatalf("read logs dir: %v", err)
 	}
@@ -38,7 +39,7 @@ func readArchivalEventLog(t *testing.T, paths store.MemproPaths) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
@@ -47,12 +48,12 @@ func readArchivalEventLog(t *testing.T, paths store.MemproPaths) string {
 	return b.String()
 }
 
-// seedArchivalThread writes a thread + spine record with an explicit
-// state and a state_changed timestamp used to order coldest-first. IDs
-// must be canonical thr_<n> — the derived-index builder skips any file
-// whose name does not match that pattern, which would silently hollow
-// out the post-archival drift check.
-func seedArchivalThread(t *testing.T, paths store.MemproPaths, project, thrID string, state memops.ThreadState, stateChanged string) {
+// seedArchivalThread creates a thread with an explicit state and a
+// state_changed timestamp used to order coldest-first. IDs must be
+// canonical thr_<n> — the derived-index builder skips any file whose
+// name does not match that pattern, which would silently hollow out the
+// post-archival drift check.
+func seedArchivalThread(t *testing.T, home testHome, project, thrID string, state memops.ThreadState, stateChanged string) {
 	t.Helper()
 	anchors := []string{"alpha", "beta", "gamma", "delta"}
 	rec := memops.SpineRecord{
@@ -66,26 +67,7 @@ func seedArchivalThread(t *testing.T, paths store.MemproPaths, project, thrID st
 		StateChanged: stateChanged,
 		TurnCount:    1,
 	}
-	if err := store.AppendSpineRecord(paths, rec); err != nil {
-		t.Fatalf("seed spine %s: %v", thrID, err)
-	}
-	thr := memops.Thread{
-		Meta: memops.ThreadMeta{
-			ID:           rec.ID,
-			Project:      rec.Project,
-			Anchors:      rec.Anchors,
-			Summary:      rec.Summary,
-			State:        rec.State,
-			Created:      rec.Created,
-			LastEngaged:  rec.LastEngaged,
-			StateChanged: rec.StateChanged,
-			TurnCount:    rec.TurnCount,
-		},
-		Body: "# " + thrID + "\n\nbody\n",
-	}
-	if err := store.SeedThread(paths, thr); err != nil {
-		t.Fatalf("seed thread %s: %v", thrID, err)
-	}
+	createThread(t, home.ops, rec, "body\n")
 }
 
 // monotonicTS returns a minute-grained RFC3339 timestamp ordered by rank
@@ -111,7 +93,7 @@ var (
 // exactly one day-commit on primary and a reborn daily.
 func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	pinClock(t, barrierDay0)
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	const liveCount = 40
 	const retiredCount = 180
@@ -122,18 +104,18 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	liveStates := []memops.ThreadState{memops.ThreadActive, memops.ThreadWIP}
 	for i := 0; i < liveCount; i++ {
 		id := fmt.Sprintf("thr_%d", i+1)
-		seedArchivalThread(t, paths, meta.ID, id, liveStates[i%2], "2026-01-15T00:00:00Z")
+		seedArchivalThread(t, home, meta.ID, id, liveStates[i%2], "2026-01-15T00:00:00Z")
 	}
 	retiredStates := []memops.ThreadState{
 		memops.ThreadResolved, memops.ThreadDecided, memops.ThreadAbandoned,
 	}
 	retiredID := func(rank int) string { return fmt.Sprintf("thr_%d", liveCount+1+rank) }
 	for rank := 0; rank < retiredCount; rank++ {
-		seedArchivalThread(t, paths, meta.ID, retiredID(rank),
+		seedArchivalThread(t, home, meta.ID, retiredID(rank),
 			retiredStates[rank%3], monotonicTS(rank))
 	}
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock([]model.Response{
+	state := NewState(home.ops, meta, model.NewScriptedMock([]model.Response{
 		{Content: "A plain reply with no topic tag."},
 	}))
 	if err := state.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
@@ -147,7 +129,7 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
 
-	recs, err := store.ReadSpine(paths.Spine)
+	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine after barrier: %v", err)
 	}
@@ -186,7 +168,7 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	}
 
 	// Barrier evidence in the forensic log.
-	log := readArchivalEventLog(t, paths)
+	log := readArchivalEventLog(t, home)
 	for _, want := range []string{"barrier.begin", "barrier.day-committed", "barrier.reborn", "barrier.complete"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("event log missing %s line", want)
@@ -201,11 +183,11 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 // survive a SaveWorkingSet → LoadSession round-trip.
 func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 	pinClock(t, barrierDay0)
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 
 	const total = memops.ArchiveHighWater + 30
 	for rank := 0; rank < total; rank++ {
-		seedArchivalThread(t, paths, meta.ID, fmt.Sprintf("thr_%d", rank+1),
+		seedArchivalThread(t, home, meta.ID, fmt.Sprintf("thr_%d", rank+1),
 			memops.ThreadResolved, monotonicTS(rank))
 	}
 	archivedBand := total - memops.ArchiveLowWater
@@ -216,7 +198,7 @@ func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 	const archivedDormantID = "thr_2"          // archived; seeded into DormantThreads
 	survivorID := fmt.Sprintf("thr_%d", total) // warmest retired thread, survives
 
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock([]model.Response{
+	state := NewState(home.ops, meta, model.NewScriptedMock([]model.Response{
 		{Content: "A plain reply with no topic tag."},
 	}))
 	state.ActiveThreads = []string{archivedActiveID, survivorID}
@@ -250,7 +232,7 @@ func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 
 	// The turn's own SaveWorkingSet already persisted the evicted lists;
 	// reload and assert the phantom does not resurface.
-	reloaded, err := LoadSession(context.Background(), fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock(nil))
+	reloaded, err := LoadSession(context.Background(), memopstest.Reopen(t, backend.Default, home.dir), meta, model.NewScriptedMock(nil))
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}
@@ -264,13 +246,13 @@ func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 // no primary commit happen mid-day (archival is barrier-only).
 func TestDayBarrier_NoOpSameDay(t *testing.T) {
 	pinClock(t, barrierDay0)
-	paths, meta := newTestHome(t)
+	home, meta := newTestHome(t)
 	const total = memops.ArchiveHighWater + 30
 	for rank := 0; rank < total; rank++ {
-		seedArchivalThread(t, paths, meta.ID, fmt.Sprintf("thr_%d", rank+1),
+		seedArchivalThread(t, home, meta.ID, fmt.Sprintf("thr_%d", rank+1),
 			memops.ThreadResolved, monotonicTS(rank))
 	}
-	state := NewState(fileadapter.NewFileAdapter(paths), meta, model.NewScriptedMock([]model.Response{
+	state := NewState(home.ops, meta, model.NewScriptedMock([]model.Response{
 		{Content: "A plain reply with no topic tag."},
 	}))
 
@@ -278,14 +260,14 @@ func TestDayBarrier_NoOpSameDay(t *testing.T) {
 	if _, err := RunWithDeltas(context.Background(), state, nil, "hello", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
 	}
-	recs, err := store.ReadSpine(paths.Spine)
+	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		t.Fatalf("read spine: %v", err)
 	}
 	if len(recs) != total {
 		t.Errorf("spine count = %d, want %d (no drain without a day barrier)", len(recs), total)
 	}
-	if strings.Contains(readArchivalEventLog(t, paths), "barrier.begin") {
+	if strings.Contains(readArchivalEventLog(t, home), "barrier.begin") {
 		t.Error("barrier fired on a same-day poll")
 	}
 }

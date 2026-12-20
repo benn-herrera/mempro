@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/fileadapter"
-	"mempro/internal/store"
 )
 
 // recordingOps wraps a real MemoryOps and captures every EmitDelta call's
@@ -48,8 +47,8 @@ func TestChainTaskClassMinimization_LogsOnlyMetadata(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			paths, meta := newChainHome(t)
-			rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
+			home, meta := newTestHome(t)
+			rec := &recordingOps{MemoryOps: home.ops}
 			state := NewState(rec, meta, nil)
 
 			raw := "line1 " + sentinel + " line2 " + strings.Repeat("x", 4096)
@@ -79,7 +78,7 @@ func TestChainTaskClassMinimization_LogsOnlyMetadata(t *testing.T) {
 
 			// On-disk contract: no log file under LogsDir contains the
 			// raw body either.
-			if disk := readChainLogs(t, paths); strings.Contains(disk, sentinel) {
+			if disk := readChainLogs(t, home); strings.Contains(disk, sentinel) {
 				t.Fatalf("§3.10.6 violation: raw body reached the persistent event log for %s", tc.source)
 			}
 		})
@@ -92,8 +91,8 @@ func TestChainTaskClassMinimization_LogsOnlyMetadata(t *testing.T) {
 // over-reaching and silently summarizing decision content.
 func TestChainDecisionClassNotMinimized(t *testing.T) {
 	const body = "DECISION-BODY-keep-9f3a"
-	paths, meta := newChainHome(t)
-	rec := &recordingOps{MemoryOps: fileadapter.NewFileAdapter(paths)}
+	home, meta := newTestHome(t)
+	rec := &recordingOps{MemoryOps: home.ops}
 	state := NewState(rec, meta, nil)
 
 	if err := onContextDelta(context.Background(), state, Delta{
@@ -142,10 +141,10 @@ func TestEventTaxonomyHasNoUnroutedEvents(t *testing.T) {
 	}
 }
 
-// readChainLogs concatenates every *.log file under LogsDir.
-func readChainLogs(t *testing.T, paths store.MemproPaths) string {
+// readChainLogs concatenates every *.log file in the event-log directory.
+func readChainLogs(t *testing.T, home testHome) string {
 	t.Helper()
-	entries, err := os.ReadDir(paths.LogsDir)
+	entries, err := os.ReadDir(eventlog.Dir(home.dir))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return ""
@@ -157,7 +156,7 @@ func readChainLogs(t *testing.T, paths store.MemproPaths) string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(paths.LogsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(eventlog.Dir(home.dir), e.Name()))
 		if err != nil {
 			t.Fatalf("read log %s: %v", e.Name(), err)
 		}
