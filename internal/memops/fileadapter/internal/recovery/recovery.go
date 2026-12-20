@@ -396,7 +396,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// as cell 6 (nothing landed structurally), preserve journal, then
 		// fall into morning-init to rebuild daily.
 		rep.CellsHit = append(rep.CellsHit, Cell6TurnNoWrites)
-		if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
+		if err := preserveJournalContent(paths, &rep, eff.Turn, records); err != nil {
 			return rep, nil, err
 		}
 		canonicalClean = true
@@ -421,7 +421,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		case dirty:
 			// Cell 4 — the core torn turn. Reset targets DAILY (≤1 turn).
 			rep.CellsHit = append(rep.CellsHit, Cell4TornTurn)
-			if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
+			if err := preserveJournalContent(paths, &rep, eff.Turn, records); err != nil {
 				return rep, nil, err
 			}
 			if err := resetSequence(ctx, paths, &rep, q); err != nil {
@@ -441,7 +441,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 			// after its reset re-enters HERE (tree now clean), and skipping
 			// the sweep would leave the first pass's debris behind forever.
 			rep.CellsHit = append(rep.CellsHit, Cell6TurnNoWrites)
-			if err := preserveJournalContent(paths, &rep, eff.Turn, records, q); err != nil {
+			if err := preserveJournalContent(paths, &rep, eff.Turn, records); err != nil {
 				return rep, nil, err
 			}
 			swept, serr := sweepUntrackedDebris(ctx, paths, q)
@@ -461,7 +461,7 @@ func Reconcile(ctx context.Context, paths store.MemproPaths) (memops.RecoveryRep
 		// journal is a contract anomaly — preserve it rather than let phase 7
 		// truncate it away.
 		if len(records) > 0 || torn > 0 {
-			if err := preserveJournalContent(paths, &rep, "", records, q); err != nil {
+			if err := preserveJournalContent(paths, &rep, "", records); err != nil {
 				return rep, nil, err
 			}
 		}

@@ -73,7 +73,8 @@ A write made while no journal is armed commits on its own.
 - a journal whose turn is the last committed turn is redundant and is truncated;
 - any other non-empty journal is a torn turn: its bytes are preserved as a recovery artifact,
   reported as `recovery.journal-recovered`, and truncated. A journal with no well-formed record
-  is kept raw, as `recovery/torn-journal-<sha8>.jsonl`.
+  is kept raw, as `recovery/torn-journal-<sha8>.jsonl`, and reported as
+  `recovery.journal-recovered` too, under both backends.
 
 `Reconcile` also completes a torn final line of the event log through `internal/eventlog`, as
 under the git backend (SPEC §4.5.8). It emits no `recovery.unrepairable`: archival commits its

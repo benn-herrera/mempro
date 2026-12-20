@@ -3,6 +3,7 @@ package opstate
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,6 +33,34 @@ func WriteRecoveredJournal(dir, turnID string, records []JournalRecord, write fu
 	}
 	if err := write(dst, []byte(content)); err != nil {
 		return "", fmt.Errorf("write artifact: %w", err)
+	}
+	return dst, nil
+}
+
+// PreserveTornJournal copies the raw bytes of a journal with no
+// well-formed record to dir as torn-journal-<sha8>.jsonl, through write
+// (which must replace the file atomically), and returns the copy's path.
+// The name is content-hashed, as WriteRecoveredJournal's is, so a
+// re-entered recovery pass rewrites the same file. An absent or empty
+// journal returns "".
+func PreserveTornJournal(dir, journalPath string, write func(path string, data []byte) error) (string, error) {
+	raw, err := os.ReadFile(journalPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read torn journal: %w", err)
+	}
+	if len(raw) == 0 {
+		return "", nil
+	}
+	sum := sha256.Sum256(raw)
+	dst := filepath.Join(dir, "torn-journal-"+hex.EncodeToString(sum[:4])+".jsonl")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("mkdir artifact dir: %w", err)
+	}
+	if err := write(dst, raw); err != nil {
+		return "", fmt.Errorf("write torn journal: %w", err)
 	}
 	return dst, nil
 }

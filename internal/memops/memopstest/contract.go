@@ -17,6 +17,7 @@ import (
 	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
+	"mempro/internal/opstate"
 )
 
 // Backend is what Run needs to know of the backend under test.
@@ -42,6 +43,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("ArchiveAndRestore", func(t *testing.T) { archiveAndRestore(t, b) })
 	t.Run("RestoreSealVerify", func(t *testing.T) { restoreSealVerify(t, b) })
 	t.Run("TornTurn", func(t *testing.T) { tornTurn(t, b) })
+	t.Run("TornOnlyJournal", func(t *testing.T) { tornOnlyJournal(t, b) })
 	t.Run("CommittedTurn", func(t *testing.T) { committedTurn(t, b) })
 	t.Run("TurnOutlivesWriteContext", func(t *testing.T) { turnOutlivesWriteContext(t, b) })
 	t.Run("InProcessRecovery", func(t *testing.T) { inProcessRecovery(t, b) })
@@ -463,6 +465,53 @@ func tornTurn(t *testing.T, b Backend) {
 		if !bytes.Contains(artifact, journaled) {
 			t.Errorf("preserved content lacks journaled bytes %q:\n%s", journaled, artifact)
 		}
+	}
+}
+
+// tornOnlyJournal: a journal with no well-formed record, left by a crash
+// mid-append, is preserved byte-exact by Reconcile, reported as
+// recovery.journal-recovered naming the preserved file, and released.
+// Fails on a backend that preserves the bytes without reporting them, or
+// reports them under another event.
+func tornOnlyJournal(t *testing.T, b Backend) {
+	pinClock(t)
+	ctx := context.Background()
+	ops, dir := Open(t, b.Name)
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	const raw = `{"turn":"torn-only","kind":"prompt","bytes":"cut off mid-app`
+	journal := opstate.JournalPath(dir)
+	if err := os.WriteFile(journal, []byte(raw), 0o644); err != nil {
+		t.Fatalf("tear journal: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	rep, err := reopened.Reconcile(ctx)
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	preserved, err := os.ReadFile(rep.PreservedContentPath)
+	if err != nil {
+		t.Fatalf("read preserved content %q: %v", rep.PreservedContentPath, err)
+	}
+	if string(preserved) != raw {
+		t.Errorf("preserved content = %q, want the journal's bytes %q", preserved, raw)
+	}
+	event := memops.LogCategoryRecovery + "." + memops.RecoveryJournalRecovered
+	named := "path=" + filepath.Base(rep.PreservedContentPath)
+	if !slices.ContainsFunc(eventLines(t, dir), func(line string) bool {
+		fields := strings.Fields(line)
+		return len(fields) >= 2 && fields[1] == event && slices.Contains(fields, named)
+	}) {
+		t.Errorf("no %s line naming %s", event, named)
+	}
+	left, err := os.ReadFile(journal)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read journal: %v", err)
+	}
+	if len(left) != 0 {
+		t.Errorf("journal after Reconcile = %q, want empty", left)
 	}
 }
 

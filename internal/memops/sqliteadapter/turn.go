@@ -2,11 +2,8 @@ package sqliteadapter
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"mempro/internal/atomicfile"
@@ -269,20 +266,13 @@ func (a *Adapter) Reconcile(ctx context.Context) (memops.RecoveryReport, error) 
 func (a *Adapter) preserveJournal(ctx context.Context, rep *memops.RecoveryReport, turnID string, records []opstate.JournalRecord) error {
 	dir := opstate.RecoveryDir(a.dir)
 	if len(records) == 0 {
-		raw, err := os.ReadFile(a.journal())
-		if err != nil {
-			return fmt.Errorf("read torn journal: %w", err)
-		}
-		sum := sha256.Sum256(raw)
-		dst := filepath.Join(dir, "torn-journal-"+hex.EncodeToString(sum[:4])+".jsonl")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		dst, err := opstate.PreserveTornJournal(dir, a.journal(), atomicfile.Write)
+		if err != nil || dst == "" {
 			return err
 		}
-		if err := atomicfile.Write(dst, raw); err != nil {
-			return fmt.Errorf("preserve torn journal: %w", err)
-		}
 		rep.PreservedContentPath = dst
-		return nil
+		return a.Log(ctx, memops.LogCategoryRecovery, memops.RecoveryJournalRecovered,
+			memops.JournalRecoveredDetails("-", 0, filepath.Base(dst)))
 	}
 	dst, err := opstate.WriteRecoveredJournal(dir, turnID, records, atomicfile.Write)
 	if err != nil {

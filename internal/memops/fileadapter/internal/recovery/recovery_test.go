@@ -485,13 +485,14 @@ func TestCell6_CrashDuringModelCall_TrailerAbsent(t *testing.T) {
 	}
 }
 
-// TestCell6_TornOnlyJournalQuarantined asserts the F2 fix: a journal whose
-// only content is torn/corrupt (no well-formed records but bytes present)
-// has its RAW bytes quarantined before phase 7 truncates the live file,
-// per "recovery never deletes" — not silently discarded. A non-empty
-// journal is the op=turn signal; with an unrecoverable turn id and a clean
-// tree it classifies as cell 6.
-func TestCell6_TornOnlyJournalQuarantined(t *testing.T) {
+// TestCell6_TornOnlyJournalPreserved: a journal whose only content is
+// torn/corrupt (no well-formed records but bytes present) has its RAW
+// bytes preserved and reported as recovery.journal-recovered before phase
+// 7 truncates the live file — not silently discarded. A non-empty journal
+// is the op=turn signal; with an unrecoverable turn id and a clean tree it
+// classifies as cell 6. Fails on a recovery that drops the raw bytes or
+// leaves them unreported.
+func TestCell6_TornOnlyJournalPreserved(t *testing.T) {
 	paths := baselineHome(t)
 	// One corrupt line WITH a trailing newline: ScanJournal parses it to
 	// zero records and counts it torn (records==0, torn==1, bytes present).
@@ -503,11 +504,17 @@ func TestCell6_TornOnlyJournalQuarantined(t *testing.T) {
 	if rep.TornJournalRecords == 0 {
 		t.Error("torn journal records not counted")
 	}
-	// The raw bytes are recoverable byte-exact from quarantine, and the live
-	// journal is released — no artifact (there were no parseable records).
-	wantQuarantined(t, paths, "turn-journal.jsonl", raw)
-	if !eventLogged(t, paths, "recovery.quarantined") {
-		t.Error("missing recovery.quarantined event")
+	// The raw bytes are recoverable byte-exact from the preserved file, and
+	// the live journal is released.
+	preserved, err := os.ReadFile(rep.PreservedContentPath)
+	if err != nil {
+		t.Fatalf("read preserved content %q: %v", rep.PreservedContentPath, err)
+	}
+	if string(preserved) != raw {
+		t.Errorf("preserved content = %q, want %q", preserved, raw)
+	}
+	if !eventLogged(t, paths, "recovery.journal-recovered") {
+		t.Error("missing recovery.journal-recovered event")
 	}
 	wantJournalEmpty(t, paths)
 	wantMarkerAbsent(t, paths)
