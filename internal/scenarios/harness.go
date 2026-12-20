@@ -15,8 +15,8 @@
 //
 //   - harness.go (this file): core types (Step, Scenario, Harness,
 //     StepSource, RecallFidelityMode,
-//     StepFeedback), the NewMockResponseWithTag constructor, the
-//     SwitchProject API, and thin index wrappers.
+//     StepFeedback), the NewMockResponseWithTag constructor, and the
+//     SwitchProject API.
 //   - harness_paths.go: rundata-directory resolution (runDataHome,
 //     measurementBlobPath, repoRoot).
 //   - harness_setup.go: newHarness + scriptedCurator (per-scenario
@@ -30,12 +30,12 @@ package scenarios
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/index"
 	"mempro/internal/memops"
 	"mempro/internal/metrics"
 	"mempro/internal/model"
@@ -687,10 +687,9 @@ func (sc Scenario) validate() error {
 // per-step and final-invariant boundaries; turn.Run itself is
 // single-goroutine within RunScenario.
 type Harness struct {
-	// Paths is retained as a direct handle into the substrate so
-	// invariant validators can inspect canonical state without going
-	// through the port. Application code goes through Ops; invariants
-	// are test-side substrate validators and stay on store.* access.
+	// Paths is the store directory's layout, for the measures that read
+	// the git backend's files directly (footprint, restart). Store reads
+	// go through Ops.
 	Paths   store.MemproPaths
 	Ops     memops.MemoryOps
 	Project memops.ProjectMeta
@@ -862,31 +861,23 @@ func (h *Harness) PinnedClock() time.Time {
 // updating the in-memory turn.State and scoping its working set to the
 // new project. It is the only in-run project change.
 //
-// Returns an error if the target project's meta.json is missing
-// (callers must seed the second project via Setup before switching).
+// Returns an error if the store has no project targetID (callers must
+// seed the second project via Setup before switching).
 func (h *Harness) SwitchProject(targetID string) error {
-	meta, err := store.LoadProjectMeta(h.Paths, targetID)
+	metas, err := h.Ops.ListProjects(context.Background())
 	if err != nil {
 		return fmt.Errorf("SwitchProject %s: %w", targetID, err)
 	}
-	h.Project = meta
-	h.State.ActiveProject = meta
+	i := slices.IndexFunc(metas, func(m memops.ProjectMeta) bool { return m.ID == targetID })
+	if i < 0 {
+		return fmt.Errorf("SwitchProject %s: no such project", targetID)
+	}
+	h.Project = metas[i]
+	h.State.ActiveProject = metas[i]
 	if err := turn.ScopeWorkingSet(context.Background(), h.State); err != nil {
 		return fmt.Errorf("SwitchProject %s: %w", targetID, err)
 	}
 	// History is per-session-and-cross-project (the model still needs
 	// to see the prior turn even after a project switch); leave it.
 	return nil
-}
-
-// indexRebuild and indexCheck are thin wrappers around the index
-// package's exported entry points. They live here so the invariants
-// can call them without leaking the index package's option surface
-// into invariant signatures.
-func indexRebuild(paths store.MemproPaths) error {
-	return index.Rebuild(paths, index.Options{Quiet: true})
-}
-
-func indexCheck(paths store.MemproPaths) (memops.CheckResult, error) {
-	return index.Check(paths, index.Options{Quiet: true})
 }

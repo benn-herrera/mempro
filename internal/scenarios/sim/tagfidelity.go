@@ -57,7 +57,6 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/prompt"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 )
 
 // tagFidelityRankK is the near-top rank band for the residue rank adjudication
@@ -604,18 +603,14 @@ func buildObservedTurns(logsDir string) (out map[string][]observedTurn, degraded
 	return out, true
 }
 
-// buildLiveThreads reads the post-run spine + frontmatter into the grader's
+// buildLiveThreads reads the post-run spine + thread metadata into the grader's
 // live-thread set: each thread's symbol set (spine anchors ∪ history_symbols)
 // and a representative text (anchors + summary + description) for embedding.
-func buildLiveThreads(paths store.MemproPaths) []liveThread {
-	recs, err := store.ReadSpine(paths.Spine)
+func buildLiveThreads(ops memops.MemoryOps) []liveThread {
+	ctx := context.Background()
+	recs, err := ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return nil
-	}
-	fms, _ := store.LoadAllThreadFrontmatter(paths, nil)
-	fmByID := make(map[string]memops.ThreadMeta, len(fms))
-	for _, fm := range fms {
-		fmByID[fm.ID] = fm
 	}
 	out := make([]liveThread, 0, len(recs))
 	for _, r := range recs {
@@ -625,7 +620,7 @@ func buildLiveThreads(paths store.MemproPaths) []liveThread {
 		}
 		var textParts []string
 		textParts = append(textParts, r.Anchors...)
-		if fm, ok := fmByID[r.ID]; ok {
+		if fm, err := ops.LoadThreadMeta(ctx, r.ID); err == nil {
 			for _, hs := range fm.HistorySymbols {
 				symSet[hs.Normalized] = struct{}{}
 				textParts = append(textParts, hs.Normalized)
@@ -674,10 +669,17 @@ func buildLiveThreads(paths store.MemproPaths) []liveThread {
 // pass, per turn) is not in the event log; the frontmatter carries the same two
 // sets accumulated per thread. A true per-turn series would need a one-line
 // runtime log hook.
-func anchorEmissionOverlap(paths store.MemproPaths) (float64, int, int) {
-	fms, err := store.LoadAllThreadFrontmatter(paths, nil)
+func anchorEmissionOverlap(ops memops.MemoryOps) (float64, int, int) {
+	ctx := context.Background()
+	recs, err := ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return 0, 0, 0
+	}
+	fms := make([]memops.ThreadMeta, 0, len(recs))
+	for _, r := range recs {
+		if fm, err := ops.LoadThreadMeta(ctx, r.ID); err == nil {
+			fms = append(fms, fm)
+		}
 	}
 	return anchorOverlapFromMeta(fms)
 }

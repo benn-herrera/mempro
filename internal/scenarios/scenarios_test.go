@@ -206,8 +206,8 @@ func TestScenario_SingleThreadLifecycle_Engagement(t *testing.T) {
 	//     slash-command emits) and MockResponse holding the curator-
 	//     drafted summary;
 	//   - a FinalInvariant asserting the thread's state == "resolved"
-	//     and that VerifyArchiveResolvable passes for its archive
-	//     index entry once deep-cold storage lands.
+	//     and that VerifySpineIntegrity (Verify checks every archive
+	//     entry) passes once deep-cold storage lands.
 	t.Logf("retirement / archive / recover portion deferred to Phase 4 (spec §3.5, §3.8)")
 }
 

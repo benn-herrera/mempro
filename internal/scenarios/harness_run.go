@@ -18,7 +18,6 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
-	"mempro/internal/store"
 	"mempro/internal/turn"
 )
 
@@ -119,11 +118,11 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 	runInvariants(t, h, finalInvs, fmt.Sprintf("final[%s]", sc.Name))
 
 	// Final gauges.
-	if recs, err := store.ReadSpine(h.Paths.Spine); err == nil {
+	if recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{}); err == nil {
 		h.Metrics.Set("final_spine_size", float64(len(recs)))
 		h.Metrics.Set("final_thread_count", float64(len(recs)))
 	}
-	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Paths)))
+	h.Metrics.Set("final_peak_history_symbols", float64(peakHistorySymbols(h.Ops)))
 	// End-of-run loose-object level — with per-turn commits this is
 	// the accrual since the last sleep-cycle gc, the gc-cadence watch metric.
 	h.Metrics.Set(metricGitLooseObjectsFinal, float64(looseObjectCount(h.Paths.Home)))
@@ -178,12 +177,12 @@ func runStep(t *testing.T, h *Harness, idx int, step Step) StepFeedback {
 	}
 
 	stepSetup(t, h, idx, label, step)
-	preSpine, _ := store.ReadSpine(h.Paths.Spine)
+	preSpine, _ := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	stepSetClock(h, idx, label, step)
 
 	body, elapsed := stepExecTurn(t, h, idx, label, step)
 
-	postSpine, _ := store.ReadSpine(h.Paths.Spine)
+	postSpine, _ := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	stepUpdateEmbeddingIndex(t, h, idx, label, preSpine, postSpine)
 
 	stepLines := stepScrapeEventLog(t, h, idx, label, preSpine, postSpine)
@@ -747,7 +746,7 @@ func restartSession(t *testing.T, h *Harness, idx int, label string) {
 // accounting).
 //
 // archivedThreadIDs is NOT built from log lines. It is derived from the
-// canonical archive index (store.LoadArchiveIndex), restricted to entries
+// canonical archive index (ListArchivedThreads), restricted to entries
 // that are currently archived and NOT yet recovered (RecoveredAt == "").
 // This single rule fixes F4 and F8 together:
 //
@@ -799,7 +798,7 @@ func (h *Harness) foldEventLines(lines []string) {
 // reports via t.Errorf (the index is canonical; a read error is a real
 // substrate fault worth surfacing, not silently swallowing).
 func (h *Harness) refreshArchivedSet() {
-	entries, err := store.LoadArchiveIndex(h.Paths)
+	entries, err := h.Ops.ListArchivedThreads(context.Background())
 	if err != nil {
 		h.T.Errorf("refreshArchivedSet: load archive index: %v", err)
 		return
@@ -1029,7 +1028,7 @@ func gitDirBytes(home string) int64 {
 // as 0 and returns cleanly.
 func runRecoveryGauge(t *testing.T, h *Harness) {
 	t.Helper()
-	entries, err := store.LoadArchiveIndex(h.Paths)
+	entries, err := h.Ops.ListArchivedThreads(context.Background())
 	if err != nil {
 		t.Errorf("recovery gauge: load archive index: %v", err)
 		return
@@ -1174,14 +1173,15 @@ func newSpineIDs(pre, post []memops.SpineRecord) []string {
 // history_symbols length observed. Cheap (handful of file reads); used
 // by the final-gauge phase to make the cap-and-evict scenario's
 // behavior visible in metrics.
-func peakHistorySymbols(paths store.MemproPaths) int {
-	recs, err := store.ReadSpine(paths.Spine)
+func peakHistorySymbols(ops memops.MemoryOps) int {
+	ctx := context.Background()
+	recs, err := ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return 0
 	}
 	peak := 0
 	for _, r := range recs {
-		fm, err := store.LoadThreadFrontmatter(paths, r.ID)
+		fm, err := ops.LoadThreadMeta(ctx, r.ID)
 		if err != nil {
 			continue
 		}

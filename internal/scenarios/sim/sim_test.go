@@ -1258,6 +1258,7 @@ var baselineNoiseKeys = map[string]struct{}{
 	metricRecallQueryLatencyP95:           {},
 	metricRecallQueryLatencyP99:           {},
 	scenarios.MetricTurnCommitMs:          {},
+	scenarios.MetricVerifyMs:              {},
 	scenarios.MetricTurnDurationMs:        {},
 	scenarios.MetricTurnGCMs:              {},
 	scenarios.MetricTurnJournalMs:         {},

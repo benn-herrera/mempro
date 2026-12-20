@@ -63,6 +63,20 @@ func CorruptArchivedBytes(dir, threadID string) error {
 	return writeLooseBlob(objPath, []byte(content+"corrupted"))
 }
 
+// ArchiveCommits returns, for each archived thread in the store directory
+// dir, the deletion commit that archived it, keyed by thread id.
+func ArchiveCommits(dir string) (map[string]string, error) {
+	entries, err := store.LoadArchiveIndex(store.PathsForHome(dir))
+	if err != nil {
+		return nil, fmt.Errorf("fileadaptertest: archive index: %w", err)
+	}
+	commits := make(map[string]string, len(entries))
+	for _, e := range entries {
+		commits[e.ThrID] = e.CommitHash
+	}
+	return commits, nil
+}
+
 // writeLooseBlob replaces the loose object at objPath with a blob holding
 // data, keeping the object's name.
 func writeLooseBlob(objPath string, data []byte) error {

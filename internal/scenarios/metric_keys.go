@@ -47,6 +47,10 @@ const (
 	// MetricTurnCommitMs is the per-turn CommitTurn latency histogram.
 	MetricTurnCommitMs = "turn_commit_ms"
 
+	// MetricVerifyMs is the port Verify latency histogram, one sample per
+	// call (VerifySpineIntegrity).
+	MetricVerifyMs = "verify_ms"
+
 	// Crash-stability cost histograms, one sample per turn:
 	// MetricTurnJournalMs is the turn's two fsynced journal appends;
 	// MetricTurnGCMs is the post-commit pressure-gc check (MaybeGC), timed

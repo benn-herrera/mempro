@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,8 +9,8 @@ import (
 	"sort"
 	"time"
 
+	"mempro/internal/memops"
 	"mempro/internal/scenarios"
-	"mempro/internal/store"
 )
 
 // Within-session interleaving telemetry: measures whether the workload is too
@@ -283,7 +284,7 @@ func newDailySnapshotWriter(gen *generator) *dailySnapshotWriter {
 func (w *dailySnapshotWriter) onDayClose(h *scenarios.Harness, _ int, simDate time.Time) {
 	durations := h.Metrics.HistogramSnapshot(scenarios.MetricTurnDurationMs)
 	spineSize := 0
-	if recs, err := store.ReadSpine(h.Paths.Spine); err == nil {
+	if recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{}); err == nil {
 		spineSize = len(recs)
 	}
 	p50 := percentile(durations, 0.50)

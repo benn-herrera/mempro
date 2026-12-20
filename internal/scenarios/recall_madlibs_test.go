@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -288,6 +289,6 @@ func seedMadlibsThreads(doc madlibsDoc) func(*Harness) error {
 				return fmt.Errorf("seedMadlibsThreads: SaveThread %s: %w", rec.ID, err)
 			}
 		}
-		return indexRebuild(h.Paths)
+		return h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true})
 	}
 }

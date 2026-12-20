@@ -8,6 +8,7 @@ import (
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
 	"mempro/internal/memops/fileadapter"
+	"mempro/internal/metrics"
 	"mempro/internal/recovery"
 	"mempro/internal/store"
 	"mempro/internal/turn"
@@ -79,8 +80,8 @@ func SnapshotTurnOracle(t testing.TB, paths store.MemproPaths) TurnOracle {
 // AssertPostRecovery is the shared post-recovery assertion suite every crash
 // matrix scenario runs. It asserts, on the on-disk home after recovery:
 //
-//   - the substrate invariant set — spine integrity, project references,
-//     archive resolvability, dedup consistency, and the STRENGTHENED
+//   - the substrate invariant set — spine integrity and archive
+//     resolvability (Verify), project references, dedup consistency, and the STRENGTHENED
 //     VerifyThreadMetaMatchesSpine (spine↔frontmatter turn_count/state
 //     agreement, the torn-turn signature the id/project-only check was blind
 //     to);
@@ -103,7 +104,7 @@ func SnapshotTurnOracle(t testing.TB, paths store.MemproPaths) TurnOracle {
 // minimal validator Harness bound to the recovered paths.
 func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.MemoryOps, oracle *TurnOracle) {
 	t.Helper()
-	h := &Harness{T: t, Paths: paths, Ops: ops}
+	h := &Harness{T: t, Paths: paths, Ops: ops, Metrics: metrics.New(nil)}
 	invariants := []struct {
 		name string
 		fn   InvariantCheck
@@ -111,7 +112,6 @@ func AssertPostRecovery(t testing.TB, paths store.MemproPaths, ops memops.Memory
 		{"VerifySpineIntegrity", VerifySpineIntegrity},
 		{"VerifyProjectReferences", VerifyProjectReferences},
 		{"VerifyThreadMetaMatchesSpine", VerifyThreadMetaMatchesSpine},
-		{"VerifyArchiveResolvable", VerifyArchiveResolvable},
 	}
 	for _, inv := range invariants {
 		if err := inv.fn(h); err != nil {

@@ -222,7 +222,7 @@ func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadCo
 
 	plan := buildPlanTurns(cfg)
 	observed, joinDegraded := buildObservedTurns(h.Paths.LogsDir)
-	live := buildLiveThreads(h.Paths)
+	live := buildLiveThreads(h.Ops)
 
 	// Observed turns that join no plan turn (execution-time refinement/
 	// injected turns carry no canonical Step.At; count-mismatched instants
@@ -243,7 +243,7 @@ func recordTagFidelityMetrics(t *testing.T, h *scenarios.Harness, cfg WorkloadCo
 	res := gradeTagFidelity(ctx, emb, plan, observed, live, tagFidelityRankK, tagFidelityBorderlineEps)
 	res.unmatchedGroups = unmatched
 
-	overlap, overlapObs, detSymbols := anchorEmissionOverlap(h.Paths)
+	overlap, overlapObs, detSymbols := anchorEmissionOverlap(h.Ops)
 	overlapMeasured := overlapObs > 0 && detSymbols > 0
 
 	// Miss rate over DECIDED turns (hits+misses); borderline/unadjudicated held

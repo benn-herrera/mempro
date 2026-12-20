@@ -10,6 +10,7 @@ import (
 
 	"mempro/internal/autogit"
 	"mempro/internal/memops/fileadapter"
+	"mempro/internal/memops/fileadapter/fileadaptertest"
 	"mempro/internal/recovery"
 	"mempro/internal/scenarios"
 	"mempro/internal/store"
@@ -101,11 +102,9 @@ func TestSimBarrier2Day(t *testing.T) {
 	// round-trippable stamps. A thread archived that day (if pressure
 	// fired) carries the archival-commit target, never the day-commit.
 	dayCommitHash := priHead.Hash().String()
-	archTargets := map[string]string{}
-	if entries, aerr := store.LoadArchiveIndex(h.Paths); aerr == nil {
-		for _, e := range entries {
-			archTargets[e.ThrID] = e.CommitHash
-		}
+	archTargets, err := fileadaptertest.ArchiveCommits(h.Paths.Home)
+	if err != nil {
+		t.Fatalf("archive commits: %v", err)
 	}
 	tagIter, err := pri.Tags()
 	if err != nil {

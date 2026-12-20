@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,9 @@ import (
 
 	"mempro/internal/dedup"
 	"mempro/internal/memops"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
+	"mempro/internal/metrics"
 	"mempro/internal/store"
 )
 
@@ -24,6 +28,7 @@ func invariantHarness(t *testing.T) *Harness {
 	if err := store.Init(paths, store.InitOptions{Quiet: true}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	ops := memopstest.Reopen(t, backend.Default, tmp)
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	meta := memops.ProjectMeta{
 		ID:               "prj_1",
@@ -42,11 +47,13 @@ func invariantHarness(t *testing.T) *Harness {
 		t.Fatalf("WriteSpine: %v", err)
 	}
 	// Pre-rebuild so VerifyIndexFresh starts clean.
-	if err := indexRebuild(paths); err != nil {
-		t.Fatalf("indexRebuild: %v", err)
+	if err := ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
+		t.Fatalf("RegenerateDerivedState: %v", err)
 	}
 	return &Harness{
 		Paths:             paths,
+		Ops:               ops,
+		Metrics:           metrics.New(nil),
 		Project:           meta,
 		T:                 t,
 		tailer:            newLogTailer(paths.LogsDir),
@@ -80,8 +87,8 @@ func seedThread(t *testing.T, h *Harness, rec memops.SpineRecord) {
 	if err := store.SeedThread(h.Paths, thr); err != nil {
 		t.Fatalf("SaveThread: %v", err)
 	}
-	if err := indexRebuild(h.Paths); err != nil {
-		t.Fatalf("indexRebuild: %v", err)
+	if err := h.Ops.RegenerateDerivedState(context.Background(), memops.IndexBuildOptions{Quiet: true}); err != nil {
+		t.Fatalf("RegenerateDerivedState: %v", err)
 	}
 }
 
@@ -229,53 +236,6 @@ func TestVerifyEngagementConsistency_FailsOnDrift(t *testing.T) {
 	}
 	if err := VerifyEngagementConsistency(h); err == nil {
 		t.Fatalf("expected fail; passed")
-	}
-}
-
-func TestVerifyArchiveResolvable_PassOnEmptyIndex(t *testing.T) {
-	h := invariantHarness(t)
-	if err := VerifyArchiveResolvable(h); err != nil {
-		t.Fatalf("empty archive index should pass, got %v", err)
-	}
-}
-
-func TestVerifyArchiveResolvable_FailsOnUnstampedEntry(t *testing.T) {
-	// An entry with an empty commit_hash is the deletion↔stamp crash window:
-	// it cannot self-resolve its parent, and RecoverThread refuses it.
-	h := invariantHarness(t)
-	e := memops.ArchiveEntry{
-		ThrID:        "thr_9",
-		CommitHash:   "", // un-stamped
-		TreeHash:     "cafebabecafebabecafebabecafebabecafebabe",
-		ArchivedAt:   "2026-05-05T12:00:00Z",
-		OriginalPath: "threads/thr_9",
-		Project:      "prj_1",
-	}
-	if err := store.AppendArchiveEntries(h.Paths, []memops.ArchiveEntry{e}); err != nil {
-		t.Fatalf("append archive entry: %v", err)
-	}
-	if err := VerifyArchiveResolvable(h); err == nil {
-		t.Fatalf("expected fail on un-stamped entry; passed")
-	}
-}
-
-func TestVerifyArchiveResolvable_PassOnDriftRecordEntry(t *testing.T) {
-	// A drift entry (empty tree_hash) recovers record-only from the index
-	// snapshot — no git tree to resolve — so a stamped one resolves fine.
-	h := invariantHarness(t)
-	e := memops.ArchiveEntry{
-		ThrID:        "thr_9",
-		CommitHash:   "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-		TreeHash:     "", // drift: no on-disk body
-		ArchivedAt:   "2026-05-05T12:00:00Z",
-		OriginalPath: "threads/thr_9",
-		Project:      "prj_1",
-	}
-	if err := store.AppendArchiveEntries(h.Paths, []memops.ArchiveEntry{e}); err != nil {
-		t.Fatalf("append archive entry: %v", err)
-	}
-	if err := VerifyArchiveResolvable(h); err != nil {
-		t.Fatalf("drift-record entry should resolve, got %v", err)
 	}
 }
 
@@ -554,7 +514,7 @@ func TestFileExpansionCheck_FailsOnDiffOverGate(t *testing.T) {
 }
 
 // TestVerifyNoBudgetOverflow_NoopWithoutSession confirms the substrate-only
-// invariant harness (no h.State/h.Ops) is a clean no-op rather than a panic —
+// invariant harness (no h.State) is a clean no-op rather than a panic —
 // the guard that lets VerifyNoBudgetOverflow sit in DefaultInvariants without
 // breaking substrate-only invariant tests.
 func TestVerifyNoBudgetOverflow_NoopWithoutSession(t *testing.T) {

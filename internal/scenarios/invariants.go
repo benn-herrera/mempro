@@ -8,12 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"mempro/internal/autogit"
+	"mempro/internal/clock"
 	"mempro/internal/compose"
 	"mempro/internal/dedup"
 	"mempro/internal/memops"
-	"mempro/internal/store"
-	"mempro/internal/verify"
 	"mempro/internal/workset"
 )
 
@@ -77,19 +75,17 @@ var heavyDefaultInvariants = []InvariantCheck{
 	VerifyProjectReferences,
 	VerifyThreadMetaMatchesSpine,
 	VerifyThreadAccounting,
-	// VerifyArchiveResolvable walks the cold-storage archive index doing git
-	// object lookups (NOT cheap), so it rides the same heavy cadence the other
-	// full-spine checks use — per-step on handwritten scenarios,
-	// day-cadenced + end-of-run on the sim.
-	VerifyArchiveResolvable,
 }
 
-// VerifySpineIntegrity wraps verify.Verify and surfaces any errors.
-// Index drift is reported separately by VerifyIndexFresh; verify.Verify
-// also reports drift but we let the dedicated check own that channel
-// so errors aren't double-counted when both run.
+// VerifySpineIntegrity runs the port's Verify, which also checks every
+// archive entry, records its duration as one MetricVerifyMs sample, and
+// surfaces any errors. Index drift is reported separately by
+// VerifyIndexFresh; Verify also reports drift but we let the dedicated
+// check own that channel so errors aren't double-counted when both run.
 func VerifySpineIntegrity(h *Harness) error {
-	report, err := verify.Verify(h.Paths, verify.VerifyOptions{Quiet: true})
+	start := clock.Profiling()
+	report, err := h.Ops.Verify(context.Background())
+	h.Metrics.Record(MetricVerifyMs, float64(clock.Since(start).Microseconds())/1000.0)
 	if err != nil {
 		return fmt.Errorf("VerifySpineIntegrity: verify failed: %w", err)
 	}
@@ -100,8 +96,8 @@ func VerifySpineIntegrity(h *Harness) error {
 	return nil
 }
 
-// VerifyIndexFresh runs index.Rebuild (writing derived files) followed
-// by index.Check (which now must report no drift). Equivalent to the
+// VerifyIndexFresh runs RegenerateDerivedState (writing derived files)
+// followed by CheckDerivedState (which now must report no drift). Equivalent to the
 // derived-file freshness gate that autogit's CheckDerivedFresh enforces
 // inline at each state-changing git op in the home tree.
 //
@@ -112,10 +108,12 @@ func VerifySpineIntegrity(h *Harness) error {
 // "could the indices be regenerated?", not "did the runtime
 // auto-regenerate?".
 func VerifyIndexFresh(h *Harness) error {
-	if err := indexRebuild(h.Paths); err != nil {
+	ctx := context.Background()
+	opts := memops.IndexBuildOptions{Quiet: true}
+	if err := h.Ops.RegenerateDerivedState(ctx, opts); err != nil {
 		return fmt.Errorf("VerifyIndexFresh: rebuild: %w", err)
 	}
-	res, err := indexCheck(h.Paths)
+	res, err := h.Ops.CheckDerivedState(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("VerifyIndexFresh: check: %w", err)
 	}
@@ -130,13 +128,14 @@ func VerifyIndexFresh(h *Harness) error {
 // field must resolve to either a known prj_<n> with meta.json or to
 // the reserved prj_default sentinel.
 func VerifyProjectReferences(h *Harness) error {
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	ctx := context.Background()
+	recs, err := h.Ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return fmt.Errorf("VerifyProjectReferences: read spine: %w", err)
 	}
 	known := make(map[string]bool, 4)
-	known[store.DefaultProjectID] = true
-	metas, err := store.ListProjects(h.Paths)
+	known[memops.DefaultProjectID] = true
+	metas, err := h.Ops.ListProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("VerifyProjectReferences: list projects: %w", err)
 	}
@@ -160,12 +159,13 @@ func VerifyProjectReferences(h *Harness) error {
 // retirement may; surfacing the case as a warning lets future code
 // land without a flood of false-positive failures here.
 func VerifyThreadMetaMatchesSpine(h *Harness) error {
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	ctx := context.Background()
+	recs, err := h.Ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return fmt.Errorf("VerifyThreadMetaMatchesSpine: read spine: %w", err)
 	}
 	for i, r := range recs {
-		fm, err := store.LoadThreadFrontmatter(h.Paths, r.ID)
+		fm, err := h.Ops.LoadThreadMeta(ctx, r.ID)
 		if err != nil {
 			if errors.Is(err, memops.ErrThreadFileNotFound) {
 				h.T.Logf("VerifyThreadMetaMatchesSpine: spine[%d] %s has no thread file (suspicious in v0.1)", i+1, r.ID)
@@ -219,12 +219,13 @@ func VerifyThreadMetaMatchesSpine(h *Harness) error {
 // the operation log; this invariant compares them against the spine
 // totals.
 func VerifyEngagementConsistency(h *Harness) error {
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	ctx := context.Background()
+	recs, err := h.Ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return fmt.Errorf("VerifyEngagementConsistency: read spine: %w", err)
 	}
 	for _, r := range recs {
-		fm, err := store.LoadThreadFrontmatter(h.Paths, r.ID)
+		fm, err := h.Ops.LoadThreadMeta(ctx, r.ID)
 		if err != nil {
 			if errors.Is(err, memops.ErrThreadFileNotFound) {
 				continue
@@ -253,7 +254,7 @@ func VerifyEngagementConsistency(h *Harness) error {
 // legitimately live in DormantThreads, so the Dormant check is kept
 // specific to the three retired states.
 func VerifyClosedThreadConsistency(h *Harness) error {
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		return fmt.Errorf("VerifyClosedThreadConsistency: read spine: %w", err)
 	}
@@ -335,7 +336,7 @@ func VerifyClosedThreadConsistency(h *Harness) error {
 func VerifyThreadAccounting(h *Harness) error {
 	created := h.createdThreadIDs
 	archived := h.archivedThreadIDs
-	recs, err := store.ReadSpine(h.Paths.Spine)
+	recs, err := h.Ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {
 		return fmt.Errorf("VerifyThreadAccounting: read spine: %w", err)
 	}
@@ -413,69 +414,6 @@ func threadCreatedDuringRun(created string) bool {
 	return !t.Before(SimClockStart)
 }
 
-// VerifyArchiveResolvable asserts every archive-index entry is
-// structurally recoverable — the runtime evidence that the recoverable
-// git-based archival path (fileadapter_archive.go) never strands a thread off
-// the spine without a way back.
-//
-// For each archive/index.jsonl entry it mirrors RecoverThread's preconditions
-// without mutating anything:
-//   - CommitHash must be non-empty (RecoverThread's first guard: an un-stamped
-//     entry sits in the deletion↔stamp crash window and cannot self-resolve).
-//   - A drift entry (empty TreeHash) recovers record-only from the index
-//     snapshot; there is no on-disk body and nothing further to resolve.
-//   - A content entry's bytes live in the capture commit (the deletion commit's
-//     parent). Resolve the parent exactly as recovery does — prefer the stored
-//     ParentCommitHash, else walk CommitHash's first parent — then confirm the
-//     committed subtree hash matches the stored integrity token. TreeHashAt
-//     loads the commit + tree objects, so a present, matching result proves
-//     both are in the home repo and a recovery lookup is possible.
-//
-// Recovered entries (RecoveredAt set) are checked too: their capture commit
-// stays reachable in history, so it must still resolve.
-//
-// This is a heavy check: it touches git per content entry. It runs at the
-// heavy cadence, not per step (see heavyDefaultInvariants).
-func VerifyArchiveResolvable(h *Harness) error {
-	entries, err := store.LoadArchiveIndex(h.Paths)
-	if err != nil {
-		return fmt.Errorf("VerifyArchiveResolvable: load archive index: %w", err)
-	}
-	ctx := context.Background()
-	var problems []string
-	for _, e := range entries {
-		if e.CommitHash == "" {
-			problems = append(problems, fmt.Sprintf("%s: empty commit_hash (un-stamped; cannot self-recover)", e.ThrID))
-			continue
-		}
-		if e.TreeHash == "" {
-			continue // drift entry — record-only recovery, no git tree to resolve
-		}
-		parent := e.ParentCommitHash
-		if parent == "" {
-			parent, err = autogit.ParentCommitHash(ctx, h.Paths, autogit.Primary, e.CommitHash)
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: resolve parent of %s: %v", e.ThrID, e.CommitHash, err))
-				continue
-			}
-		}
-		got, err := autogit.TreeHashAt(ctx, h.Paths, autogit.Primary, parent, e.OriginalPath)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: subtree %q at %s unresolvable: %v", e.ThrID, e.OriginalPath, parent, err))
-			continue
-		}
-		if got != e.TreeHash {
-			problems = append(problems, fmt.Sprintf("%s: tree-hash mismatch (index %s != commit %s)", e.ThrID, e.TreeHash, got))
-		}
-	}
-	if len(problems) > 0 {
-		sort.Strings(problems)
-		return fmt.Errorf("VerifyArchiveResolvable: %d unresolvable archive entries: %s",
-			len(problems), strings.Join(problems, "; "))
-	}
-	return nil
-}
-
 // VerifyNoBudgetOverflow asserts the render-time truncation contract held:
 // after composition, each rendered working-set layer is within its Budget byte
 // allocation. It re-composes via the harness's live session (h.Ops /
@@ -533,7 +471,7 @@ func VerifyNoBudgetOverflow(h *Harness) error {
 	if len(over) > 0 {
 		return fmt.Errorf("VerifyNoBudgetOverflow: %s (§3.1 truncation contract bypassed)", strings.Join(over, "; "))
 	}
-	return verifyFileExpansions(h, ws, layerBPlanThreads(h.Paths, h.State.ActiveThreads, budget.BTopK))
+	return verifyFileExpansions(h, ws, layerBPlanThreads(h.Ops, h.State.ActiveThreads, budget.BTopK))
 }
 
 // VerifyActiveSetInActiveProject checks that every active-set thread belongs
@@ -564,17 +502,18 @@ func VerifyActiveSetInActiveProject(h *Harness) error {
 // layerBPlanThreads loads the Layer B threads, ids capped at bTopK, in
 // Layer B order, as composition does: a thread whose frontmatter does not
 // load is not in Layer B, and one whose index does not read has no entries.
-func layerBPlanThreads(paths store.MemproPaths, ids []string, bTopK int) []dedup.PlanThread {
+func layerBPlanThreads(ops memops.MemoryOps, ids []string, bTopK int) []dedup.PlanThread {
 	if bTopK > 0 && len(ids) > bTopK {
 		ids = ids[:bTopK]
 	}
+	ctx := context.Background()
 	threads := make([]dedup.PlanThread, 0, len(ids))
 	for _, id := range ids {
-		fm, err := store.LoadThreadFrontmatter(paths, id)
+		fm, err := ops.LoadThreadMeta(ctx, id)
 		if err != nil {
 			continue
 		}
-		entries, err := store.ReadTrackedIndex(paths, id)
+		entries, err := ops.LoadTrackedFiles(ctx, id)
 		if err != nil {
 			entries = nil
 		}
