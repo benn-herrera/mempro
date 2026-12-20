@@ -2,6 +2,9 @@
 
 Standard pattern: THESIS "The building blocks", row "The memory store".
 
+The Storage, Structured records, Thread bodies, Derived files and Git management rows are the git
+backend's; the SQLite backend's are in "SQLite backend". The Configuration row holds for both.
+
 | Decision | What | Why |
 |---|---|---|
 | Storage | text files in git | inspectability, history, recoverability, free `git log` / `diff` / `grep` |

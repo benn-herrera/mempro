@@ -2,6 +2,9 @@
 
 Standard pattern: THESIS "The building blocks", row "Durability and crash recovery".
 
+This is the git backend's mechanism, inside `internal/memops/fileadapter`. The SQLite backend
+meets the same SPEC §4.5.8 outcomes with transactions (see "SQLite backend").
+
 The memory service can be hard-killed (SIGKILL, power loss) at any instant, so recovery is designed
 as a **deterministic cold-start reconciliation** — no signal handler doing teardown work, no model
 in the loop, no user acknowledgement. On-disk state alone determines the outcome. The load-bearing
@@ -9,7 +12,7 @@ property: **the store working tree is the truth; git is a recovery-point index o
 authoritative byte of the store working tree lives only in the turn repository, so the turn repository can be recreated from the store working tree and losing it is never losing content. Archived threads live only in the history repository (cold storage, SPEC §3.8), so a missing history repository is refuse-to-open. (SPEC §4.5.8.)
 
 Two git repositories track the one store working tree: the turn repository, per-turn and
-disposable, and the history repository, day-grain and permanent (cadence, cost bar and ≤1-turn
+disposable, and the history repository, day-grain and permanent (cadence: "Commit cadence"; cost bar and ≤1-turn
 durability: SPEC §3.11). The in-flight turn's raw `(prompt, response)` bytes are protected by a
 durable append journal written *before* any authoritative write, so even the one at-risk turn's
 content survives.
@@ -36,3 +39,4 @@ Contents:
 - [Repository invariants](repository-invariants.md)
 - [Day rollover](day-rollover.md)
 - [Mechanism names](mechanism-names.md)
+- [Commit cadence](commit-cadence.md)

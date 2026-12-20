@@ -48,6 +48,11 @@ Name a ticket, in neither form:
 The Plugin route index's "what is not built yet says so (see "Tense")" restates the marker rule;
 "Tense" now cites CONVENTIONS for it.
 
+### SPEC leaf slugs predate their headings.
+The leaves for §2.2, §2.3, §2.4, §2.5.1, §2.5.2, §3.11 per-turn, §3.11 per-day and §8.3 keep
+directory and file names drawn from headings they no longer carry. A rename moves each leaf to the
+slug of its current heading and updates every inbound link; `just docs-check-links` confirms them.
+
 ## Pending decisions
 SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once a decision is made,
 the tagged clauses get a follow-up pass. Each entry states when it must be decided.

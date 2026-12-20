@@ -19,3 +19,4 @@ Contents:
 - [Model-family as platform](model-family-as-platform/index.md)
 - [Minimize memory prompts](minimize-memory-prompts.md)
 - [Concurrent sessions](concurrent-sessions.md)
+- [SQLite backend](sqlite-backend.md)

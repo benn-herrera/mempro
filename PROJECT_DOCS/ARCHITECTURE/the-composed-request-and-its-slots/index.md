@@ -36,7 +36,7 @@ the mechanism.
   other-projects slots are never evicted from the request.
 - **Tool output.** `boundTaskResultDeltas` (`internal/turn/livebudget.go`) applies the cap to the
   delta, so the capped content is what the request carries and what the composed request holds.
-- **File content.** `ComposeWorkingSet` loads each active-set thread's `files.jsonl` and runs one
+- **File content.** `internal/compose` reads each active-set thread's tracked-file index through the port and runs one
   pure `dedup.Plan` across them. The plan gives each path that passes the size check a
   full-content candidate at its most recent position. It gives diffs at the path's N most recent
   changes, minus those not kept or at or above `dedup.diff-literal-threshold` of the current size.
@@ -45,7 +45,7 @@ the mechanism.
   is admitted only if its text and a size note per planned expansion fit; the newest is always
   admitted. Notes then become content while the share allows. A content id renders as full content
   once: the first taken wins. Only content that renders is read. `workset` renders it inside
-  its excerpt, and `ComposeWorkingSet` returns a structured report of what rendered.
+  its excerpt, and `internal/compose` returns a structured report of what rendered.
 - **Scaffolding.** Static prompt scaffolding (about 1.7 KB: preamble, topic-tag directive, fallback
   reminders, headers) is charged to no slot share and rides on top of the byte proxy.
   `TestA4PreflightAssembledBytesWithinBudget` caps it (`Total + measured scaffolding`); a fixed

@@ -28,7 +28,7 @@ $MEMPRO_HOME/                    # default ~/.mempro; configurable
   .recall-cache/                    # operational, gitignored; derived recall indexes
   archive/index.jsonl               # authoritative; cold storage index (SPEC §3.8)
   recovery/quarantine/<stamp>/      # operational, gitignored; byte-exact bytes preserved by recovery
-  .git/                             # history repository: permanent; one day-commit per day plus archival commits (SPEC §3.11)
+  .git/                             # history repository: permanent; one day-commit per day plus archival commits (see "Commit cadence")
   .git-daily/                       # operational, gitignored: turn repository, per-turn, deleted and recreated each day
 ```
 

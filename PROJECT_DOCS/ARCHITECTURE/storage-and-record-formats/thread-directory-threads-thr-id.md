@@ -57,7 +57,7 @@ A turn-excerpt file (`turns/0000024.md`):
   keep/toss stage (SPEC §3.10.8); all excerpts are kept.
 - **Excerpt storage tiers.** A thread's excerpts are split between loose files (`turns/`, the loose
   tier) and its excerpt bundle (`folio.jsonl`, the bundled tier) so the number of files git tracks in
-  the store does not grow with thread length (SPEC §2.3). Excerpts change tier only in the day
+  the store does not grow with thread length. Excerpts change tier only in the day
   rollover's excerpt-storage step, which settles each thread's excerpts
   (`store.SettleExcerptTiers`, see "Crash recovery and the turn and history repositories").
   - *Bundle format.* JSONL, one line per bundled excerpt, keys in the order

@@ -1,11 +1,11 @@
 #### Mechanism names
 
-Core recovery (`internal/recovery`) only detects
-day-rollover and archival cases and returns a typed `RecoveryReport.Pending`
+Core recovery (`internal/memops/fileadapter/internal/recovery`) only detects
+day-rollover and archival cases and returns a typed pending completion
 (`PendingCompletion{Kind, Day}`, plus `ScopedRestored` for quarantined-and-restored paths);
 `fileadapter.Reconcile`, which owns `ArchiveThreads` and both repository handles, completes them,
 which keeps `recovery` from importing the adapter. `recovery.LocateDeletionCommit`
-(`internal/recovery/stamp.go`) finds an already-landed deletion commit by a
+(`internal/memops/fileadapter/internal/recovery/stamp.go`) finds an already-landed deletion commit by a
 child-of-`ParentCommitHash` tree test. The day rollover mints its day-commit with
 `AllowEmptyCommits` after `CheckSpineIntegrity` on the staged tree, asserts `CheckDerivedFresh` in
 the freshness-assert step, and derives lifecycle tags through `autogit.TagStamp` / `ParseTagStamp`

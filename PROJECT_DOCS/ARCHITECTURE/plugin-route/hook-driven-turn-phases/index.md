@@ -7,7 +7,7 @@ turn, `turn.RunWithInfo`, is composed from the same phases plus its own consult 
 through the topic-tag filter, the three re-prompt causes and their caps, and the silent-turn
 guard. Only that loop reads `State.Client`; no phase does, and the
 service builds its `State` with no client and no curator. Composition is separable:
-`workset.Compose` is a pure renderer reached through the `MemoryOps.ComposeWorkingSet` port.
+`workset.Compose` is a pure renderer called by `internal/compose` over port reads.
 
 The `prompt` call registers a prompt (its message id, its text and the session's directory); once
 the service accepts it, the plugin answers opencode's `session.prompt` hook with

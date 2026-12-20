@@ -7,7 +7,7 @@ Two passes run per [§3.0.2](../3.0-all-content-enters-through-one-pipeline-delt
 
 The summarizer, which drafts the closing summary when a thread closes ([§3.5](../3.5-closing-a-thread/index.md)), does **not** select anchors and contributes no symbols: the anchor set is the deterministic projection of retained `history_symbols` ([§2.7.4](../../2-data-model/2.7-symbol-normalization-and-categories/2.7.4-symbol-lifecycle-and-anchor-projection.md)).
 
-Symbols from task-class deltas ([§3.10.1](../3.10-transient-data-lifecycle/3.10.1-provisional-classification-at-delta-time.md)) enter the staging buffer ([§3.10.2](../3.10-transient-data-lifecycle/3.10.2-staging-buffer.md)); they reach `symbols.jsonl` only on citation-window promotion ([§3.10.4](../3.10-transient-data-lifecycle/3.10.4-promotion.md)).
+Symbols from task-class deltas ([§3.10.1](../3.10-transient-data-lifecycle/3.10.1-provisional-classification-at-delta-time.md)) enter the staging buffer ([§3.10.2](../3.10-transient-data-lifecycle/3.10.2-staging-buffer.md)); they reach the symbol index only on citation-window promotion ([§3.10.4](../3.10-transient-data-lifecycle/3.10.4-promotion.md)).
 
 Contents:
 

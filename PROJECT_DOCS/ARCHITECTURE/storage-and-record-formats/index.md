@@ -2,8 +2,8 @@
 
 Standard pattern: THESIS "The building blocks", row "Indexes".
 
-SPEC §2 states the outcomes: memory lives under one store directory, is plain text and is
-versioned in git. This section holds the layout and record formats this implementation uses.
+SPEC §2 states the records and their outcomes. This section holds the git backend's layout and
+record formats; the SQLite backend's are in "SQLite backend".
 `mempro verify` enforces the constraints marked below; `mempro index rebuild` regenerates
 derived files.
 

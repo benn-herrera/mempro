@@ -1,11 +1,10 @@
-### 2.2 Thread registry record schema (`spine.jsonl`)
+### 2.2 Thread registry record schema
 
-Format → ARCHITECTURE «Storage and record formats» (the record layout and field names). A person
-inspecting the store finds every thread as one record in the **thread registry**, a single file
-sorted by id, so a change to one thread shows as a one-line diff. A record carries the thread's
+Format → ARCHITECTURE «Storage and record formats» and «SQLite backend» (the record layout and
+field names). Every thread is one record in the **thread registry**. A record carries the thread's
 project, **anchors** (the few **symbols** that currently identify it), summary, description, state,
 timestamps, turn count and recall-fire count (the number of automatic fetches of the thread, [§3.4](../../3-core-algorithms/3.4-recall-matching/index.md)).
-Names beginning `spine` (`spine.jsonl`, `spine.entry-max-chars`, the `spine.*`
+Names beginning `spine` (`spine.entry-max-chars`, the `spine.*`
 events) are the thread registry's. The `description` is the triggering utterance, set once at creation and never
 rewritten; the `summary` is set from the thread's first response at creation and replaced when the thread closes ([§3.5](../../3-core-algorithms/3.5-closing-a-thread/index.md)) by the **summarizer**'s draft (the model call that
 drafts a thread's closing summary, [§5.2](../../5-model-interaction/5.2-summarizer-prompt-for-closing-summary.md)) and bounded by `spine.entry-max-chars`. The anchors are 0 to
