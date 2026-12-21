@@ -9,12 +9,6 @@ A finished item leaves nothing. Do not mark it as done and let it persist. Just 
 mempro needs to be installable via a conventional, expected opencode "front door"
 Whether that is self-installing or some other mechanism, TBD.
 
-### Review of CONVENTIONS
-particularly house rules. some or all of the conventions
-may have undergone some rot or may have become superseded/duplicates to changes in global
-CLAUDE.md/AGENTS.md or agent definitions. Reviewed; the changes to make, with their rulings, are in
-`ROADMAP_DESIGNS/CONVENTIONS_REVIEW_BURNDOWN.md`.
-
 ### Spawned-process rules leave CONVENTIONS once the coder definitions carry them.
 CONVENTIONS "Spawned processes: verified dead" holds rules that name nothing of mempro's; devpro
 has change request `CR_CODER_AGENT_PROCESS_SPAWN_RULE.md` to carry them in its coder agent
