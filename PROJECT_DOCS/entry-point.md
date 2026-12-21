@@ -33,7 +33,7 @@ system the piece resembles and is not — the direction work on it must not drif
 |---|---|---|
 | The opencode plugin | A host plugin: a stateless adapter that forwards to a local service and applies its answers | A harness, UI or agent runtime, or a second writer of memory |
 | The memory service | A single-writer local process | A network server, multi-tenant service or database server |
-| The memory store | One embedded database file (SQLite), with day-grain history kept as insert-only rows | A database server or data platform; or a mirror of the user's repository: the project's files and history stay in its own version control |
+| The memory store | One embedded database, with day-grain history kept append-only | A data platform; or a mirror of the user's repository: the project's files and history stay in its own version control |
 | Durability and crash recovery | Write-ahead journaling, commit points to recover to, an idempotent reconcile at startup | A transaction manager or a replication system |
 | Indexes | Derived index tables, rebuildable from the authoritative records | A search engine or a catalog service |
 | Symbol extraction | Pattern matching plus normalization rules | An NLP pipeline or an entity linker |
