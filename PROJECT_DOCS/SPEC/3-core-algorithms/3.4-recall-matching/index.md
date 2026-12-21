@@ -3,7 +3,7 @@
 > **Recall-completeness invariant (no gaps in findability).** All **non-transient** turn content
 > MUST be locatable by recall at every stage of its lifecycle — creation, recent-excerpt-window
 > residency, scroll-out and durable storage, and later summarization and closing
-> ([§3.5](../3.5-closing-a-thread/index.md)). **The ONLY content that may be unfindable is transient data deliberately discarded** per
+> ([§3.5](../3.5-closing-a-thread.md)). **The ONLY content that may be unfindable is transient data deliberately discarded** per
 > [§3.10](../3.10-transient-data-lifecycle/index.md) (uncited task-class symbols / raw task-bytes expired at window close, [§3.10.5](../3.10-transient-data-lifecycle/3.10.5-window-close-expiry.md)–[§3.10.6](../3.10-transient-data-lifecycle/3.10.6-what-stays-transient.md)), and two stated limits: archived threads, which are off live recall and restored with `mempro archive recover` ([§3.8.4](../3.8-cold-storage/3.8.4-recall-treatment-of-archived-threads-off-recall.md)), and the accepted embed-failure residual (below).
 >
 > "Locatable" is **mechanism-agnostic**: findable by *some* recall path — symbolic, embedding

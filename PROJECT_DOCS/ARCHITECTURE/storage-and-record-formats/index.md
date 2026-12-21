@@ -10,11 +10,11 @@ derived records.
 Contents:
 
 - [Store directory layout](store-directory-layout.md)
-- [Thread registry record](thread-registry-record-spine-jsonl/index.md)
-- [Thread record](thread-directory-threads-thr-id.md)
-- [Symbol index](symbol-index-symbols-jsonl.md)
+- [Thread registry record](thread-registry-record/index.md)
+- [Thread record](thread-record.md)
+- [Symbol index](symbol-index.md)
 - [Project metadata](project-metadata.md)
 - [Symbol normalization](symbol-normalization.md)
 - [Symbol source](symbol-source.md)
 - [Symbol lifecycle and anchor projection](symbol-lifecycle-and-anchor-projection/index.md)
-- [Archive entry](archive-index-archive-index-jsonl.md)
+- [Archive entry](archive-entry.md)

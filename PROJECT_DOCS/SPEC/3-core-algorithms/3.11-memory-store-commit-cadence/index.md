@@ -6,7 +6,7 @@ ARCHITECTURE "SQLite backend".
 
 Contents:
 
-- [§3.11 Per-turn](per-turn-turn-repository.md)
-- [§3.11 Per-day](per-day-history-repository.md)
-- [§3.11 Compaction](gc-cadence.md)
+- [§3.11 Per-turn](per-turn.md)
+- [§3.11 Per-day](per-day.md)
+- [§3.11 Compaction](compaction.md)
 - [§3.11 Durability](durability.md)

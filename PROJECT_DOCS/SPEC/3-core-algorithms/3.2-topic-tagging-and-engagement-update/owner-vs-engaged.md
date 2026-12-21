@@ -2,8 +2,8 @@
 
 For each turn:
 - the **owner** gets the turn excerpt, `turn_count++`, recency (`last_engaged`), `history_symbols`
-  merge, and state→active resurrection ([§2.2.1](../../2-data-model/2.2-thread-registry-record-schema-spine-jsonl/2.2.1-thread-states.md)). A new-thread owner is created with the excerpt,
-  `turn_count = 1`, and its `description` ([§2.3](../../2-data-model/2.3-thread-file-format-threads-thr-id.md)).
+  merge, and state→active resurrection ([§2.2.1](../../2-data-model/2.2-thread-registry-record-schema/2.2.1-thread-states.md)). A new-thread owner is created with the excerpt,
+  `turn_count = 1`, and its `description` ([§2.3](../../2-data-model/2.3-thread-record.md)).
 - an **engaged-but-not-owner** thread gets recency, `history_symbols` merge, and state→active
   resurrection — but **no excerpt** and **no `turn_count++`**.
 

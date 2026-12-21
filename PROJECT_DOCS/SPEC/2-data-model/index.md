@@ -8,9 +8,9 @@ here because users edit them.
 Contents:
 
 - [§2.1 Storage layout](2.1-storage-layout/index.md)
-- [§2.2 Thread registry record schema](2.2-thread-registry-record-schema-spine-jsonl/index.md)
-- [§2.3 Thread record](2.3-thread-file-format-threads-thr-id.md)
-- [§2.4 Symbol index](2.4-symbol-index-schema-symbols-jsonl.md)
+- [§2.2 Thread registry record schema](2.2-thread-registry-record-schema/index.md)
+- [§2.3 Thread record](2.3-thread-record.md)
+- [§2.4 Symbol index](2.4-symbol-index.md)
 - [§2.5 Project metadata schema](2.5-project-metadata-schema/index.md)
 - [§2.6 Directive file format (`directives/*.md`)](2.6-directive-file-format-directives-md/index.md)
 - [§2.7 Symbol normalization and categories](2.7-symbol-normalization-and-categories/index.md)

@@ -4,9 +4,9 @@ Memory lives under one store directory (default `~/.mempro`; the environment var
 overrides it is in [§8.2.3](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.3-environment-variables.md)), in the **SQLite** backend ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)), the storage format the memory store is kept in. The **memory
 store** is that directory with its **permanent history**, the day-grain record of every completed
 day ([§3.11](../../3-core-algorithms/3.11-memory-store-commit-cadence/index.md)). The store holds the records
-([§2.2](../2.2-thread-registry-record-schema-spine-jsonl/index.md)–[§2.5](../2.5-project-metadata-schema/index.md)), and every value reads back byte-identical to what was written.
+([§2.2](../2.2-thread-registry-record-schema/index.md)–[§2.5](../2.5-project-metadata-schema/index.md)), and every value reads back byte-identical to what was written.
 **Authoritative** records are the source of truth. **Derived** records are regenerable from them and
-never hand-edited; a day rollover or archival batch fails if it leaves one stale ([§8.3](../../8-bootstrap-and-lifecycle/8.3-memory-store-validation-in-automatic-git-operations/index.md));
+never hand-edited; a day rollover or archival batch fails if it leaves one stale ([§8.3](../../8-bootstrap-and-lifecycle/8.3-memory-store-validation-at-commit.md));
 between **day rollovers** (the once-a-day maintenance sequence, [§4.5.8](../../4-user-surface/4.5-project-identity-and-the-project-s-directory/4.5.8-startup-recovery-after-unclean-shutdown.md) (5)) they may lag by
 design ([§4.5.8](../../4-user-surface/4.5-project-identity-and-the-project-s-directory/4.5.8-startup-recovery-after-unclean-shutdown.md) (7)). **Operational** state is what the memory service manages to run (the
 turn journal, the working-set record), neither authoritative nor derived. Directive files

@@ -2,5 +2,5 @@
 
 Contents:
 
-- [§2.5.1 Authoritative: project metadata](2.5.1-authoritative-projects-prj-n-meta-json.md)
-- [§2.5.2 Derived: project digest](2.5.2-derived-projects-prj-n-digest-json.md)
+- [§2.5.1 Authoritative: project metadata](2.5.1-authoritative-project-metadata.md)
+- [§2.5.2 Derived: project digest](2.5.2-derived-project-digest.md)

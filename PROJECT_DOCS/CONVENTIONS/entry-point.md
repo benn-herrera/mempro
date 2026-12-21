@@ -26,6 +26,6 @@ Contents:
   - [Match the data model](house-rules-for-agents/match-the-data-model.md)
   - [Serialized data is debuggable](house-rules-for-agents/serialized-data-is-debuggable.md)
   - [opencode clone: referent only](house-rules-for-agents/opencode-clone-referent-only.md)
-  - [Spawned processes: verified dead](house-rules-for-agents/spawned-processes.md)
+  - [Spawned processes: verified dead](house-rules-for-agents/spawned-processes-verified-dead.md)
   - [Test-cache hygiene](house-rules-for-agents/test-cache-hygiene.md)
 - [Document conventions](document-conventions.md)
