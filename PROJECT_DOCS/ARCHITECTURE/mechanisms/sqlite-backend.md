@@ -177,7 +177,9 @@ called: timestamps come from `internal/clock`.
 - the journal append;
 - between the turn commit and the journal truncate;
 - inside the day seal and archival, before their commit;
-- inside restore, before its commit.
+- inside restore, before its commit;
+- the turn pipeline's two points, `turn.postJournalPreCanonical` and
+  `turn.betweenCanonicalWrites`.
 
 Each is walked by a crash scenario and joins `crashScenarioCoverage`.
 The harness models a kill by closing the crashed adapter's database, which abandons its open

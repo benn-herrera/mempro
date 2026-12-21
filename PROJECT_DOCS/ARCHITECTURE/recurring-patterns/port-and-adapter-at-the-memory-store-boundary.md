@@ -24,7 +24,7 @@ never names the mechanism: transactions, tables and history rows are the adapter
 **Logic a backend needs beyond storage is written once, outside it:** pure policy and record checks in
 `memops` and `internal/verify`, symbol and digest derivation in `internal/index`, the tracked-file
 update rule in `internal/dedup`, working-set composition in `internal/compose` over port reads,
-directive reading, and the operational files both keep beside the store in `internal/opstate`
+directive reading, and the operational files kept beside the store in `internal/opstate`
 (see "Module map"). An adapter holds storage,
 transactions and recovery, and calls those. `internal/memops/memopstest` holds the port's contract
 suite, which the adapter's tests run, and which any replacement backend answers to as well.
