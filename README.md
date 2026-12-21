@@ -259,7 +259,7 @@ provider-config edit and after re-running `mempro init`.
 `bin/mempro store days` lists the sealed days of permanent history, oldest first, one JSONL line
 per day (index, UTC date, life events); a store with no sealed day prints nothing.
 `bin/mempro store dump [--day YYYY-MM-DD]` prints the store's authoritative records, one JSONL line
-per record naming its kind and key; with `--day`, the records as they stood after that UTC day's
+per record naming its kind and key (the kinds: [`SPEC.md`](SPEC.md) §4.1); with `--day`, the records as they stood after that UTC day's
 seal. A day that is not sealed exits 2. Both are reads, safe while `serve` runs.
 
 `bin/mempro thread show <thr_id>` prints the thread's registry record as one JSONL line. For an
@@ -406,16 +406,16 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) "Module map".
 
 ## Storage Layout
 
-The memory store is one SQLite database file, `mempro.db`, under `~/.mempro/`. Override the directory with `$MEMPRO_HOME`,
-set for `init`, `serve` and the plugin's service alike so all use one store; `--home` is a
-per-invocation testing override, not a setting to rely on.
+The memory store is one SQLite database file, `mempro.db`, under `~/.mempro/`. Override the
+directory with `$MEMPRO_HOME`, set for `init`, `serve` and the plugin's service alike so all use
+one store; `--home` is a per-invocation testing override, not a setting to rely on.
 The tree: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"; outcomes: [`SPEC.md`](SPEC.md) §2.
 
 ### Backend
 
-SQLite is the only backend. `[store] backend` in `~/.config/mempro/config.toml` takes one value,
-`"sqlite"`, which is also the default when the setting is absent; any other value makes `init`,
-`serve` and every verb refuse to open the store, naming the value ([`SPEC.md`](SPEC.md) §8.2.2).
+SQLite is the only backend, so `[store] backend` in `~/.config/mempro/config.toml` need not be
+set. Set, it takes one value, `"sqlite"`; any other value makes `init`, `serve` and every verb
+refuse to open the store, naming the value ([`SPEC.md`](SPEC.md) §8.2.2).
 
 ```toml
 [store]
