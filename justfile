@@ -273,6 +273,9 @@ test-cache-why pkg run='.': build recall-madlibs
 #   internal/scenarios/sim is ~1605s unraced; -race costs 2-10x, putting
 #     this in the hours for concurrency already covered above through a
 #     slower harness.
+#   internal/memops/sqliteadapter has a mutex over its open transaction; it
+#     IS instrumented, as a linked dependency of internal/memservice and
+#     internal/scenarios under their concurrent tests.
 #   internal/turn, internal/index,
 #   internal/crashpoint:
 #     checked and rejected — no non-test goroutine, no concurrent test.
@@ -393,7 +396,7 @@ test-changed: build fmt-check recall-madlibs
 
 # Run benchmarks only (no unit tests); pkg/bench_re select the target.
 bench pkg bench_re='.': build
-    go test {{ pkg }} -run '^$' -bench '{{ bench_re }}' -benchmem --count=1
+    go test {{ quote(pkg) }} -run '^$' -bench {{ quote(bench_re) }} -benchmem --count=1
 
 # PROFILE_DIR receives every *-profile recipe's output. The test binary is
 # written beside the profile (-o) so go test leaves no <pkg>.test in the
@@ -403,7 +406,7 @@ PROFILE_DIR := env_var_or_default("PROFILE_DIR", BINDIR + "/profiles")
 # CPU-profile benchmarks into PROFILE_DIR/<name>.cpu.pprof.
 bench-profile pkg bench_re name='bench' benchtime='1s': build
     @mkdir -p {{ PROFILE_DIR }}
-    go test {{ pkg }} -run '^$' -bench '{{ bench_re }}' -benchmem --count=1 -benchtime {{ benchtime }} \
+    go test {{ quote(pkg) }} -run '^$' -bench {{ quote(bench_re) }} -benchmem --count=1 -benchtime {{ benchtime }} \
       -o {{ PROFILE_DIR }}/{{ name }}.test -cpuprofile {{ PROFILE_DIR }}/{{ name }}.cpu.pprof
 
 # Arguments pass through to `go tool pprof` unchanged (quoting preserved).

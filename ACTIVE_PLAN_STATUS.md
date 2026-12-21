@@ -29,5 +29,5 @@
 | P23 | landed | mechanical | persistent | ada253ee375b3faa3 |  |
 | P24 | landed | mechanical | persistent | a490a93e9d3f940d3 |  |
 | P25 | landed | mechanical | persistent | a2cd960e312f9eebf |  |
-| P26 | in progress | mechanical | persistent | a920fe262a6d03ea5 |  |
+| P26 | landed | mechanical | persistent | a920fe262a6d03ea5 |  |
 | P27 | landed | mechanical | persistent | a7aa3732b133383b9 |  |
