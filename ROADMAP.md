@@ -692,6 +692,13 @@ by the automatic-fetch path, at a higher threshold.
 (`internal/scenarios/harness_run.go`), so outside the simulation no summary tree is built and
 intra-thread recall always takes the flat scan (SPEC §3.4 *Long threads*).
 
+### The store file is never compacted.
+SPEC §3.11 "Compaction" requires the store to be compacted automatically as it grows. The
+SQLite store reuses the pages that rewrites and deletes free, but the file never shrinks: it
+runs with no `auto_vacuum` and no `VACUUM` (ARCHITECTURE "SQLite backend", "Maintenance").
+Add an automatic compaction step outside a turn, with a trigger and a cost bound the
+simulation measures.
+
 ### Deterministic-only memory.
 Replace the memory-side model judgments — the summarizer,
 the clusterer, recall's model-judgment signal and the vetting reviewer (SPEC §8.2.1) — with

@@ -151,12 +151,13 @@ called: timestamps come from `internal/clock`.
 
 **Maintenance.**
 - `Consolidate` runs a WAL checkpoint.
-- SPEC §3.11 "gc cadence": the history tables only grow, as permanent history does. Nothing
+- SPEC §3.11 "Compaction": the history tables only grow, as permanent history does. Nothing
   accumulates beside the content for compaction to remove. Rows are stored in
   place, and later writes reuse the pages that rewrites and deletes in the current tables free.
   With no `auto_vacuum` and no `VACUUM`, the file never shrinks. SQLite's automatic checkpoint
   folds the write-ahead log into the database as it grows. `Consolidate` truncates the log only
-  when a caller asks; under SQLite, production never does.
+  when a caller asks, and production never does. Not built (ROADMAP "The store file is never
+  compacted."): compacting the store as it grows, as SPEC §3.11 requires.
 - `Checkpoint` has nothing uncommitted to capture outside a turn.
 - `Verify` runs `PRAGMA integrity_check` and the shared record checks (`internal/verify`), and
   recomputes every archive entry's integrity hash.
@@ -169,9 +170,9 @@ called: timestamps come from `internal/clock`.
   other file alone; every other verb writes nothing there and fails at its first store read with
   the adapter's `no store database` error. A `mempro.db` whose schema a failed first `Init` never
   committed is treated the same, and `mempro init` completes it. Not built (ROADMAP "Store format
-  migration and adoption"): adopting a store written in an earlier format revision into the
-  current format and into permanent history, as SPEC §9.1 and §4.5.8 (8) require; it is required
-  before release.
+  migration and adoption"): adopting a store written in an earlier format revision, or with none,
+  into the current format and into permanent history, and the `system.home-format-migrated`
+  event, as SPEC §9.1 and §4.5.8 (8) require; it is required before release.
 
 **Crash points** are registered at:
 - the journal append;

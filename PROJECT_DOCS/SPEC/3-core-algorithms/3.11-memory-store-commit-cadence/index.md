@@ -8,5 +8,5 @@ Contents:
 
 - [§3.11 Per-turn](per-turn-turn-repository.md)
 - [§3.11 Per-day](per-day-history-repository.md)
-- [§3.11 gc cadence](gc-cadence.md)
+- [§3.11 Compaction](gc-cadence.md)
 - [§3.11 Durability](durability.md)
