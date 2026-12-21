@@ -12,9 +12,9 @@
 //     any timestamp that must reflect real wall time even while a
 //     simulation has overridden Timeline.
 //
-// Invariant: direct reads of the time package clock (time.Now, time.Since)
-// are forbidden outside this package. Use Timeline for simulated-world
-// timestamps; Profiling/Since for real-time and latency.
+// Invariant: direct reads of the time package clock (time.Now, time.Since, time.Until)
+// are forbidden outside this package, tests included; reads_test.go enforces it. Use
+// Timeline for simulated-world timestamps; Profiling/Since for real-time and latency.
 package clock
 
 import "time"

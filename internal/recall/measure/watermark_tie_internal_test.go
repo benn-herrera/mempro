@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/clock"
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
@@ -74,9 +75,9 @@ func TestIndexer_WatermarkTieSecondFlushPublishes(t *testing.T) {
 	close(ge.gate)
 
 	// Wait for both jobs to drain (pendingFlush → 0).
-	deadline := time.Now().Add(10 * time.Second)
+	start := clock.Profiling()
 	for s.pendingFlushDepth("thr_1") != 0 {
-		if time.Now().After(deadline) {
+		if clock.Since(start) > 10*time.Second {
 			t.Fatal("flush jobs never drained")
 		}
 		time.Sleep(time.Millisecond)

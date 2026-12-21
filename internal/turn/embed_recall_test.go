@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/clock"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/memops/memopstest"
@@ -113,8 +114,8 @@ func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 	// indexer to publish a snapshot that surfaces the early chunk — a stuck
 	// indexer is a real defect, not flakiness.
 	svc.EnqueueFlush("thr_1", 3)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := clock.Profiling()
+	for clock.Since(start) < 5*time.Second {
 		results, err := svc.Recall(context.Background(), measure.Request{
 			QueryText: "trefoil knot topology invariant chirality",
 			Engaged:   "thr_1",
@@ -169,8 +170,8 @@ func TestRecall_IntraHitIsNotFetched(t *testing.T) {
 	// intra tests do — a stuck indexer is a defect, not flakiness.
 	svc.EnqueueFlush("thr_1", 3)
 	var hit measure.Result
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := clock.Profiling()
+	for clock.Since(start) < 5*time.Second {
 		results, err := svc.Recall(context.Background(), measure.Request{
 			QueryText: query, Engaged: "thr_1",
 			Exclude: map[string]struct{}{"thr_1": {}},

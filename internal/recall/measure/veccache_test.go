@@ -53,8 +53,8 @@ func (c *countingEmbedder) embedded() int {
 func waitForIndexerIdle(t *testing.T, cacheDir string, wantThreads int) {
 	t.Helper()
 	manifest := filepath.Join(cacheDir, "manifest.json")
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := clock.Profiling()
+	for clock.Since(start) < 5*time.Second {
 		if n := manifestThreadCount(t, manifest); n >= wantThreads {
 			return
 		}
@@ -233,8 +233,8 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 	// republished (same mechanism flushAndWait uses, but the job was already
 	// enqueued by Reconcile as a full miss).
 	var r2 measure.Result
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := clock.Profiling()
+	for clock.Since(start) < 5*time.Second {
 		results, err := svc2.Recall(context.Background(), probe)
 		if err != nil {
 			t.Fatalf("Recall 2: %v", err)

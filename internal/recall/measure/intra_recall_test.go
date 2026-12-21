@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -20,8 +21,8 @@ import (
 func flushAndWait(t *testing.T, svc *measure.Service, threadID string, dispatchTurncount int, probeQuery string) measure.Result {
 	t.Helper()
 	svc.EnqueueFlush(threadID, dispatchTurncount)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := clock.Profiling()
+	for clock.Since(start) < 5*time.Second {
 		results, err := svc.Recall(context.Background(), measure.Request{
 			QueryText: probeQuery,
 			Engaged:   threadID,
