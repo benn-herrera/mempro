@@ -13,9 +13,10 @@
 // # Leaf package
 //
 // This package imports only the standard library.
-// internal/memops, its adapter, internal/eventlog and cmd/ import it; it
-// imports none of them. Keeping it a leaf is what lets the substrate stamp a version
-// without dragging the substrate into every consumer of the version.
+// cmd, internal/eventlog and internal/memops/sqliteadapter import it; it
+// imports none of them. Keeping it a leaf is what lets the store record its
+// format revision without dragging the substrate into every consumer of the
+// version.
 package version
 
 import (

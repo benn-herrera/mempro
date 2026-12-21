@@ -19,7 +19,7 @@ func Row(label, value string) string {
 	return fmt.Sprintf("%-*s %s\n", rowLabelWidth, label+":", value)
 }
 
-// HomeFormatLabel renders a home's on-disk format stamp for display,
+// HomeFormatLabel renders a home's format revision for display,
 // given exactly what MemoryOps.HomeFormat reports.
 //
 // All three states are legitimate output rather than failures: the

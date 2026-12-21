@@ -122,8 +122,8 @@ func assertListingUnchanged(t *testing.T, before, after map[string]storeFileStat
 	}
 }
 
-// TestThreadShowLeavesStoreUnchanged fails on a verb that runs Reconcile,
-// stamps the format or writes an event-log line.
+// TestThreadShowLeavesStoreUnchanged fails on a verb that runs Reconcile
+// or writes an event-log line.
 func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		name string

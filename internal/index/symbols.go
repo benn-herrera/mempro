@@ -5,7 +5,7 @@
 // Symbol-index build: for each normalized symbol, aggregate the threads
 // in which it appears, distinguishing the "anchor" relation (curator-
 // selected, recorded in SpineRecord.Anchors) from the broader "history"
-// relation (any HistorySymbol in a thread's frontmatter). The two
+// relation (any HistorySymbol in a thread's metadata). The two
 // canonical inputs:
 //
 //   - thread registry records — SpineRecord.Anchors per thread (curator picks)
@@ -32,7 +32,7 @@ import (
 	"mempro/internal/memops"
 )
 
-// SymbolRecord is one line of symbols.jsonl. Derived inverse index:
+// SymbolRecord is one symbol index record. Derived inverse index:
 // symbol → threads where it appears.
 type SymbolRecord struct {
 	Symbol         string              `json:"symbol"`

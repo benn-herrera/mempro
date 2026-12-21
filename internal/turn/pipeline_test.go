@@ -193,13 +193,13 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 	}
 }
 
-// TestPipeline_CommitFailureLeavesMarkerThenRecovers is the first
+// TestPipeline_CommitFailureLeavesJournalThenRecovers is the first
 // end-to-end crash→recover→continue cycle: a CommitTurn failure leaves
 // the journal non-empty (never half-released) so the turn fails loudly
 // into the ≤1-loss recovery path; Reconcile then rolls the torn turn
 // back, preserves the journaled bytes as a surfaced artifact, and a
 // fresh session continues cleanly on the repaired substrate.
-func TestPipeline_CommitFailureLeavesMarkerThenRecovers(t *testing.T) {
+func TestPipeline_CommitFailureLeavesJournalThenRecovers(t *testing.T) {
 	home, meta := newTestHome(t)
 	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
 

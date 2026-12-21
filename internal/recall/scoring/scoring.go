@@ -136,8 +136,8 @@ func ProposeFromIndex(spine []memops.SpineRecord, threads []memops.ThreadMeta, q
 		}
 		// Weighted numerator: each matched symbol contributes
 		// 1.0 if active in this thread, supersededWeight if superseded.
-		// The superseded label is canonical — frontmatter Lifecycle, not
-		// the derived symbols.jsonl. At weight 1.0 this equals the
+		// The superseded label is canonical — the thread metadata's
+		// Lifecycle, not the derived symbol index. At weight 1.0 this equals the
 		// legacy plain count, so the score is byte-identical.
 		weighted := 0.0
 		for _, m := range matched {

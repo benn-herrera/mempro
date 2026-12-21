@@ -17,10 +17,10 @@ const archiveSummaryWidth = 48
 var archiveCmd = &cobra.Command{
 	Use:   "archive",
 	Short: "inspect and recover deep-cold archived topics",
-	Long: `Operate on mempro's recoverable git-based archive (§3.8).
-Retired topics drained from the active spine are preserved as git
-deletion commits with a lookup entry in archive/index.jsonl. 'list'
-shows the index; 'recover' restores a topic to the spine as wip.`,
+	Long: `Operate on mempro's recoverable archive (SPEC §3.8). Retired
+topics drained from the thread registry are kept in permanent history,
+each with an archive entry. 'list' shows the entries; 'recover' restores
+a topic to the thread registry as wip.`,
 }
 
 var archiveListCmd = &cobra.Command{
@@ -30,9 +30,8 @@ var archiveListCmd = &cobra.Command{
 Recovered topics RETAIN their entry and are marked RECOVERED.
 Read-only — never writes a file.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		// Reconcile-first: the index may hold an unstamped entry a
-		// crash left behind; Reconcile's stamp-repair pass fixes it before
-		// the listing reads it.
+		// Reconcile first, so a torn turn is rolled back before the store is
+		// read.
 		ops, err := reconciledOps()
 		if err != nil {
 			return err
@@ -51,20 +50,19 @@ Read-only — never writes a file.`,
 
 var archiveRecoverCmd = &cobra.Command{
 	Use:   "recover <thr_id>",
-	Short: "restore an archived topic to the spine",
-	Long: `Restore an archived topic from its git deletion commit, verify
-it against the stored tree hash, and re-add it to the spine as wip.
-The archive-index entry is retained as a breadcrumb (RecoveredAt
-stamped). Fails without recovering if the integrity check does not
-match.`,
+	Short: "restore an archived topic to the thread registry",
+	Long: `Restore an archived topic from permanent history, verify it
+against its archive entry's integrity hash, and re-add it to the
+thread registry as wip. The archive entry is retained as a breadcrumb
+(its restore instant set).
+Fails without recovering if the integrity check does not match.`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
 	SilenceErrors: false,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		thrID := args[0]
-		// Reconcile-first: recovery from the archive commits to an
-		// unreconciled worktree otherwise, and an unstamped entry must be
-		// stamp-repaired before RecoverThread can resolve it.
+		// Reconcile first, so a torn turn is rolled back before the store is
+		// read.
 		ops, err := reconciledOps()
 		if err != nil {
 			return err

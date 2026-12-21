@@ -1263,7 +1263,7 @@ var baselineNoiseKeys = map[string]struct{}{
 	scenarios.MetricTurnJournalMs:       {},
 	scenarios.MetricBarrierDurationMs:   {},
 	scenarios.MetricDayCommitDurationMs: {},
-	scenarios.MetricGCRepackMs:          {},
+	scenarios.MetricConsolidateMs:       {},
 	scenarios.MetricStoreBytesFinal:     {},
 }
 

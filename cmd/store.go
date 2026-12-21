@@ -37,7 +37,7 @@ var storeDaysCmd = &cobra.Command{
 JSON per day: its day index, its UTC date and the life events recorded
 with it. A store with no sealed day prints nothing.
 
-A read: it never reconciles, stamps the format or writes the event log,
+A read: it never reconciles or writes the event log,
 so it is safe while the memory service runs.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
@@ -79,7 +79,7 @@ ordered by kind and then key. Without --day, the records as they stand;
 with --day <YYYY-MM-DD>, as they stood after that UTC day's seal.
 Exits 2 when the day is not sealed; any other failure exits 1.
 
-A read: it never reconciles, stamps the format or writes the event log,
+A read: it never reconciles or writes the event log,
 so it is safe while the memory service runs.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,

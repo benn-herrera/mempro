@@ -72,7 +72,7 @@ func TestVersionSubcommandNeverGates(t *testing.T) {
 		t.Fatal("archive list on a newer home succeeded; the gate is bypassable")
 	}
 	out := runCLI(t, home, "version")
-	if !strings.Contains(out, "home stamp:  99") {
+	if !strings.Contains(out, version.Row("on disk", "99")) {
 		t.Errorf("version did not report the on-disk format 99:\n%s", out)
 	}
 }

@@ -30,7 +30,7 @@ reported, 0 otherwise.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: verifying an unreconciled home reports
 		// crash debris as phantom schema/cross-ref errors. Reconcile may
-		// repair (marker-gated rollback, log-tail heal) before the
+		// repair (torn-turn rollback, log-tail heal) before the
 		// read-only report runs — the one deliberate exception to this
 		// verb's never-writes posture.
 		ops, err := reconciledOps()

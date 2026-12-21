@@ -51,8 +51,9 @@ import (
 )
 
 // metaTurnNumber is the synthetic turn number GrepThreads assigns to a match
-// found in a thread's metadata (thread.md) text rather than in a numbered
-// turn-excerpt. Turn numbers are positive (§ AppendThreadTurn rejects <= 0),
+// found in a thread's metadata text rather than in a numbered
+// turn-excerpt. Turn numbers are positive (putThread refuses a turn number
+// <= 0 for an excerpt),
 // so 0 is a free, deterministically-lowest sentinel that sorts the metadata
 // match ahead of every turn-excerpt match for the same thread.
 const metaTurnNumber = 0
@@ -66,19 +67,19 @@ type excerptSource interface {
 	// LoadThreadExcerpts returns a thread's retained turn-excerpts in
 	// turn-number order.
 	LoadThreadExcerpts(ctx context.Context, threadID string) ([]memops.ThreadExcerpt, error)
-	// LoadThreadMeta returns a thread's metadata block (title/summary text
-	// that lives in thread.md alongside the frontmatter).
+	// LoadThreadMeta returns a thread's metadata record (its summary text
+	// among its fields).
 	LoadThreadMeta(ctx context.Context, threadID string) (memops.ThreadMeta, error)
 }
 
 // Match is one lexical-exact hit: where it was found and the matched line.
 // Enough locating info for the routing/surface layer to cite or re-fetch
-// the source — thread id + turn number (the turns/<n>.md file, or
-// metaTurnNumber for a thread.md/metadata match) + the 1-based line within
+// the source — thread id + turn number (the turn excerpt's, or
+// metaTurnNumber for a metadata match) + the 1-based line within
 // that excerpt + the line text and the matched substring.
 type Match struct {
 	ThreadID   string
-	TurnNumber int    // turns/<n>.md number; metaTurnNumber (0) for a metadata match
+	TurnNumber int    // turn excerpt number; metaTurnNumber (0) for a metadata match
 	Line       int    // 1-based line number within the excerpt text
 	Offset     int    // byte offset of the match within the excerpt text
 	LineText   string // the full line the match fell on (trimmed of trailing CR/LF)
@@ -103,13 +104,12 @@ type Options struct {
 // Scope is the caller's: threadIDs is scanned verbatim, with no active-vs-
 // archived policy baked in (deferred to the routing layer — see the package
 // doc). A thread whose substrate cannot be read is skipped via the optional
-// logf seam (nil → silent), mirroring store.LoadAllThreadFrontmatter's
-// tolerate-and-continue policy: a grep is advisory, one unreadable thread
+// logf seam (nil → silent), a tolerate-and-continue policy: a grep is advisory, one unreadable thread
 // must not sink the whole scan.
 //
 // The retained text scanned per thread is its turn-excerpts (the durable
 // decision-class content kept past the FIFO assembly window) plus its
-// metadata text (the thread.md title/summary line). A pattern matching
+// metadata text (its summary). A pattern matching
 // nothing returns (nil, nil) — empty, not an error.
 //
 // Ordering is deterministic: thread id, then turn number, then byte offset

@@ -123,7 +123,7 @@ func VerifyIndexFresh(h *Harness) error {
 }
 
 // VerifyProjectReferences walks the spine; every record's project
-// field must resolve to either a known prj_<n> with meta.json or to
+// field must resolve to either a known prj_<n> with project metadata or to
 // the reserved prj_default sentinel.
 func VerifyProjectReferences(h *Harness) error {
 	ctx := context.Background()
@@ -165,8 +165,8 @@ func VerifyThreadMetaMatchesSpine(h *Harness) error {
 	for i, r := range recs {
 		fm, err := h.Ops.LoadThreadMeta(ctx, r.ID)
 		if err != nil {
-			if errors.Is(err, memops.ErrThreadFileNotFound) {
-				h.T.Logf("VerifyThreadMetaMatchesSpine: spine[%d] %s has no thread file (suspicious in v0.1)", i+1, r.ID)
+			if errors.Is(err, memops.ErrThreadNotStored) {
+				h.T.Logf("VerifyThreadMetaMatchesSpine: spine[%d] %s has no thread metadata (suspicious in v0.1)", i+1, r.ID)
 				continue
 			}
 			return fmt.Errorf("VerifyThreadMetaMatchesSpine: load %s: %w", r.ID, err)
@@ -225,7 +225,7 @@ func VerifyEngagementConsistency(h *Harness) error {
 	for _, r := range recs {
 		fm, err := h.Ops.LoadThreadMeta(ctx, r.ID)
 		if err != nil {
-			if errors.Is(err, memops.ErrThreadFileNotFound) {
+			if errors.Is(err, memops.ErrThreadNotStored) {
 				continue
 			}
 			return fmt.Errorf("VerifyEngagementConsistency: load %s: %w", r.ID, err)

@@ -26,7 +26,8 @@
 // would not run defers. Call sites that must leave forensic on-disk
 // residue for recovery (e.g. a partial temp file) therefore arrange that
 // residue *before* calling At, and must not rely on a "crash skips my
-// defer" assumption. See store.WriteFileAtomic's torn-write variant.
+// defer" assumption. sqliteadapter.JournalTurn.preAppend, for one, fires
+// before the journal append, so the state it leaves is the pre-append one.
 //
 // # Coverage gate
 //
@@ -68,7 +69,7 @@ var (
 // Register records name as a known crashpoint site and returns it, so a
 // site can declare its name inline as a package-level var:
 //
-//	var cpPreRename = crashpoint.Register("store.WriteFileAtomic.preRename")
+//	var cpJournalPreAppend = crashpoint.Register("sqliteadapter.JournalTurn.preAppend")
 //
 // Registration is what the R4 coverage gate enumerates via
 // RegisteredNames; a point that is never Register'd is invisible to the

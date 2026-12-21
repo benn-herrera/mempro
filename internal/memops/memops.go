@@ -87,20 +87,16 @@ type MemoryOps interface {
 	// its spine record. An empty w.TurnExcerpt is a meta-only update (the
 	// closure path).
 	//
-	// Adapter owns the missing-thread recovery. When `w.Spine.ID` exists
-	// in the spine but the thread itself is missing (drift state), the
-	// adapter materializes the thread from w.Meta rather than failing.
-	// The application never sees this recovery path
-	// — it doesn't synthesize meta from spine, doesn't deal with
-	// ErrThreadFileNotFound on engagement.
-	//
-	// Returns ErrThreadNotFound (sentinel) only when the spine itself
-	// has no record matching `w.Spine.ID`.
+	// Returns ErrThreadNotFound (sentinel) when the thread registry has no
+	// record matching `w.Spine.ID`; otherwise it writes w.Meta, the excerpt
+	// and the registry record whether or not thread metadata was stored.
+	// A caller that loads thread metadata first handles its absence
+	// (ErrThreadNotStored) itself.
 	EngageThread(ctx context.Context, w ThreadWrite) error
 
 	// LoadThread returns the full thread (metadata + recency-windowed
 	// body) for the given ID.
-	// ErrThreadFileNotFound is returned (via errors.Is) when no stored
+	// ErrThreadNotStored is returned (via errors.Is) when no stored
 	// thread exists for the ID; callers distinguish "fresh thread about
 	// to be created" from a parse failure.
 	//
@@ -114,7 +110,7 @@ type MemoryOps interface {
 	// the small bounded thread metadata slot and skips the thread's
 	// excerpts entirely. This is the workhorse for the engagement-update
 	// path, which rewrites metadata and appends one turn excerpt without
-	// ever loading the prior body. ErrThreadFileNotFound semantics match
+	// ever loading the prior body. ErrThreadNotStored semantics match
 	// LoadThread.
 	LoadThreadMeta(ctx context.Context, threadID string) (ThreadMeta, error)
 
@@ -318,9 +314,8 @@ type MemoryOps interface {
 	// ---------- Substrate recovery points ----------
 
 	// Checkpoint creates a durable recovery point of the store's current
-	// state. Nothing in production calls it: every turn commits through
-	// CommitTurn, and the clean-stop checkpoint belongs to the plugin
-	// route's service. `reason` is recorded with the recovery point for
+	// state. internal/memservice calls it at a clean stop; under a store
+	// that commits every write it records nothing. `reason` is recorded with the recovery point for
 	// forensics (the caller builds it from event counts, never from user
 	// content).
 	//
@@ -329,8 +324,8 @@ type MemoryOps interface {
 	// after the last turn's commit already made everything durable.
 	Checkpoint(ctx context.Context, reason string) error
 
-	// Consolidate runs an offline store-maintenance pass that keeps the
-	// store's on-disk footprint bounded across long-lived sessions.
+	// Consolidate runs an optional store-maintenance pass (the SQLite
+	// adapter runs a WAL checkpoint).
 	//
 	// `reason` is folded into the consolidation event log line for
 	// forensics (the caller builds it from schedule context, never from
@@ -353,9 +348,9 @@ type MemoryOps interface {
 	//
 	// The returned result names any threads the barrier's archival drain
 	// removed (the caller evicts them from its in-memory working set)
-	// plus duration gauges. A barrier error is recoverable: the next
-	// Reconcile detects and completes the interrupted barrier, so the
-	// caller's only obligation is to
+	// plus duration gauges. A barrier error is recoverable: a failed seal
+	// leaves nothing, and the next poll runs it again, so the caller's
+	// only obligation is to
 	// surface the error (refuse-to-open at session open; fail the turn
 	// pre-journal on the per-turn check).
 	MaybeDayBarrier(ctx context.Context) (DayBarrierResult, error)
@@ -382,8 +377,7 @@ type MemoryOps interface {
 	// is a cheap no-op; a crash-open rolls torn state back to the last
 	// per-turn recovery point (≤1 turn structural loss), preserves the
 	// rolled-back turn's journaled content as a surfaced artifact (never
-	// auto-replayed into canonical), repairs archival residue, and
-	// reconciles derived state. The returned RecoveryReport says what
+	// auto-replayed into canonical), and reconciles derived state. The returned RecoveryReport says what
 	// happened; a non-nil error means the substrate is NOT safe to open —
 	// the caller must refuse the session, and a retry is idempotent.
 	Reconcile(ctx context.Context) (RecoveryReport, error)
@@ -421,7 +415,7 @@ type MemoryOps interface {
 	// changes (a caller bug, or a hand-edit made mid-turn), the adapter
 	// commits them as CommitTurn would, so torn-looking state is never
 	// left with its scope released. A scope belonging to a different
-	// turn is refused (ErrConflictingMarker), never released.
+	// turn is refused (ErrJournalConflict), never released.
 	ReleaseTurn(ctx context.Context, turnID string) error
 
 	// ---------- Home on-disk format ----------

@@ -59,8 +59,8 @@ type threadIndexer interface {
 // cacheSweeper is the narrow optional interface a Recaller may satisfy to
 // drop persisted recall-cache (.vec) files for archived/absent threads — the
 // consolidation hook. measure.Service implements it (SweepCache).
-// The harness drives it from runSleepCycle, alongside the substrate gc the
-// MemoryOps.Consolidate call performs: the recall cache is operational state
+// The harness drives it from runSleepCycle, alongside the store maintenance
+// the MemoryOps.Consolidate call performs: the recall cache is operational state
 // the adapter's Consolidate cannot reach, so the sweep is invoked on the
 // Service the harness already holds. A recaller that does not implement it
 // (the nil-embedder default) is not driven.
@@ -276,8 +276,8 @@ type Step struct {
 	// SleepCycle marks a deterministic consolidation step: the sim's day-off generator emits one such step per
 	// day-off idle window. It carries no turn — UserInput is empty and no
 	// LLM consult runs. Instead the harness intercepts it before any turn
-	// machinery and drives h.Ops.Consolidate (substrate gc), measuring the
-	// .git footprint before and after to prove reclamation. A SleepCycle
+	// machinery and drives h.Ops.Consolidate and records its cost
+	// (consolidate_ms). A SleepCycle
 	// step is the ONLY step type the harness routes off the turn path; it
 	// is seed-independent (fires every day-off) so it does not perturb the
 	// workload's (Seed, Duration) determinism contract.

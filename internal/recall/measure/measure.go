@@ -428,7 +428,7 @@ func (s *Service) pendingFlushDepth(threadID string) int {
 // lives in ($MEMPRO_HOME/.recall-cache/). The adapter owns paths — they are
 // its secret — so the cache directory is surfaced through this narrow
 // type-assertion rather than a port method or a MemproPaths in a signature:
-// the cache is operational state, not a port concept. The file adapter
+// the cache is operational state, not a port concept. The SQLite adapter
 // implements it; a port mock that does not is simply run without a
 // persisted cache (Prepare falls back to the from-scratch coarse build),
 // which keeps tests and alternate adapters working unchanged.

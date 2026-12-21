@@ -1500,7 +1500,7 @@ func (g *generator) runWorkDay() {
 //
 // The day-off idle window is also where consolidation runs: runDayOff appends one deterministic SleepCycle marker step
 // (no turn, no LLM consult). The harness intercepts the marker and drives
-// h.Ops.Consolidate (substrate gc) — the generator is a stateless
+// h.Ops.Consolidate — the generator is a stateless
 // StepSource and cannot reach Ops, so the marker is the seam. The marker
 // fires every day-off and carries no seed-dependent payload, so it does
 // not perturb the (Seed, Duration) determinism contract. The SleepCycle

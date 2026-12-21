@@ -43,7 +43,7 @@ import (
 var crashScenarioCoverage = map[string]string{
 	// Turn points — armed here through the real turn pipeline.
 	"turn.postJournalPreCanonical": "scenarios.TestCrashMatrix_SQLiteTurn",
-	"turn.betweenCanonicalRenames": "scenarios.TestCrashMatrix_SQLiteTurn (ArmOnHit k-sweep)",
+	"turn.betweenCanonicalWrites":  "scenarios.TestCrashMatrix_SQLiteTurn (ArmOnHit k-sweep)",
 
 	// The adapter's points: the turn points through the real turn
 	// pipeline, the transaction points through the port.
@@ -86,7 +86,7 @@ func TestCrashPointCoverageGate(t *testing.T) {
 	// vacuously-green gate is worse than a red one). One canonical point per
 	// registering package must be present.
 	for _, want := range []string{
-		"turn.betweenCanonicalRenames",
+		"turn.betweenCanonicalWrites",
 		"sqliteadapter.CommitTurn.postCommitPreTruncate",
 	} {
 		if !regSet[want] {
@@ -144,7 +144,7 @@ func storeOpener(t *testing.T, dir string) StoreOpener {
 	}
 }
 
-// threeThreadResponse engages thr_1..thr_3, so turn.betweenCanonicalRenames is
+// threeThreadResponse engages thr_1..thr_3, so turn.betweenCanonicalWrites is
 // crossed three times.
 func threeThreadResponse() model.Response {
 	return NewMockResponseWithTag(
@@ -165,7 +165,7 @@ func oneThreadResponse() model.Response {
 // recovered-journal artifact; a kill before the prompt is journaled, or
 // after the turn's commit, preserves nothing. A kill after the response is
 // journaled and before the turn's canonical writes complete (the
-// turn.postJournalPreCanonical and turn.betweenCanonicalRenames rows) rolls
+// turn.postJournalPreCanonical and turn.betweenCanonicalWrites rows) rolls
 // the turn back whole and preserves the journal. Fails on a Reconcile that
 // drops a torn turn's journaled bytes, one that treats a committed turn as
 // torn, or a write that commits each turn write on its own after the first
@@ -183,9 +183,9 @@ func TestCrashMatrix_SQLiteTurn(t *testing.T) {
 		{"journalResponsePreAppend", "sqliteadapter.JournalTurn.preAppend", 2, oneThreadResponse, true},
 		{"commitPostCommitPreTruncate", "sqliteadapter.CommitTurn.postCommitPreTruncate", 0, oneThreadResponse, false},
 		{"postJournalPreCanonical", "turn.postJournalPreCanonical", 0, oneThreadResponse, true},
-		{"betweenRenames.k1", "turn.betweenCanonicalRenames", 1, threeThreadResponse, true},
-		{"betweenRenames.k2", "turn.betweenCanonicalRenames", 2, threeThreadResponse, true},
-		{"betweenRenames.k3", "turn.betweenCanonicalRenames", 3, threeThreadResponse, true},
+		{"betweenWrites.k1", "turn.betweenCanonicalWrites", 1, threeThreadResponse, true},
+		{"betweenWrites.k2", "turn.betweenCanonicalWrites", 2, threeThreadResponse, true},
+		{"betweenWrites.k3", "turn.betweenCanonicalWrites", 3, threeThreadResponse, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

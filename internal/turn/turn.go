@@ -25,13 +25,13 @@ import (
 // Crashpoints for the crash-recovery test matrix: the turn pipeline's own
 // kill points. postJournalPreCanonical is the window between the fsynced
 // response journal append and the first canonical write of turn close;
-// betweenCanonicalRenames fires between successive canonical thread
+// betweenCanonicalWrites fires between successive canonical thread
 // writes inside closeTurnAndUpdateEngagement (a multi-hit point — the
 // matrix targets the kth crossing via crashpoint.ArmOnHit). Registered at
 // import time for the coverage gate.
 var (
 	cpPostJournalPreCanonical = crashpoint.Register("turn.postJournalPreCanonical")
-	cpBetweenCanonicalRenames = crashpoint.Register("turn.betweenCanonicalRenames")
+	cpBetweenCanonicalWrites  = crashpoint.Register("turn.betweenCanonicalWrites")
 )
 
 // State is the per-session mutable runtime state passed to Run. Most
@@ -384,9 +384,9 @@ func ScopeWorkingSet(ctx context.Context, state *State) error {
 // real-time read under the clock-discipline rule: the suffix is a
 // uniqueness token, not a simulated-world timestamp, and Timeline is
 // exactly the clock a sim pins — a pinned Timeline plus RestartSession's
-// TurnNumber reset minted IDENTICAL ids across sessions, defeating the
-// HEADTURN==T equality predicate (cell-5 misclassification truncating an
-// unpreserved journal). The t<N>- prefix stays for human readability.
+// TurnNumber reset minted IDENTICAL ids across sessions, defeating
+// recovery's journal-turn == last-committed-turn equality, so an
+// uncommitted journal would be truncated as redundant. The t<N>- prefix stays for human readability.
 func newTurnID(turnNumber int) string {
 	return "t" + strconv.Itoa(turnNumber) + "-" + strconv.FormatInt(clock.Profiling().UnixNano(), 10)
 }
@@ -417,13 +417,9 @@ func abortPreCanonical(ctx context.Context, state *State, turnID string, promptB
 
 // releaseAbortedTurn releases the turn's crash-recovery scope after a
 // PRE-CANONICAL abort (journal failure, model-consult failure, stream
-// failure): nothing canonical was written, so ReleaseTurn truncates the
-// journal (the scope release) WITHOUT a commit. The event log is
-// dirty on every turn, so a commit-shaped release was never empty — a
-// provider-outage retry loop emitted one real (logs-only) commit per
-// error; the markerless log dirt instead absorbs into the next
-// successful turn's commit, exactly as recovery's cell-3/logs carve-out
-// treats it. Without any release, the in-flight journal would survive
+// failure): nothing canonical was written. ReleaseTurn disarms the turn
+// and truncates its journal; a transaction already holding writes is
+// committed as CommitTurn commits it. Without any release, the in-flight journal would survive
 // the abort and the NEXT turn's JournalTurn would refuse the
 // conflicting scope, wedging the session on a transient model error.
 //
@@ -444,14 +440,14 @@ func releaseAbortedTurn(ctx context.Context, state *State, turnID string) {
 	}
 }
 
-// ErrMarkerRetained tags a turn failure that deliberately left the
-// turn's in-flight scope OPEN — the non-empty journal, the op=turn
-// signal (a CommitTurn failure: canonical writes
-// exist that no recovery point covers). Retrying in-session cannot
-// succeed — every subsequent JournalTurn refuses the conflicting scope
-// — so callers key on this to advise a restart, and to warn that prompts
-// typed in the wedged window are not captured.
-var ErrMarkerRetained = errors.New("turn recovery marker retained")
+// ErrJournalRetained tags a turn failure that deliberately left the
+// turn's in-flight scope OPEN — the non-empty turn journal (a CommitTurn
+// failure: canonical writes exist that no recovery point covers).
+// Retrying in-session cannot succeed — every subsequent JournalTurn
+// refuses the conflicting scope — so callers key on this to advise a
+// restart, and to warn that prompts typed in the wedged window are not
+// captured.
+var ErrJournalRetained = errors.New("turn journal retained")
 
 // TurnInfo carries cheaply-available per-turn measurements a caller may
 // observe without re-deriving them from the substrate or the event log.

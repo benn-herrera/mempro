@@ -959,7 +959,7 @@ func tornLogTail(t *testing.T, b Backend) {
 		t.Fatalf("Close: %v", err)
 	}
 	const fragment = "2026-05-01T12:00:00Z thread.torn-mid-append thr=thr_"
-	path := filepath.Join(dir, filepath.FromSlash(eventlog.DayLogRel(pinnedAt)))
+	path := filepath.Join(eventlog.Dir(dir), pinnedAt.Format("2006-01-02")+".log")
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatalf("open day log: %v", err)

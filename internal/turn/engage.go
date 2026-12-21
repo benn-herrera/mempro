@@ -211,7 +211,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 			return err
 		}
 		engaged = append(engaged, ownerExisting)
-		crashpoint.At(cpBetweenCanonicalRenames)
+		crashpoint.At(cpBetweenCanonicalWrites)
 	}
 
 	if hasNewTopic {
@@ -224,7 +224,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 			return err
 		}
 		engaged = append(engaged, newID)
-		crashpoint.At(cpBetweenCanonicalRenames)
+		crashpoint.At(cpBetweenCanonicalWrites)
 	}
 
 	for _, threadID := range validIDs {
@@ -235,7 +235,7 @@ func closeTurnAndUpdateEngagement(ctx context.Context, state *State, userInput, 
 			return err
 		}
 		engaged = append(engaged, threadID)
-		crashpoint.At(cpBetweenCanonicalRenames)
+		crashpoint.At(cpBetweenCanonicalWrites)
 	}
 
 	// Phantom fallback (ii): every referenced thread was a phantom and no
@@ -541,17 +541,15 @@ func mostRecentEngagedID(validIDs []string, resolved map[string]memops.SpineReco
 func updateExistingThread(ctx context.Context, state *State, rec memops.SpineRecord, owner bool, userInput, responseBody, now string, turnSymbols []coalescedSymbol, turnAnchors []string) error {
 	threadID := rec.ID
 
-	// Load only the thread's frontmatter — the new format appends one
-	// turn-excerpt file per engagement, so the prior body is never
-	// loaded or rewritten. The adapter owns the missing-thread-dir
-	// recovery: EngageThread recreates the directory when the spine
-	// record exists but the on-disk thread is absent, so we don't
-	// special-case ErrThreadFileNotFound here.
+	// Load only the thread metadata — engagement appends one turn
+	// excerpt, so the prior excerpts are never loaded or rewritten. A
+	// registry record with no stored thread metadata starts from the
+	// registry record's fields.
 	fm, err := state.Ops.LoadThreadMeta(ctx, threadID)
-	if err != nil && !errors.Is(err, memops.ErrThreadFileNotFound) {
+	if err != nil && !errors.Is(err, memops.ErrThreadNotStored) {
 		return fmt.Errorf("load thread %s: %w", threadID, err)
 	}
-	if errors.Is(err, memops.ErrThreadFileNotFound) {
+	if errors.Is(err, memops.ErrThreadNotStored) {
 		fm = frontmatterFromSpine(rec)
 	}
 

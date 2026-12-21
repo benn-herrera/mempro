@@ -1008,7 +1008,7 @@ func TestRunRePromptFiresForMissingThread(t *testing.T) {
 func TestRunRePromptSkippedWhenFetchFails(t *testing.T) {
 	home, meta := newTestHome(t)
 	// Registry record exists but no thread metadata — LoadThread returns
-	// ErrThreadFileNotFound.
+	// ErrThreadNotStored.
 	createThread(t, home.ops, memops.SpineRecord{
 		ID: "thr_99", Project: meta.ID,
 		Anchors: []string{"a", "b", "c", "d"},

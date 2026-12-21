@@ -29,8 +29,8 @@ const (
 	// Day-barrier gauges. Written by the sim's OnSimDayClose
 	// barrier wrapper (sim_rung_test.go) from the MaybeDayBarrier result;
 	// read by the rung summary. MetricBarrierCount counts sealed days;
-	// the *_ms histograms carry per-barrier durations (whole B0→B6 and
-	// the B2 portion).
+	// the *_ms histograms carry per-seal durations (the whole seal and
+	// its history-copy portion).
 	MetricBarrierCount        = "barrier_count"
 	MetricBarrierDurationMs   = "barrier_duration_ms"
 	MetricDayCommitDurationMs = "day_commit_duration_ms"
@@ -46,9 +46,9 @@ const (
 	// fsynced journal appends.
 	MetricTurnJournalMs = "turn_journal_ms"
 
-	// MetricGCRepackMs is the wall-clock cost of the day-off Consolidate
+	// MetricConsolidateMs is the wall-clock cost of the day-off Consolidate
 	// pass.
-	MetricGCRepackMs = "gc_repack_ms"
+	MetricConsolidateMs = "consolidate_ms"
 
 	// Working-set file-content dedup expansions, summed over every working set the
 	// per-step VerifyNoBudgetOverflow composes; read by the rung summary.

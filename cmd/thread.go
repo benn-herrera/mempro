@@ -27,7 +27,7 @@ var threadShowCmd = &cobra.Command{
 field names and shape of a thread registry record (SPEC §2.2).
 Exits 2 when no thread has the id; any other failure exits 1.
 
-A read: it never reconciles, stamps the format or writes the event log,
+A read: it never reconciles or writes the event log,
 so it is safe while the memory service runs.`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,

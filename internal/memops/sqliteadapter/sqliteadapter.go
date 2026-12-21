@@ -214,7 +214,7 @@ func rollback(tx *sql.Tx) error {
 
 // Init scaffolds the store directory: the directive files, the logs
 // directory and, when there is none, the database with its schema, in WAL
-// mode, stamped at the current home format. An existing database is left
+// mode, recording the current home format revision. An existing database is left
 // as it is.
 func (a *Adapter) Init(ctx context.Context, opts memops.InitOptions) error {
 	if err := ctx.Err(); err != nil {

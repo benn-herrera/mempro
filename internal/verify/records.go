@@ -46,9 +46,9 @@ func CheckSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 			report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "project",
 				Message: fmt.Sprintf("project %q does not match %s", rec.Project, memops.ProjectIDPattern.String())})
 		case !knownProjects[rec.Project]:
-			// Mirror index.BuildDigests policy: missing meta.json is a warning, not an error.
+			// Mirror index.BuildDigests policy: missing project metadata is a warning, not an error.
 			report.Warnings = append(report.Warnings, memops.VerifyFinding{Path: loc, Field: "project",
-				Message: fmt.Sprintf("missing meta.json for %s; using default display_name", rec.Project)})
+				Message: fmt.Sprintf("missing project metadata for %s; using default display_name", rec.Project)})
 		}
 
 		// anchors cardinality. The 4-floor is deleted (anchor-lifecycle):

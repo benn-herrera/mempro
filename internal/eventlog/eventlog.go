@@ -83,15 +83,6 @@ func dayFileName(at time.Time) string {
 	return at.Format("2006-01-02") + ".log"
 }
 
-// DayLogRel returns the repo-relative (slash) path of the event-log file
-// an append at instant `at` lands in — the seam the file adapter's
-// scoped per-turn staging uses to record which log
-// file a turn's event lines touched. Same naming source as Log itself,
-// so the recorded path cannot drift from the written one.
-func DayLogRel(at time.Time) string {
-	return DirName + "/" + dayFileName(at)
-}
-
 // LogContextModified emits the per-delta pipeline's logging step. source
 // is one of the delta source names ("user.prompt", "model.response",
 // "tool.result", "thread.fetched", ...); byteSize is the delta size in

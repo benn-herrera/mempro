@@ -20,8 +20,8 @@
 | P14 | landed | expert | persistent | ad697797ea937593e ae82d6b089a8e714e |  |
 | P15 | landed | expert | shipped | af55122941dcf4e42 |  |
 | P16 | landed | expert | shipped | ac6624ab181d11c99 |  |
-| P17 | in progress | expert | shipped |  |  |
-| P18 | dispatchable | mechanical | shipped |  |  |
+| P17 | landed | expert | shipped | a3da52879cc5a3178 |  |
+| P18 | in progress | mechanical | shipped |  |  |
 | P19 | dispatchable | mechanical | shipped |  |  |
 | P20 | dispatchable | mechanical | shipped |  |  |
 | P21 | dispatchable | mechanical | persistent |  |  |

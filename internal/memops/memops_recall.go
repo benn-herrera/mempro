@@ -10,7 +10,7 @@ package memops
 // from the assembly window.
 //
 // v0.1 best-guess calibration: 512 turn-excerpts is a generous assembly
-// window; the distilled symbol memory persists in frontmatter
+// window; the distilled symbol memory persists in the thread metadata's
 // history_symbols. Calibratable against six-month-sim data.
 const ThreadTurnWindow = 512
 

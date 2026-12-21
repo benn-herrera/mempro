@@ -32,10 +32,10 @@ import (
 //     default-persistent. Threads and persistent symbols are anchored
 //     to decision deltas.
 //
-// The file adapter ignores the field — every delta is treated as
-// persistent. The field exists on the port so the per-delta pipeline and
-// a future transient-data-aware adapter can use it without an interface
-// change.
+// The SQLite adapter ignores the field: EmitDelta logs each delta's source
+// and size alone. The field exists on the port so the per-delta pipeline
+// and a future transient-data-aware adapter can use it without an
+// interface change.
 type RetentionClass string
 
 const (
@@ -67,8 +67,8 @@ type Delta struct {
 	Meta map[string]string
 
 	// Retention is the provisional retention class derived from
-	// Source. Callers set this; the adapter may use it (transient-
-	// data lifecycle work) or ignore it (current file adapter).
+	// Source. Callers set this; an adapter may use it (transient-
+	// data lifecycle work) or ignore it (the SQLite adapter ignores it).
 	// Zero value (empty string) is interpreted as RetentionDecision
 	// — the safe default — so callers that have not yet migrated do
 	// not silently drop content.
@@ -436,7 +436,7 @@ type IndexBuildOptions struct {
 	// Logger receives one progress line per significant step. nil →
 	// silent.
 	Logger func(format string, args ...any)
-	// Warner receives recoverable issues (missing meta.json on a
+	// Warner receives recoverable issues (missing project metadata for a
 	// referenced project, etc.). Defaults to Logger when nil.
 	Warner func(format string, args ...any)
 }
@@ -453,7 +453,8 @@ func (r CheckResult) OK() bool { return len(r.Drifts) == 0 }
 
 // Drift is one entry in a CheckResult.
 type Drift struct {
-	// Path is the absolute path to the derived file.
+	// Path locates the derived record set (the SQLite adapter emits
+	// "<db>#symbols").
 	Path string
 	// Status is one of "stale", "missing", "extra".
 	Status string
@@ -592,7 +593,7 @@ type DirectiveSection struct {
 type VerifyReport struct {
 	// Errors are schema/constraint violations.
 	Errors []VerifyFinding
-	// Warnings are recoverable issues (missing meta.json, malformed
+	// Warnings are recoverable issues (missing project metadata, malformed
 	// directives) — informational, do not affect exit code.
 	Warnings []VerifyFinding
 	// Drift carries pass-through descriptions from CheckSymbolIndex;
@@ -608,8 +609,7 @@ func (r VerifyReport) HasErrors() bool {
 
 // VerifyFinding is one schema/constraint violation.
 type VerifyFinding struct {
-	// Path locates the file or record (e.g. "registry[42]" or
-	// "projects/prj_3/meta.json").
+	// Path locates the record (e.g. "registry[42]" or "project prj_3").
 	Path string
 	// Field names the offending field, if any.
 	Field string

@@ -55,7 +55,7 @@ func assertThreadTurnCount(id string, n int) InvariantCheck {
 }
 
 // assertHistorySymbolsContain returns an InvariantCheck asserting the
-// thread's frontmatter has a history_symbols entry for the given
+// thread metadata has a history_symbols entry for the given
 // normalized symbol with at least the specified count.
 func assertHistorySymbolsContain(threadID, normalized string, minCount int) InvariantCheck {
 	return func(h *Harness) error {
@@ -677,7 +677,7 @@ func TestScenario_OpportunisticRecall_Surfaces(t *testing.T) {
 }
 
 // assertThreadHistorySymbolsExclude asserts that none of the given
-// normalized symbols appear in the named thread's frontmatter
+// normalized symbols appear in the named thread's metadata
 // history_symbols. Used by the transient-data pollution scenario to
 // prove that task-class chaff staged in an earlier turn never crossed
 // over into persistent thread state.

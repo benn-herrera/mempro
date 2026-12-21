@@ -22,9 +22,9 @@ import (
 // reads it, and a home recovery cannot repair refuses the verb.
 
 // TestVerifyReconcilesUncleanHome: a home left with an in-flight turn
-// scope — a non-empty journal, the op=turn signal (the mid-model-call
-// crash shape, cell 6) — is reconciled by `mempro verify` before the
-// report runs: journal preserved to a recovery artifact and truncated.
+// scope — a non-empty journal (the mid-model-call crash shape) — is
+// reconciled by `mempro verify` before the report runs: journal preserved
+// to a recovery artifact and truncated.
 func TestVerifyReconcilesUncleanHome(t *testing.T) {
 	restore := clock.SetTimeline(func() time.Time {
 		return time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)

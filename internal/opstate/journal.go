@@ -104,11 +104,10 @@ func AppendJournal(path, turnID string, kind JournalKind, content []byte) error 
 	return nil
 }
 
-// JournalOwner reads the in-flight-turn signal: a NON-EMPTY journal IS
-// the op=turn marker. The first record of a turn's journal carries the
-// turn id, and the first append's fsync is what makes the signal durable
-// — marker-set durability rides the append the pipeline already pays
-// for, so opening a turn's crash-recovery scope costs no extra sync.
+// JournalOwner reads the in-flight-turn signal: a NON-EMPTY journal
+// means a turn is in flight. The first record of a turn's journal carries
+// the turn id, and the first append's fsync is what makes the signal
+// durable — it rides the append the pipeline already pays for, so opening a turn's crash-recovery scope costs no extra sync.
 //
 // Returns:
 //   - ("", false, nil)  — absent or empty journal: no turn in flight.

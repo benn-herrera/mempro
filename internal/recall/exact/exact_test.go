@@ -171,7 +171,7 @@ func TestGrepThreads_BadPattern(t *testing.T) {
 }
 
 // TestGrepThreads_MetadataMatch: a hit in the thread's metadata summary
-// (thread.md) is returned at the metadata turn sentinel, ahead of turn hits.
+// is returned at the metadata turn sentinel, ahead of turn hits.
 func TestGrepThreads_MetadataMatch(t *testing.T) {
 	src := fakeSource{
 		summary:  map[string]string{"thr_1": "manifold curvature study"},

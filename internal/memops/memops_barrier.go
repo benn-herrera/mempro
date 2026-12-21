@@ -14,16 +14,16 @@ import (
 // DayBarrierResult reports what a MaybeDayBarrier poll did. A no-op
 // poll (no completed day pending) returns the zero value.
 type DayBarrierResult struct {
-	// DaysSealed are the day indices the poll sealed (one barrier each),
-	// in ascending order. Empty on the no-op poll.
+	// DaysSealed are the day indices the poll sealed — a poll seals at
+	// most one day. Empty on the no-op poll.
 	DaysSealed []int
 	// ArchivedThreads are the thread ids the sealed barriers' B1
 	// archival drains removed from the live spine — the caller evicts
 	// them from any in-memory working set (the P2-1 phantom guard).
 	ArchivedThreads []string
 	// Duration gauges, summed across the sealed barriers.
-	BarrierDuration   time.Duration // B0→B6 wall time
-	DayCommitDuration time.Duration // B2 portion
+	BarrierDuration   time.Duration // whole seal wall time
+	DayCommitDuration time.Duration // history-copy portion
 }
 
 // Archival cardinality-pressure watermarks. When the total spine

@@ -20,7 +20,7 @@ func turnAnchorList(responseBody string, fallback []string) []string {
 }
 
 // renderTurnExcerpt renders a single per-turn excerpt block — the unit
-// the new thread format stores as one turns/<n>.md file:
+// the store keeps as one turn excerpt:
 //
 //	## Turn <N> · <RFC3339> · [a, b, c]
 //

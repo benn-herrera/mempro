@@ -122,7 +122,7 @@ func loadMeta(ctx context.Context, q querier, id string) (memops.ThreadMeta, err
 		return memops.ThreadMeta{}, fmt.Errorf("load thread %s: %w", id, err)
 	}
 	if !found {
-		return memops.ThreadMeta{}, fmt.Errorf("load thread %s: %w", id, memops.ErrThreadFileNotFound)
+		return memops.ThreadMeta{}, fmt.Errorf("load thread %s: %w", id, memops.ErrThreadNotStored)
 	}
 	return meta, nil
 }
@@ -316,7 +316,7 @@ func (a *Adapter) RecordRecallFire(ctx context.Context, threadID string) error {
 			return err
 		}
 		meta, err := loadMeta(ctx, q, threadID)
-		if errors.Is(err, memops.ErrThreadFileNotFound) {
+		if errors.Is(err, memops.ErrThreadNotStored) {
 			return nil
 		}
 		if err != nil {
@@ -505,7 +505,7 @@ func (a *Adapter) Log(ctx context.Context, category, action, details string) err
 func (a *Adapter) RecordFileEvents(ctx context.Context, threadID string, turn int, at string, events []memops.FileEvent) error {
 	err := a.write(ctx, "record-file-events", func(q querier) error {
 		if _, err := loadMeta(ctx, q, threadID); err != nil {
-			if errors.Is(err, memops.ErrThreadFileNotFound) {
+			if errors.Is(err, memops.ErrThreadNotStored) {
 				return fmt.Errorf("record file events %s: unknown-thread", threadID)
 			}
 			return err

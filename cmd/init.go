@@ -36,10 +36,7 @@ home is a near no-op; the plugin is rewritten to match this binary.`,
 			return err
 		}
 		defer closeStore(ops, &err)
-		// The READ-ONLY home-format gate variant. `init` must refuse to scaffold
-		// over a home written by a newer mempro, but must NOT stamp: the
-		// home may not exist yet, and Init already owns the
-		// write-if-missing of the format stamp.
+		// The read-only format gate; see checkHomeFormat.
 		if _, err := checkHomeFormat(context.Background(), ops); err != nil {
 			return err
 		}

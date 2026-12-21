@@ -99,8 +99,8 @@ func onContextDelta(ctx context.Context, state *State, delta Delta) error {
 	//   lands more layers; evict to honor layer caps.
 	// Step 5: logging — record the context-modification event on the
 	// substrate side. Retention is the provisional class set above (or
-	// the caller's explicit override). The current file adapter ignores
-	// the field; a future transient-data-aware adapter will route on it.
+	// the caller's explicit override). The SQLite adapter ignores the
+	// field; a future transient-data-aware adapter will route on it.
 	//
 	// Task-class content minimization: the raw bytes of a
 	// task-class delta — file content from fs.read/fs.write, tool output

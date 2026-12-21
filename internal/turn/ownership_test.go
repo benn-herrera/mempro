@@ -209,7 +209,7 @@ func TestOwnerGuardRejectsSecondClaim(t *testing.T) {
 }
 
 // TestDescriptionRoundTrips — Description set at creation persists through
-// the file adapter on both the spine record and the thread frontmatter.
+// the store on both the registry record and the thread metadata.
 func TestDescriptionRoundTrips(t *testing.T) {
 	home, meta := newTestHome(t)
 	mock := model.NewScriptedMock([]model.Response{

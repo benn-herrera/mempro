@@ -11,12 +11,12 @@ import (
 )
 
 // The persisted summary-tree sidecar. It lives beside the .vec in
-// .recall-cache/threads/ and is the SAME kind of derived, gitignored,
+// .recall-cache/threads/ and is the SAME kind of derived, operational,
 // staleness-keyed, per-thread artifact: the within-thread summary tree,
 // persisted so it survives across sessions like the vector cache and need
 // not be re-clustered / re-summarized at every startup.
 //
-// Layout (under the gitignored, never-canonical .recall-cache/):
+// Layout (under the operational, never-authoritative .recall-cache/):
 //
 //	.recall-cache/
 //	  threads/thr_<id>.vec    coarse + chunks + chunk_hashes + watermark

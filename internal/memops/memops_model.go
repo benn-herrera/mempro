@@ -113,31 +113,32 @@ type SpineRecord struct {
 	LastEngagedTurn int `json:"last_engaged_turn"`
 }
 
-// HistorySymbol is one entry in a thread's frontmatter history_symbols list.
+// HistorySymbol is one entry in a thread metadata record's history_symbols
+// list.
 type HistorySymbol struct {
-	Raw           string       `json:"raw" yaml:"raw"`
-	Normalized    string       `json:"normalized" yaml:"normalized"`
-	FirstSeenTurn int          `json:"first_seen_turn" yaml:"first_seen_turn"`
-	Count         int          `json:"count" yaml:"count"`
-	Source        SymbolSource `json:"source" yaml:"source"`
+	Raw           string       `json:"raw"`
+	Normalized    string       `json:"normalized"`
+	FirstSeenTurn int          `json:"first_seen_turn"`
+	Count         int          `json:"count"`
+	Source        SymbolSource `json:"source"`
 
 	// Lifecycle is the symbol's lifecycle state. The zero
 	// value "" is treated as LifecycleActive — an old record with no
 	// lifecycle field decodes as active. Canonical source of truth for
 	// supersession state.
-	Lifecycle SymbolLifecycle `json:"lifecycle,omitempty" yaml:"lifecycle,omitempty"`
+	Lifecycle SymbolLifecycle `json:"lifecycle,omitempty"`
 
 	// EverCentral is latched true the first time the symbol enters the
 	// active anchor projection, and never cleared. It is the retention
 	// discriminator: an ever-central symbol is never capacity-evicted, so
 	// an abandoned premise stays a findable recall handle. Zero value
 	// false ≡ never-central.
-	EverCentral bool `json:"ever_central,omitempty" yaml:"ever_central,omitempty"`
+	EverCentral bool `json:"ever_central,omitempty"`
 
 	// LastActiveTurn is the most recent turn the symbol was in the active
 	// projection — temporal ordering (with FirstSeenTurn) plus an
 	// eviction tiebreak. Zero value 0 ≡ never-active.
-	LastActiveTurn int `json:"last_active_turn,omitempty" yaml:"last_active_turn,omitempty"`
+	LastActiveTurn int `json:"last_active_turn,omitempty"`
 
 	// DerivedFrom records the origin thread ID(s) this symbol was carried
 	// into this thread from — observed co-incident with a recall hit
@@ -150,46 +151,38 @@ type HistorySymbol struct {
 	// match. nil-safe; the zero value (omitted/empty) ≡ organic to this
 	// thread (the common case). An old record without the field decodes to
 	// empty (back-compatible; no migration).
-	DerivedFrom []string `json:"derived_from,omitempty" yaml:"derived_from,omitempty"`
+	DerivedFrom []string `json:"derived_from,omitempty"`
 }
 
-// ThreadMeta is the per-thread metadata record at the memops port.
-// In the file-substrate adapter, ThreadMeta is serialized as the YAML
-// frontmatter of thread.md; other substrates would serialize
-// equivalently in their native shapes. The port name describes the
-// abstract concept (per-thread metadata); "frontmatter" describes the
-// file-substrate storage slot where ThreadMeta lives on disk.
-//
-// Mirrors SpineRecord plus per-thread symbol history. Both JSON and
-// YAML tags are present so a future YAML helper is a one-line change;
-// no YAML dependency is added at this stage.
+// ThreadMeta is the per-thread metadata record at the memops port:
+// SpineRecord's fields plus per-thread symbol history.
 type ThreadMeta struct {
-	ID      string      `json:"id" yaml:"id"`
-	Project string      `json:"project" yaml:"project"`
-	Anchors []string    `json:"anchors" yaml:"anchors"`
-	Summary string      `json:"summary" yaml:"summary"`
-	State   ThreadState `json:"state" yaml:"state"`
+	ID      string      `json:"id"`
+	Project string      `json:"project"`
+	Anchors []string    `json:"anchors"`
+	Summary string      `json:"summary"`
+	State   ThreadState `json:"state"`
 
 	// Description is the triggering utterance — the user prompt that
 	// spawned the thread — set once at creation and never rewritten.
 	// Distinct from Summary, the curator's closure gist.
-	// A missing field in old YAML decodes empty (back-compatible).
-	Description string `json:"description" yaml:"description"`
+	// A missing field in an old record decodes empty (back-compatible).
+	Description string `json:"description"`
 
-	Created      string `json:"created" yaml:"created"`
-	LastEngaged  string `json:"last_engaged" yaml:"last_engaged"`
-	StateChanged string `json:"state_changed" yaml:"state_changed"`
+	Created      string `json:"created"`
+	LastEngaged  string `json:"last_engaged"`
+	StateChanged string `json:"state_changed"`
 
-	TurnCount   int `json:"turn_count" yaml:"turn_count"`
-	RecallFires int `json:"recall_fires" yaml:"recall_fires"`
+	TurnCount   int `json:"turn_count"`
+	RecallFires int `json:"recall_fires"`
 
 	// LastEngagedTurn is the global session-monotonic turn index
 	// (State.TurnNumber) at which the thread was last engaged — the
-	// basis for turn-based engagement decay. A missing field in old YAML
-	// decodes to 0, treated as "very old".
-	LastEngagedTurn int `json:"last_engaged_turn" yaml:"last_engaged_turn"`
+	// basis for turn-based engagement decay. A missing field in an old
+	// record decodes to 0, treated as "very old".
+	LastEngagedTurn int `json:"last_engaged_turn"`
 
-	HistorySymbols []HistorySymbol `json:"history_symbols" yaml:"history_symbols"`
+	HistorySymbols []HistorySymbol `json:"history_symbols"`
 }
 
 // Thread is the in-memory shape of a thread: metadata plus markdown
@@ -227,7 +220,7 @@ type ProjectPattern struct {
 
 // DefaultProjectID is the reserved id for the no-project escape hatch.
 // The default project always exists
-// (synthesized on demand by the substrate when no meta.json has been
+// (synthesized on demand by the adapter when no project metadata has been
 // written) so callers never need to special-case "no active project".
 const DefaultProjectID = "prj_default"
 
@@ -245,8 +238,8 @@ const DefaultProjectID = "prj_default"
 // is not final.
 const AnchorProjectionMax = 8
 
-// ProjectMeta is projects/prj_<n>/meta.json. Canonical
-// project metadata; the storage key is ID, the display label is Name.
+// ProjectMeta is the canonical project metadata record; the storage key is
+// ID, the display label is Name.
 type ProjectMeta struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -262,8 +255,8 @@ type ProjectMeta struct {
 	IgnoreSymbols    []string         `json:"ignore_symbols"`
 }
 
-// ProjectDigest is projects/prj_<n>/digest.json. Derived
-// Layer A2 content; regenerated when any thread in the project changes.
+// ProjectDigest is the derived project digest record: Layer A2 content,
+// regenerated when any thread in the project changes.
 type ProjectDigest struct {
 	Project        string   `json:"project"`
 	DisplayName    string   `json:"display_name"`
@@ -282,12 +275,8 @@ var (
 	// ErrDuplicateThreadID is returned by CreateThread when its
 	// rec.ID already exists in the spine.
 	ErrDuplicateThreadID = errors.New("store: duplicate thread id in spine")
-	// ErrThreadFileNotFound is returned by LoadThread when the
-	// canonical thread file is absent. Callers use it to
-	// distinguish "fresh thread about to be created" from a parse
-	// failure.
-	ErrThreadFileNotFound = errors.New("store: thread file not found")
-	// ErrProjectNotFound is returned by store.LoadProjectMeta when a
-	// non-default project's meta.json is absent.
-	ErrProjectNotFound = errors.New("store: project not found")
+	// ErrThreadNotStored is returned by LoadThread when the store holds
+	// no thread metadata for the id. Callers use it to distinguish
+	// "fresh thread about to be created" from a decode failure.
+	ErrThreadNotStored = errors.New("store: thread not stored")
 )

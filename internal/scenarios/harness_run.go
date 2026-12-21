@@ -129,7 +129,7 @@ func RunScenario(t *testing.T, sc Scenario) *Harness {
 	// final invariant sweep — because it mutates the substrate (it recovers
 	// threads back onto the spine), so it must not perturb any measured series
 	// or trip VerifyThreadAccounting. Drives RecoverThread under realistic
-	// accumulated state; the adapter verifies the tree hash internally.
+	// accumulated state; the adapter verifies the integrity hash internally.
 	runRecoveryGauge(t, h)
 
 	h.Metrics.Set(MetricStoreBytesFinal, float64(dirBytes(h.RunHome)))
@@ -743,9 +743,9 @@ func restartSession(t *testing.T, h *Harness, idx int, label string) {
 //
 // To avoid an O(index) read on every recall-fidelity step (which would hurt
 // long-rung throughput), the index is reloaded ONLY when this batch carries
-// an archival or recovery line — the markers that mean the index changed
-// this turn. Drains/recoveries are infrequent and bounded, so the refresh is
-// cheap. A caller that mutates the spine without an event line (none today)
+// an archive.archived or archive.recovered line — the lines that mean the
+// index changed this turn. Drains/recoveries are infrequent and bounded, so
+// the refresh is cheap. A caller that mutates the spine without an event line (none today)
 // can force a refresh via refreshArchivedSet.
 func (h *Harness) foldEventLines(lines []string) {
 	archiveActivity := false
@@ -754,8 +754,7 @@ func (h *Harness) foldEventLines(lines []string) {
 			h.createdThreadIDs[id] = struct{}{}
 		}
 		if strings.Contains(line, "archive.archived ") ||
-			strings.Contains(line, "archive.recovered ") ||
-			strings.Contains(line, "archive.recovered-record ") {
+			strings.Contains(line, "archive.recovered ") {
 			archiveActivity = true
 		}
 	}
@@ -835,7 +834,7 @@ func runSleepCycle(t *testing.T, h *Harness, idx int, label string) {
 		t.Fatalf("scenario step %d (%s): Consolidate: %v", idx+1, label, err)
 	}
 	// The wall-clock cost of the Consolidate pass.
-	h.Metrics.Record(MetricGCRepackMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
+	h.Metrics.Record(MetricConsolidateMs, float64(clock.Since(gcStart).Microseconds())/1000.0)
 	// Recall-cache sweep: drop persisted .vec files for archived/absent
 	// threads, alongside the store's consolidation. The cache is operational state the
 	// adapter's Consolidate cannot reach, so the seam is on the Service the
@@ -932,7 +931,7 @@ func dirBytes(root string) int64 {
 //
 //   - archive_recovered_verified       (+1 per successful recovery)
 //   - archive_recover_integrity_fail   (+1 per ErrArchiveIntegrity — a NONZERO
-//     here is an acceptance FAILURE: the stored tree hash did not match the
+//     here is an acceptance FAILURE: the stored integrity hash did not match the
 //     restored bytes)
 //
 // It runs AFTER measurement and the final invariant sweep (RunScenario calls

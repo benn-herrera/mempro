@@ -256,7 +256,7 @@ func closeThreadResolved(ctx context.Context, state *State, threadID string, sum
 	// Mirror the spine and metadata so they stay in sync (the
 	// updateExistingThread pattern). Closure records no new turn — it is
 	// a meta-only update, so ThreadWrite.TurnExcerpt is empty and the
-	// turns/ directory is left untouched.
+	// thread's turn excerpts are left untouched.
 	//
 	// Closure runs a final authoritative projection for the stored spine
 	// anchors, derived from the thread's history_symbols via ProjectAnchors —

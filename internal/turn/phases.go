@@ -332,7 +332,7 @@ func closeTurn(ctx context.Context, t *Turn) (string, TurnInfo, error) {
 	}
 	commitStart := clock.Profiling()
 	if cerr := state.Ops.CommitTurn(ctx, t.turnID, reason); cerr != nil {
-		return "", TurnInfo{TurnID: t.turnID}, fmt.Errorf("turn %s: commit: %w [%w]", t.turnID, cerr, ErrMarkerRetained)
+		return "", TurnInfo{TurnID: t.turnID}, fmt.Errorf("turn %s: commit: %w [%w]", t.turnID, cerr, ErrJournalRetained)
 	}
 	commitDur := clock.Since(commitStart)
 

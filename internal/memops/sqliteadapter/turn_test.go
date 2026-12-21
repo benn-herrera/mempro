@@ -111,7 +111,7 @@ func TestNoWriteTurnCommits(t *testing.T) {
 	if rep.PreservedContentPath != "" {
 		t.Errorf("Reconcile preserved %s for a committed turn", rep.PreservedContentPath)
 	}
-	lines, _, err := eventlog.ReadLinesTolerant(filepath.Join(dir, filepath.FromSlash(eventlog.DayLogRel(now))))
+	lines, _, err := eventlog.ReadLinesTolerant(filepath.Join(eventlog.Dir(dir), now.Format("2006-01-02")+".log"))
 	if err != nil {
 		t.Fatalf("read event log: %v", err)
 	}

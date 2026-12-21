@@ -77,10 +77,9 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 }
 
 // openHome resolves the store directory, opens it through backend.Open,
-// and runs the on-disk format gate before returning it. It is the single
-// process-boundary entry point for opening the substrate: reconciledOps
-// adds Reconcile on top of it for the CLI verbs. A gate only some callers
-// run is not a gate.
+// and runs the on-disk format gate before returning it; reconciledOps adds
+// Reconcile on top of it for the CLI verbs. The other open paths, `init`
+// and openStoreForRead, run the gate's read half (checkHomeFormat).
 //
 // ORDERING INVARIANT (load-bearing): the gate runs BEFORE Reconcile.
 // Reconcile is crash recovery — it rolls the store back to a recovery
@@ -144,8 +143,8 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 // reconciledOps opens the home through openHome — which gates the on-disk
 // format FIRST — and then runs the startup Reconcile before handing the
 // adapter to a CLI verb. Every verb that READS or REBUILDS substrate state
-// must open through here — except the diagnostics `version` and `thread
-// show`, which promise to write nothing: operating on an unreconciled home would read
+// must open through here — except `version`, `thread show`, `store days`
+// and `store dump`, which promise to write nothing: operating on an unreconciled home would read
 // torn canonical state back as truth (verify reporting phantom errors,
 // index rebuild baking crash debris into derived records). A Reconcile
 // failure refuses the verb; the journal is left behind so a retry

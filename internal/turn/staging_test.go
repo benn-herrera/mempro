@@ -162,8 +162,8 @@ func TestStagingBuffer_EvictBefore(t *testing.T) {
 // newRecordingState returns a State over a port that captures every
 // Delta passed through EmitDelta. Used to assert on the Retention field
 // that onContextDelta installs before forwarding to the adapter; that
-// field is invisible at the event-log substrate level because the v0.1
-// file adapter ignores it.
+// field is invisible in the event log because the SQLite adapter ignores
+// it.
 func newRecordingState(t *testing.T) (*State, *recordingOps) {
 	t.Helper()
 	home, meta := newTestHome(t)

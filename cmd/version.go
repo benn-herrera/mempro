@@ -16,7 +16,7 @@ var versionCmd = &cobra.Command{
 	Short: "print version identity and the home's on-disk format",
 	Long: `Print this binary's identity — substrate version, the
 on-disk format it writes, the build stamp, the Go toolchain — plus the
-resolved $MEMPRO_HOME and the format stamp actually found there.
+resolved $MEMPRO_HOME and the format revision recorded there.
 
 Deliberately ungated: this is the diagnostic you run precisely WHEN the
 home is absent, unreadable, or written by a newer mempro. It never runs
@@ -37,17 +37,17 @@ exits 0.`,
 
 		// The store is opened through openStore rather than openHome: openHome
 		// runs the gate, and a gated `version` would refuse exactly when it is
-		// most needed. Nothing here writes, stamps, or reconciles. A store
-		// that cannot be opened is reported as an unreadable stamp.
-		fmt.Print(version.Row("home stamp", homeStampLabel(home)))
+		// most needed. Nothing here writes or reconciles. A store that cannot
+		// be opened is reported as an unreadable format revision.
+		fmt.Print(version.Row("on disk", storeFormatLabel(home)))
 		return nil
 	},
 	SilenceUsage: true,
 }
 
-// homeStampLabel reads the format stamp of the store in home through the
-// port and renders it for the version report.
-func homeStampLabel(home string) string {
+// storeFormatLabel reads the format revision of the store in home through
+// the port and renders it for the version report.
+func storeFormatLabel(home string) string {
 	s, err := readSettings()
 	if err != nil {
 		return version.HomeFormatLabel(false, 0, err)

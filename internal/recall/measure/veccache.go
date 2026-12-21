@@ -21,8 +21,8 @@ import (
 // without exporting the snapshot type or its scoring-vector plumbing across
 // a package boundary — keeping the index representation private to measure.
 //
-// Layout, under $MEMPRO_HOME/.recall-cache/ (gitignored, operational, never
-// canonical):
+// Layout, under $MEMPRO_HOME/.recall-cache/ (operational, never
+// authoritative):
 //
 //	.recall-cache/
 //	  threads/thr_<id>.vec   one file per thread (vecFile: coarse + chunks + hashes + watermark)
@@ -34,8 +34,8 @@ import (
 //
 // The cache reads canonical only through the MemoryOps port (ListThreads /
 // LoadThread / LoadThreadExcerpts); it reads/writes its own files via plain
-// os file I/O (operational state, like SaveWorkingSet) and never parses or
-// writes git. Deleting .recall-cache/ costs only CPU at the next startup.
+// os file I/O (operational state, like SaveWorkingSet). Deleting
+// .recall-cache/ costs only CPU at the next startup.
 
 const (
 	// vecCacheThreadsSubdir holds the per-thread .vec files.
@@ -48,7 +48,7 @@ const (
 
 // vecCache is the persisted-cache implementation of the vectorCache seam.
 type vecCache struct {
-	ops      memops.MemoryOps // canonical reads only (no git, no paths beyond dir)
+	ops      memops.MemoryOps // canonical reads only
 	embedder model.Embedder   // partial-miss re-embeds during Reconcile
 	dir      string           // $MEMPRO_HOME/.recall-cache
 

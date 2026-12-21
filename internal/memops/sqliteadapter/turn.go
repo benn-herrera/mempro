@@ -33,7 +33,7 @@ func (a *Adapter) checkTurnScope(turnID string) error {
 		return err
 	}
 	if inFlight && owner != turnID {
-		return fmt.Errorf("%w op=turn turn=%s", memops.ErrConflictingMarker, owner)
+		return fmt.Errorf("%w op=turn turn=%s", memops.ErrJournalConflict, owner)
 	}
 	return nil
 }
@@ -46,7 +46,7 @@ func (a *Adapter) checkNoInFlightScope() error {
 		return err
 	}
 	if inFlight {
-		return fmt.Errorf("%w op=turn turn=%s", memops.ErrConflictingMarker, owner)
+		return fmt.Errorf("%w op=turn turn=%s", memops.ErrJournalConflict, owner)
 	}
 	return nil
 }
@@ -229,7 +229,7 @@ func (a *Adapter) Reconcile(ctx context.Context) (memops.RecoveryReport, error) 
 		}); err != nil {
 			return rep, fmt.Errorf("sqliteadapter: reconcile: %w", err)
 		}
-		rep.ClearedOp, rep.ClearedTurn = memops.ClearedOpTurn, owner
+		rep.ClearedTurn = owner
 		if owner == "" || owner != last {
 			if err := a.preserveJournal(ctx, &rep, owner, records); err != nil {
 				return rep, fmt.Errorf("sqliteadapter: reconcile: %w", err)
@@ -253,7 +253,7 @@ func (a *Adapter) Reconcile(ctx context.Context) (memops.RecoveryReport, error) 
 	if rep.Quiet() {
 		outcome = "clean"
 	}
-	if err := a.logStore(memops.StoreReconciled, "outcome="+outcome, "rolled-back="+rolledBack, "completed=-"); err != nil {
+	if err := a.logStore(memops.StoreReconciled, "outcome="+outcome, "rolled-back="+rolledBack); err != nil {
 		return rep, fmt.Errorf("sqliteadapter: reconcile: log: %w", err)
 	}
 	return rep, nil

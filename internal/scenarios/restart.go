@@ -28,7 +28,7 @@ type StoreOpener func() (memops.MemoryOps, func(context.Context) error)
 // RecoveryReport is what the crash matrix asserts on (via AssertPostRecovery).
 //
 // opts thread crashpoint.ArmOnHit for a point crossed several times per
-// operation — e.g. the kth turn.betweenCanonicalRenames. A drive that does
+// operation — e.g. the kth turn.betweenCanonicalWrites. A drive that does
 // NOT fire the armed point fails the test: an un-fired crashpoint means the
 // scenario no longer reaches the window it claims, which is exactly the
 // silent-rot the mechanical coverage gate exists to catch.

@@ -9,22 +9,14 @@ import "errors"
 // Substrate-agnostic naming policy: the report speaks in abstract
 // recovery outcomes (a cleared in-flight turn, preserved content).
 
-// ErrConflictingMarker is wrapped by every adapter refusal caused by a
+// ErrJournalConflict is wrapped by every adapter refusal caused by a
 // turn's journal owning the crash-recovery scope: JournalTurn, CommitTurn
 // and ReleaseTurn are refused when a different turn's journal owns it, and
 // Checkpoint, Consolidate, ArchiveThreads and MaybeDayBarrier are refused
-// while any turn's journal owns it. The text is
-// the exact phrase the refusal messages already carried, so wrapping it
-// changes no message — it only makes the class errors.Is-detectable:
-// the chat layer keys on it to say "restart to recover" instead of
-// implying a retry will work, and to skip the session-close checkpoint
-// without treating the refusal as a fault.
-var ErrConflictingMarker = errors.New("conflicting in-flight marker")
-
-// ClearedOpTurn is RecoveryReport.ClearedOp for a turn whose journal was
-// in flight when the store was last closed; it is the only non-empty
-// value ClearedOp takes.
-const ClearedOpTurn = "turn"
+// while any turn's journal owns it. The chat layer keys on it to say
+// "restart to recover" instead of implying a retry will work, and to skip
+// the session-close checkpoint without treating the refusal as a fault.
+var ErrJournalConflict = errors.New("conflicting in-flight turn journal")
 
 // TurnContentKind distinguishes the two per-turn journal appends: the
 // user prompt (journaled before the model call) and the model response
@@ -41,11 +33,9 @@ const (
 // signal; the report on a nil error is always a substrate that is safe
 // to open. The chat layer renders the report as a terse banner.
 type RecoveryReport struct {
-	// ClearedOp is ClearedOpTurn when recovery found a turn's journal in
-	// flight, or "" when none was. Non-empty means the previous session
-	// shut down uncleanly inside that turn's scope.
-	ClearedOp string
-	// ClearedTurn is the turn id the in-flight journal named, or "".
+	// ClearedTurn is the turn id the in-flight journal's first record
+	// named, or "" when no journal was in flight or its first record named
+	// none.
 	ClearedTurn string
 
 	// LogTailsHealed are the event-log files whose torn final line was
@@ -72,7 +62,7 @@ type RecoveryReport struct {
 // an in-flight turn, healed a log tail or preserved content is
 // banner-worthy.
 func (r RecoveryReport) Quiet() bool {
-	return r.ClearedOp == "" &&
+	return r.ClearedTurn == "" &&
 		len(r.LogTailsHealed) == 0 &&
 		r.PreservedContentPath == "" &&
 		r.TornJournalRecords == 0

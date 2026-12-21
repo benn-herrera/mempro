@@ -967,6 +967,50 @@ landed. P24 has no order constraint. A document package may run while a Go packa
       `cmd/store.go`, `cmd/version.go`, `internal/eventlog/bootstrap.go`,
       `internal/memops/sqliteadapter/sqliteadapter.go`. ":17 lets the substrate stamp a version"
       becomes "lets the store record its format revision".
+  - **Accepted, comment-only, beside the listed sites:**
+    - the `internal/turn/engage.go` `updateExistingThread` comment, rewritten to match its code;
+    - `internal/scenarios/invariants.go` "has no thread file" → "has no thread metadata";
+    - the `ErrJournalConflict` doc drops "the exact phrase the refusal messages already carried";
+    - the `ErrJournalRetained` doc drops "the op=turn signal";
+    - the `ThreadMeta` doc drops its YAML/frontmatter paragraphs, together with the tags;
+    - the `internal/crashpoint/crashpoint.go` torn-write comment names
+      `sqliteadapter.JournalTurn.preAppend`, a registered point
+      (`internal/memops/sqliteadapter/turn.go:24`);
+    - the `internal/scenarios/harness_run.go` `foldEventLines` comment names `archive.archived`
+      and `archive.recovered`.
+  - **Also in scope** (git-era text the list above missed; the removal is complete):
+    - `cmd/archive.go` `archiveCmd.Long` (`:20-23`, "recoverable git-based archive", "git deletion
+      commits", `archive/index.jsonl`). It becomes: "Operate on mempro's recoverable archive
+      (SPEC §3.8). Retired topics drained from the thread registry are kept in permanent history,
+      each with an archive entry. 'list' shows the entries; 'recover' restores a topic to the
+      thread registry as wip."
+    - `cmd/archive.go` `archiveRecoverCmd.Short` (`:53`): "restore an archived topic to the
+      spine" becomes "restore an archived topic to the thread registry".
+    - `internal/turn/turn.go` `releaseAbortedTurn` comment (`:421-426`): the span from "The event
+      log is dirty on every turn" through "exactly as recovery's cell-3/logs carve-out treats it."
+      becomes, in substance: "ReleaseTurn disarms the turn and truncates its journal; a
+      transaction already holding writes is committed as CommitTurn commits it." The
+      commit-per-error account goes with it.
+    - `internal/recall/exact/exact.go`:
+      - `:106`, `GrepThreads` doc: drop the "mirroring store.LoadAllThreadFrontmatter's …"
+        clause and keep "tolerate-and-continue".
+      - `:55`, `metaTurnNumber`: "§ AppendThreadTurn rejects <= 0" names a function that no
+        longer exists. It becomes: the adapter's `putThread` refuses a turn number `<= 0` for an
+        excerpt (`internal/memops/sqliteadapter/threads.go:70-73`).
+    - `internal/memops/memops.go` `EngageThread` doc (`:90-95`). `sqliteadapter.EngageThread`
+      (`threads.go:46-59`) refuses with `ErrThreadNotFound` when no registry record exists, and
+      otherwise upserts `w.Meta`, the excerpt and the registry record (`putThread`). The
+      application does handle missing thread metadata: `internal/turn/engage.go`
+      `updateExistingThread` builds it from the registry record on `ErrThreadNotStored`. The doc
+      states those two facts and drops the "drift state" paragraph.
+    - Search:
+      `git grep -n -E 'markerless|cell-3|LoadAllThreadFrontmatter|AppendThreadTurn|git-based archive|deletion commits|topic to the spine|materializes the thread from w\.Meta' -- '*.go'`
+      → 9 lines in the working tree P17 returned: `cmd/archive.go:20`, `:22`, `:23`, `:53`;
+      `internal/memops/memops.go:92`; `internal/turn/turn.go:424`, `:425`;
+      `internal/recall/exact/exact.go:55`, `:106`. After this package it prints nothing.
+  - **Out of scope:** the order of `consolidate_ms` among the keys in `sim-1w.json`. Key order
+    carries no meaning, and the next re-record sorts it. The `session.warning` text in
+    `event-log-format.md` ("recovery marker") is P21's.
 - **Residual search:**
   `git grep -n -i -E 'file adapter|gitignored|parses or writes git|no git, no paths|HEADTURN|cell-5|cell 6|\.git footprint|store\.WriteFileAtomic|turns/<n>\.md|thread\.md|symbols\.jsonl|meta\.json|digest\.json|B0→B6|B2 portion|stamp-repair|stamps the format|format stamp|unstamped entry|substrate gc|marker-gated|op=turn marker|marker-set|git deletion|tree hash|Nothing in production calls|repairs archival|completes the interrupted|one barrier each|frontmatter history|thread.s frontmatter|home stamp|gc_repack|GCRepack|BetweenCanonicalRenames|betweenRenames|MarkerRetained|ConflictingMarker|ErrProjectNotFound|ErrThreadFileNotFound|ClearedOp|DayLogRel|recovered-record|completed=|yaml:"' -- '*.go'`
   → at `0f90cb3`, 154 lines in 50 files. After this package it returns only three lines, about
@@ -982,7 +1026,9 @@ landed. P24 has no order constraint. A document package may run while a Go packa
 - **Done-line:** `just test`, `just docs-check-links`,
   `just test-run ./internal/scenarios/sim 'TestDiffBaselineKeys|TestMetricKeyTagsMatchRegistry'`,
   `just DURATION=1d sim-fidelity` and `just DURATION=1w sim-fidelity` pass (the 1w run takes
-  about 150 s; run it in the background). The residual search holds.
+  about 150 s; run it in the background). The residual search holds, and the "Also in scope"
+  search prints nothing. When the coder returns to finish the "Also in scope" items, which are
+  comment and help text only, the done-line rerun is `just test`.
 
 ### P18 Tests regain their oracles; `store days` output is pinned (R4, and R6's test import)
 
@@ -1099,6 +1145,9 @@ landed. P24 has no order constraint. A document package may run while a Go packa
     `store` row: "`backend=` last on the line with the backend's configured name, so runs on a
     replacement backend compare line for line" becomes "`backend=` last on the line, the configured
     backend's name".
+  - The same file, the `session` row's `warning` entry: "a failed turn commit left the turn's
+    recovery marker" becomes "a failed turn commit left the turn's journal in place". P17 renamed
+    the error `ErrJournalRetained`.
   - `PROJECT_DOCS/ARCHITECTURE/mechanisms/sqlite-backend.md`, "Crash points": add the turn
     pipeline's two points, `turn.postJournalPreCanonical` and `turn.betweenCanonicalWrites`
     (`git grep -n 'crashpoint.Register' -- internal/turn/turn.go`).

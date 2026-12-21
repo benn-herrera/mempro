@@ -481,9 +481,9 @@ func (s *Service) begin(ctx context.Context, sess *session, msgID string, tokenC
 	if err != nil {
 		turn.AbortTurn(ctx, t)
 		p.refusal = err
-		// A recovery marker left by a failed commit refuses every turn
+		// A turn journal left by a failed commit refuses every turn
 		// until a restart reconciles it.
-		if errors.Is(err, memops.ErrConflictingMarker) && !s.restartAdvised {
+		if errors.Is(err, memops.ErrJournalConflict) && !s.restartAdvised {
 			s.restartAdvised = true
 			s.log(ctx, "warning", "reason=restart-required")
 		}
