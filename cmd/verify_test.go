@@ -15,7 +15,7 @@ import (
 // the test support corrupted, verify must exit non-zero and name the
 // thread; on the intact store it must exit 0.
 func TestVerifyChecksArchivedThreads(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.SQLite)
+	ops, home := memopstest.Open(t, backend.Default)
 	id := memopstest.SeedThread(t, ops, "prj_1", "archived bytes").Spine.ID
 	if _, err := ops.ArchiveThreads(context.Background(), []string{id}); err != nil {
 		t.Fatalf("ArchiveThreads: %v", err)

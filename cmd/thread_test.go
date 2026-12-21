@@ -30,7 +30,7 @@ func decodeJSON(t *testing.T, what string, data []byte) any {
 // TestThreadShowPrintsRecord fails on a verb that reads another thread,
 // or prints a different shape or several lines.
 func TestThreadShowPrintsRecord(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.SQLite)
+	ops, home := memopstest.Open(t, backend.Default)
 	id := memopstest.SeedThread(t, ops, "prj_1", "first").Spine.ID
 	memopstest.SeedThread(t, ops, "prj_1", "second")
 
@@ -60,7 +60,7 @@ func TestThreadShowPrintsRecord(t *testing.T) {
 // TestThreadShowUnknownID fails on a verb that prints an empty record and
 // exits 0, or that exits 1 like any other failure.
 func TestThreadShowUnknownID(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.SQLite)
+	ops, home := memopstest.Open(t, backend.Default)
 	memopstest.SeedThread(t, ops, "prj_1", "only")
 	const unknown = "thr_999"
 
@@ -133,7 +133,7 @@ func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
 		{name: "torn turn journal", torn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ops, home := memopstest.Open(t, backend.SQLite)
+			ops, home := memopstest.Open(t, backend.Default)
 			id := memopstest.SeedThread(t, ops, "prj_1", "kept").Spine.ID
 			if tc.torn {
 				if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {

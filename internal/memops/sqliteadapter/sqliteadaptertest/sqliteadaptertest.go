@@ -16,6 +16,9 @@ import (
 	"mempro/internal/memops/sqliteadapter"
 )
 
+// DBPath is the path of the store's database file in dir.
+func DBPath(dir string) string { return filepath.Join(dir, sqliteadapter.DBFile) }
+
 // DBPresent reports whether dir holds the store's database file.
 func DBPresent(dir string) (bool, error) {
 	info, err := os.Stat(filepath.Join(dir, sqliteadapter.DBFile))

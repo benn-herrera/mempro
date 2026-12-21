@@ -15,7 +15,13 @@ import (
 // store.turn-committed line per commit point.
 func turnCommits(t *testing.T, home testHome) int {
 	t.Helper()
-	action := memops.LogCategoryStore + "." + memops.StoreTurnCommitted
+	return storeLineCount(t, home, memops.LogCategoryStore+"."+memops.StoreTurnCommitted)
+}
+
+// storeLineCount returns how many lines of the event log have action as
+// their second field.
+func storeLineCount(t *testing.T, home testHome, action string) int {
+	t.Helper()
 	n := 0
 	for _, line := range strings.Split(readArchivalEventLog(t, home), "\n") {
 		if fields := strings.Fields(line); len(fields) > 1 && fields[1] == action {

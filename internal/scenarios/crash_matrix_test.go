@@ -267,7 +267,7 @@ func TestCrashMatrix_SQLiteTransactions(t *testing.T) {
 			now := seeded
 			t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
 			dir := t.TempDir()
-			ops, closeOps := memopstest.OpenInClosable(t, backend.SQLite, dir)
+			ops, closeOps := memopstest.OpenInClosable(t, backend.Default, dir)
 			id := memopstest.SeedThread(t, ops, memops.DefaultProjectID, "first", "second").Spine.ID
 			memopstest.SeedThread(t, ops, memops.DefaultProjectID, "other")
 			if c.archived {

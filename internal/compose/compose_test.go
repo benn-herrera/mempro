@@ -35,7 +35,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	ops, dir := memopstest.Open(t, backend.SQLite)
+	ops, dir := memopstest.Open(t, backend.Default)
 	return fixture{ops: ops, dir: dir}
 }
 

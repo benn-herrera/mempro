@@ -34,7 +34,7 @@ func seedTwoSealedDays(t *testing.T) (home, engagedID string) {
 	now := storeDay1
 	t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
 	ctx := context.Background()
-	ops, home := memopstest.Open(t, backend.SQLite)
+	ops, home := memopstest.Open(t, backend.Default)
 
 	a := memopstest.SeedThread(t, ops, "prj_1", "a, turn one")
 	memopstest.SeedThread(t, ops, "prj_1", "other, turn one")
@@ -128,11 +128,46 @@ func TestStoreDumpDiffsTwoDays(t *testing.T) {
 	}
 }
 
+// TestStoreDaysListsSealedDays fails on a day index or date off by one, on
+// days out of order, and on `null` events. The day indices are whole UTC
+// days since the epoch for storeDate1 and storeDate2.
+func TestStoreDaysListsSealedDays(t *testing.T) {
+	home, _ := seedTwoSealedDays(t)
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "store", "days")
+	if err != nil {
+		t.Fatalf("store days: %v\n%s", err, stderr)
+	}
+	raw := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	want := []struct {
+		day  int
+		date string
+	}{{20574, storeDate1}, {20575, storeDate2}}
+	if len(raw) != len(want) {
+		t.Fatalf("store days printed %d lines, want %d:\n%s", len(raw), len(want), stdout)
+	}
+	for i, line := range raw {
+		var got struct {
+			Day    int             `json:"day"`
+			Date   string          `json:"date"`
+			Events json.RawMessage `json:"events"`
+		}
+		if err := json.Unmarshal([]byte(line), &got); err != nil {
+			t.Fatalf("line %d %q: %v", i, line, err)
+		}
+		if got.Day != want[i].day || got.Date != want[i].date {
+			t.Errorf("line %d: day %d date %q, want day %d date %q", i, got.Day, got.Date, want[i].day, want[i].date)
+		}
+		if !strings.HasPrefix(string(got.Events), "[") {
+			t.Errorf("line %d: events = %s, want a JSON array", i, got.Events)
+		}
+	}
+}
+
 // TestStoreDumpUnsealedDay fails on a verb that prints the current state
 // for an unsealed day.
 func TestStoreDumpUnsealedDay(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
-	ops, home := memopstest.Open(t, backend.SQLite)
+	ops, home := memopstest.Open(t, backend.Default)
 	memopstest.SeedThread(t, ops, "prj_1", "today's work")
 
 	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "store", "dump", "--day", storeDate1)

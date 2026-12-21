@@ -171,9 +171,13 @@ func TestPipeline_JournalFailureAbortsPreCanonical(t *testing.T) {
 			})
 			state := NewState(rec, meta, mock)
 
+			commitsBefore := turnCommits(t, home)
 			_, err := Run(context.Background(), state, "doomed prompt", io.Discard)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Run error = %v, want %q", err, tc.want)
+			}
+			if after := turnCommits(t, home); after != commitsBefore {
+				t.Errorf("aborted turn logged %d turn commits, want %d", after, commitsBefore)
 			}
 
 			// Nothing canonical happened.

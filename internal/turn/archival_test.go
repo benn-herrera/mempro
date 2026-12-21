@@ -25,6 +25,10 @@ import (
 // The selection policy itself (coldest-retired, watermarks) is unit-
 // tested in internal/memops (SelectArchivalCandidates).
 
+// daySealedAction is the second field of the line the store logs when it
+// seals a day.
+const daySealedAction = memops.LogCategoryStore + "." + memops.StoreDaySealed
+
 // readArchivalEventLog returns the concatenated contents of every *.log
 // file in the home's event-log directory.
 func readArchivalEventLog(t *testing.T, home testHome) string {
@@ -123,8 +127,12 @@ func TestDayBarrier_PreTurnDrainsColdestRetired(t *testing.T) {
 	// Cross the day boundary; the next turn's pre-turn poll fires the
 	// barrier for the completed day.
 	pinClock(t, barrierDay1)
+	sealedBefore := storeLineCount(t, home, daySealedAction)
 	if _, err := RunWithDeltas(context.Background(), state, nil, "hello", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
+	}
+	if n := storeLineCount(t, home, daySealedAction) - sealedBefore; n != 1 {
+		t.Errorf("turn logged %d %s lines, want exactly 1", n, daySealedAction)
 	}
 
 	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
@@ -247,8 +255,12 @@ func TestDayBarrier_NoOpSameDay(t *testing.T) {
 	}))
 
 	// SAME day as the store's creation: nothing completed, no barrier.
+	sealedBefore := storeLineCount(t, home, daySealedAction)
 	if _, err := RunWithDeltas(context.Background(), state, nil, "hello", io.Discard); err != nil {
 		t.Fatalf("RunWithDeltas: %v", err)
+	}
+	if n := storeLineCount(t, home, daySealedAction) - sealedBefore; n != 0 {
+		t.Errorf("same-day turn logged %d %s lines, want 0", n, daySealedAction)
 	}
 	recs, err := home.ops.ListThreads(context.Background(), memops.ThreadFilter{})
 	if err != nil {

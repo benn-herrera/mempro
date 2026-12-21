@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
-	"mempro/internal/memops/sqliteadapter"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/opstate"
 )
@@ -69,7 +67,7 @@ func TestVerbRefusesUnreconcilableHome(t *testing.T) {
 	if err := sqliteadaptertest.CorruptDatabase(home); err != nil {
 		t.Fatal(err)
 	}
-	dbPath := filepath.Join(home, sqliteadapter.DBFile)
+	dbPath := sqliteadaptertest.DBPath(home)
 	want, err := os.ReadFile(dbPath)
 	if err != nil {
 		t.Fatal(err)
