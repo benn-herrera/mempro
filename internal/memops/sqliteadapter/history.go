@@ -90,7 +90,7 @@ var dumpQueries = map[string]dumpQuery{
 	},
 	// The current directives are the files, read by dumpDirectiveFiles.
 	memops.StoreRecordDirective: {
-		past: `SELECT path, content FROM directive_history WHERE hid IN
+		past: `SELECT path, content FROM directive_history WHERE tombstone = 0 AND hid IN
 			(SELECT max(hid) FROM directive_history WHERE day <= ?1 GROUP BY path) ORDER BY path`,
 		text: true,
 	},

@@ -735,19 +735,30 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 	})
 }
 
-// sealedDaysAndDump: two threads created on day 1, sealed; one engaged and
-// the other archived on day 2, sealed; the engaged one engaged again on day
-// 3, unsealed. The sealed days list ascending with the life events the log
+// sealedDaysAndDump: two threads and the user directive file created on day
+// 1, sealed; one thread engaged, the other archived and the directive file
+// deleted on day 2, sealed; the engaged one engaged again on day 3,
+// unsealed. The sealed days list ascending with the life events the log
 // recorded on each; a day's dump holds each record as written before its
-// seal, the archived thread only before the seal after its archival, and the
-// day-3 write only in the current dump; day 3 is refused as unsealed. Fails
-// on a dump that reads current rows for a past day or keeps a tombstoned
-// key, or on a day list out of order or missing its events.
+// seal, the archived thread only before the seal after its archival, the
+// directive only on day 1, and the day-3 write only in the current dump;
+// day 3 is refused as unsealed. Fails on a dump that reads current rows for
+// a past day or keeps a tombstoned key, on a seal that records no directive
+// deletion, or on a day list out of order or missing its events.
 func sealedDaysAndDump(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, dir := Open(t, b.Name)
 	ctx := context.Background()
 	project := projects[0]
+
+	userDirective := filepath.Join(directive.Dir(dir), directive.UserFile)
+	const userText = "the user's directive"
+	if err := os.MkdirAll(filepath.Dir(userDirective), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userDirective, []byte(userText), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	a := SeedThread(t, ops, project, "a, turn one")
 	gone := SeedThread(t, ops, project, "archived, turn one")
@@ -767,6 +778,9 @@ func sealedDaysAndDump(t *testing.T, b Backend) {
 	}
 	if _, err := ops.ArchiveThreads(ctx, []string{goneID}); err != nil {
 		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	if err := os.Remove(userDirective); err != nil {
+		t.Fatal(err)
 	}
 	day2 := day1 + 1
 	archivedAt := *now
@@ -823,6 +837,29 @@ func sealedDaysAndDump(t *testing.T, b Backend) {
 	checkDump(t, "day 2", dumpOf(t, ops, &day2), want2)
 	checkDump(t, "current", dumpOf(t, ops, nil), wantNow)
 
+	userDirectiveIn := func(day *int) (string, bool) {
+		var text string
+		var found bool
+		err := ops.DumpRecords(ctx, day, func(r memops.StoreRecord) error {
+			if r.Kind == memops.StoreRecordDirective && r.Key == directive.UserFile {
+				text, found = r.Text, true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("DumpRecords: %v", err)
+		}
+		return text, found
+	}
+	if text, ok := userDirectiveIn(&day1); !ok || text != userText {
+		t.Errorf("day 1 dump directive %s: got %q (present %v), want %q", directive.UserFile, text, ok, userText)
+	}
+	for name, d := range map[string]*int{"day 2": &day2, "current": nil} {
+		if text, ok := userDirectiveIn(d); ok {
+			t.Errorf("%s dump holds directive %s (%q), deleted on day 2", name, directive.UserFile, text)
+		}
+	}
+
 	day3 := day2 + 1
 	yielded := 0
 	err = ops.DumpRecords(ctx, &day3, func(memops.StoreRecord) error { yielded++; return nil })
@@ -865,7 +902,7 @@ func dumpOf(t *testing.T, ops memops.MemoryOps, day *int) map[string]memops.Stor
 
 // checkDump compares a dump with want, by "<kind> <key>": a registry
 // record or thread metadata compares by value, an excerpt by its text, an
-// archive entry by the thread id it names.
+// archive entry by the thread id its printed thr_id member names.
 func checkDump(t *testing.T, name string, got map[string]memops.StoreRecord, want map[string]any) {
 	t.Helper()
 	if g, w := slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)); !slices.Equal(g, w) {
@@ -892,10 +929,10 @@ func checkDump(t *testing.T, name string, got map[string]memops.StoreRecord, wan
 				t.Errorf("%s dump %s text %q, want %q", name, k, r.Text, w)
 			}
 		case memops.StoreRecordArchiveEntry:
-			var v memops.ArchiveEntry
+			var v map[string]any
 			decodeRecord(t, k, r.Record, &v)
-			if v.ThrID != w {
-				t.Errorf("%s dump %s names %q, want %q", name, k, v.ThrID, w)
+			if v["thr_id"] != w {
+				t.Errorf("%s dump %s thr_id %v, want %q", name, k, v["thr_id"], w)
 			}
 		}
 	}

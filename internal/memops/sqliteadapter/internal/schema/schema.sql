@@ -295,13 +295,15 @@ CREATE TABLE digests_history (
 CREATE INDEX digests_history_key ON digests_history (project);
 
 -- Directive files stay files; each seal copies the bytes of every one that
--- differs from its latest row here. path is relative to directives/.
+-- differs from its latest row here, and writes a tombstone row, content
+-- NULL, for each path whose file is gone. path is relative to directives/.
 CREATE TABLE directive_history (
-    hid     INTEGER PRIMARY KEY AUTOINCREMENT,
-    day     INTEGER NOT NULL,
-    prov    TEXT NOT NULL,
-    path    TEXT NOT NULL,
-    content BLOB NOT NULL
+    hid       INTEGER PRIMARY KEY AUTOINCREMENT,
+    day       INTEGER NOT NULL,
+    prov      TEXT NOT NULL,
+    tombstone INTEGER NOT NULL DEFAULT 0,
+    path      TEXT NOT NULL,
+    content   BLOB
 );
 CREATE INDEX directive_history_key ON directive_history (path);
 

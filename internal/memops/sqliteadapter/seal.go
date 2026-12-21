@@ -259,11 +259,25 @@ func checkRecords(ctx context.Context, q querier, rep *memops.VerifyReport, entr
 }
 
 // sealDirectives copies into history the bytes of every directive file that
-// differs from its latest history row.
+// differs from its latest history row, and a tombstone for every path whose
+// latest row is not one and whose file is gone.
 func (a *Adapter) sealDirectives(ctx context.Context, q querier, day int) error {
 	files, err := a.directiveFiles()
 	if err != nil {
 		return err
+	}
+	live, err := liveDirectivePaths(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, path := range live {
+		if slices.ContainsFunc(files, func(f directiveFile) bool { return f.path == path }) {
+			continue
+		}
+		if _, err := q.ExecContext(ctx, "INSERT INTO directive_history (day, prov, tombstone, path) SELECT ?, prov, 1, ? FROM store_state",
+			day, path); err != nil {
+			return err
+		}
 	}
 	for _, f := range files {
 		var same bool
@@ -281,6 +295,26 @@ func (a *Adapter) sealDirectives(ctx context.Context, q querier, day int) error 
 		}
 	}
 	return nil
+}
+
+// liveDirectivePaths returns the directive paths whose latest history row
+// is not a tombstone.
+func liveDirectivePaths(ctx context.Context, q querier) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT path FROM directive_history WHERE tombstone = 0 AND hid IN
+		(SELECT max(hid) FROM directive_history GROUP BY path)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		out = append(out, path)
+	}
+	return out, rows.Err()
 }
 
 type prunedThread struct {

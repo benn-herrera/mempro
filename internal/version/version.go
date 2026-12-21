@@ -30,7 +30,7 @@ const Substrate = "0.2.12"
 
 // CurrentHomeFormat is the home on-disk format revision this binary
 // writes and accepts.
-const CurrentHomeFormat = 5
+const CurrentHomeFormat = 6
 
 // Unknown is what the rendered forms show for an absent build stamp.
 const Unknown = "unknown"

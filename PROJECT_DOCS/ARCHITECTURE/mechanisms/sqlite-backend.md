@@ -112,7 +112,8 @@ A store created under one clock and used under another seals by the clock of its
      index and content excepted);
    - insert a tombstone for every entry in the removals table whose key has a history row;
    - clear the removals table;
-   - insert the bytes of each directive file that differs from its latest history row;
+   - insert the bytes of each directive file that differs from its latest history row, and a
+     tombstone for each directive whose file is gone;
 5. record the day's lifecycle events in a table keyed by kind, id and event, read from the event
    log by `eventlog.LifecycleEvents`: `thread.created` as a thread created, `retire.complete` as a
    thread retired and `project.created` as a project created, each on the sealed day, and
@@ -196,7 +197,8 @@ does.
   transaction, so the records are one commit point's; the directive files are outside it. Given a
   sealed day N, it reads, per key, the
   latest history row from a seal at or before N, omitting a key whose latest row is a tombstone,
-  and the latest `directive_history` row at or before N. A day with no `days` row is refused with
+  and the latest `directive_history` row at or before N, omitting a path whose latest row is a
+  tombstone. A day with no `days` row is refused with
   `memops.ErrDayNotSealed`. Derived tables and the tracked-file tables are never yielded.
 
 `cmd/store.go` prints each day as one JSON line

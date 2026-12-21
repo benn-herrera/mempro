@@ -20,29 +20,29 @@ import "errors"
 type ArchiveEntry struct {
 	// ThrID is the stable thread id (thr_<n>). IDs are permanent: recovery
 	// reuses the same id, never mints a new one.
-	ThrID string
+	ThrID string `json:"thr_id"`
 
 	// ArchivedAt is the RFC3339 timestamp the thread was archived
 	// (clock.Timeline, stamped by the adapter — the port carries no clock).
-	ArchivedAt string
+	ArchivedAt string `json:"archived_at"`
 
 	// SpineSummary is a snapshot of the thread's spine summary at archival
 	// time — a forensic + future-archive-recall hint. NOT a live recall
 	// surface in v0.1.
-	SpineSummary string
+	SpineSummary string `json:"spine_summary"`
 
 	// Anchors is a snapshot of the thread's anchors at archival time —
 	// same forensic/hint role as SpineSummary. A snapshot, not the
 	// evolving history_symbols.
-	Anchors []string
+	Anchors []string `json:"anchors"`
 
 	// Project is the thread's owning project id at archival time.
-	Project string
+	Project string `json:"project"`
 
 	// RecoveredAt is the RFC3339 timestamp the thread was recovered, or
 	// empty until recovered. Its presence flips the entry from a
 	// "currently archived" record into a historical breadcrumb.
-	RecoveredAt string
+	RecoveredAt string `json:"recovered_at"`
 }
 
 // ArchiveOutcome is the per-thread result of a batch archival, so a
