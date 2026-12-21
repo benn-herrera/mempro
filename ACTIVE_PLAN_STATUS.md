@@ -18,8 +18,8 @@
 | P12 | landed | expert | persistent |  |  |
 | P13 | landed | expert | persistent | a1e8260083a3bd0e4 adc6c7d54d150c946 a92be0dfba655091a a9965e1227c6e2f6f a617237c6f90e414c |  |
 | P14 | landed | expert | persistent | ad697797ea937593e ae82d6b089a8e714e |  |
-| P15 | in progress | expert | shipped | af55122941dcf4e42 |  |
-| P16 | dispatchable | expert | shipped |  |  |
+| P15 | landed | expert | shipped | af55122941dcf4e42 |  |
+| P16 | in progress | expert | shipped |  |  |
 | P17 | dispatchable | expert | shipped |  |  |
 | P18 | dispatchable | mechanical | shipped |  |  |
 | P19 | dispatchable | mechanical | shipped |  |  |

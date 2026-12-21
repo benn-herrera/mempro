@@ -98,9 +98,18 @@ var dumpQueries = map[string]dumpQuery{
 
 // DumpRecords yields the authoritative records from the current-state
 // tables and the directive files, or, for a sealed day, from the history
-// tables.
+// tables. Between turns the tables are read in one read transaction, so the
+// records are one commit point's; the directive files are outside it.
 func (a *Adapter) DumpRecords(ctx context.Context, day *int, yield func(memops.StoreRecord) error) error {
-	err := a.read(ctx, func(q querier) error {
+	err := a.read(ctx, func(q querier) (err error) {
+		if db, ok := q.(*sql.DB); ok {
+			tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, rollback(tx)) }()
+			q = tx
+		}
 		var args []any
 		if day != nil {
 			var sealed bool

@@ -192,7 +192,9 @@ does.
   project, archive-entry, directive) and then by key ascending. The key is the thread, project or
   archived thread's id; for an excerpt, the thread id and the turn number zero-padded to seven
   digits, joined by `/`; for a directive, its path under `directives/`. Given no day, it reads the
-  current-state tables and the `directives/` files. Given a sealed day N, it reads, per key, the
+  current-state tables and the `directives/` files. The current-state tables are read in one read
+  transaction, so the records are one commit point's; the directive files are outside it. Given a
+  sealed day N, it reads, per key, the
   latest history row from a seal at or before N, omitting a key whose latest row is a tombstone,
   and the latest `directive_history` row at or before N. A day with no `days` row is refused with
   `memops.ErrDayNotSealed`. Derived tables and the tracked-file tables are never yielded.
