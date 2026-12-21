@@ -21,7 +21,7 @@ interface ProjectPattern { name: string; regex: string /* RE2 */; category: Symb
 `prj_default` is reserved for threads created when no project directory was given: empty
 `current_root_path`, `name: default`. Fields not listed here are ignored on read.
 
-**Project digest** ([derived], regenerated with the other derived records: at the day seal, archival, restore and `mempro index rebuild`; other-projects slot content):
+**Project digest** ([derived], regenerated with the other derived records: at the day rollover, archival, restore and `mempro index rebuild`; other-projects slot content):
 
 ```typescript
 interface ProjectDigest {

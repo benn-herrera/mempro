@@ -470,8 +470,8 @@ and compose with a vector one step behind, which may need SPEC §3.4 wording. Re
 2-second bound from the `recall.query-embed` lines (`ms=`, `outcome=`) first. (SPEC §3.4;
 ARCHITECTURE "Model access and inference telemetry".)
 
-### B22. Turn close and the day barrier run inside the next prompt's hook RPC.
-Closing the previous turn (its commit and the working-set save) and the day barrier
+### B22. Turn close and the day rollover run inside the next prompt's hook RPC.
+Closing the previous turn (its commit and the working-set save) and the day rollover
 run inside the next prompt's hook call, under the service lock and within the plugin's 10-second
 per-RPC timeout; a slow one fails the plugin open for that prompt. Move the save
 off the RPC path where crash recovery allows; size it from the `session.call-slow` lines (`call=`,
@@ -536,7 +536,7 @@ No benchmark exercises the `memops` port, so a rise in storage cost under SQLite
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run
 by each backend package through a one-line `Benchmark…` wrapper, as the contract suite is
 (`memopstest.Run`): `ProposeRecall` across a sweep of live-thread counts, a turn commit, and a day
-seal. `just bench <backend package>` runs them. Detecting degradation also needs a committed
+rollover. `just bench <backend package>` runs them. Detecting degradation also needs a committed
 baseline per backend and a compare step (`benchstat`, a development-only Go tool; CONVENTIONS
 "Dependencies"), run when a change could move storage cost. Taken up when performance needs
 guarding: when the sim runs start slowing development, or ahead of a public alpha or beta.
@@ -572,7 +572,7 @@ paths (four, ordered by cost)".)
 ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
 paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
 anchor outside 3–50 characters (`internal/verify/records.go`), so a thread whose top symbol is a
-long path fails the record check the day seal runs before writing permanent history
+long path fails the record check the day rollover runs before writing permanent history
 (`internal/memops/sqliteadapter/seal.go` `refuseUnsoundRecords`), and the seal is refused.
 
 ### `meta.json` `thread_count` is never written.
@@ -585,8 +585,8 @@ code assigns it, so every project reads 0; the live count is `digest.json`'s
 `curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
 `closeThreadResolved` (`internal/turn/closure.go`) writes it to the thread registry record as is.
 The only check is `verify.CheckSpine`'s `spine.entry-max-chars` bound (`internal/verify/records.go`),
-which the day seal runs before writing permanent history (`internal/memops/sqliteadapter/seal.go`
-`refuseUnsoundRecords`), so an over-long draft makes the day seal refuse (SPEC §2.2).
+which the day rollover runs before writing permanent history (`internal/memops/sqliteadapter/seal.go`
+`refuseUnsoundRecords`), so an over-long draft makes the day rollover refuse (SPEC §2.2).
 
 ### Tag-less conversational turns are not kept.
 `internal/turn/engage.go` returns before
@@ -715,7 +715,7 @@ paraphrase with no recall hit, `derived_from` is left empty. Attributing it is a
 reserved for an LLM-inference or human-declaration path; an open decision. (SPEC §2.7.3.)
 
 ### Life events for project open, close and switch.
-The day seal records thread and project *created*/*retired*/*archived* life events
+The day rollover records thread and project *created*/*retired*/*archived* life events
 (`internal/eventlog/lifecycle.go`; SPEC §2.1); *opened*/*closed*/*switched* are deferred because their
 semantics are ambiguous (a project is never explicitly closed; open/switch overlap, and under
 opencode the project follows the session directory). Resolve the vocabulary first. (SPEC §4.5.8.)

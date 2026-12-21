@@ -34,7 +34,7 @@ An excerpt (turn 24):
   keep/toss stage (SPEC §3.10.8); all excerpts are kept.
 - **Tracked-file store.** Standard pattern: THESIS "The building blocks", row "Content dedup". One
   index and its content per thread, written at turn close for the owner's file events and pruned
-  by the day seal's tracked-file retention (`dedup.Retain`). It never enters permanent history
+  by the day rollover's tracked-file retention (`dedup.Retain`). It never enters permanent history
   (SPEC §3.9.1).
   - *Index entry.* One per path (`memops.TrackedFileEntry`): the path as the event gave it, the
     content id of the current bytes (a git blob id, `dedup.ContentID`), their size in bytes, the
@@ -45,7 +45,7 @@ An excerpt (turn 24):
     by its from and to ids.
   - *Write order.* A turn's content, diffs and index entries land in its one transaction, so the
     index never names absent content; the turn path never deletes.
-  - *Retention.* The day seal keeps entries with `turn > TurnCount − ThreadTurnWindow` and the
+  - *Retention.* The day rollover keeps entries with `turn > TurnCount − ThreadTurnWindow` and the
     content and kept diffs they name, and deletes the rest. The store per thread is bounded by the
     paths touched within the recent-excerpt window × (current size + the diff window).
   - *Identifier lines.* Each file event of a turn is one line in the owner's excerpt,

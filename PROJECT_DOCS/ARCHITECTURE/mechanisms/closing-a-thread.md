@@ -10,19 +10,19 @@ gated on `State.Curator` alone. The memory service installs no curator until jud
 host are built (SPEC §8.2.1; ROADMAP B16), so no thread closes under it. For each decayed thread of the active project, in thread-ID order,
 it logs `retire.prompt`, asks the summarizer for a draft, and hands a non-empty draft to
 `closeThreadResolved`, the single close write: state `resolved`, the draft summary, anchors from
-the final projection of `history_symbols`, the thread file and thread registry record written
+the final projection of `history_symbols`, the thread metadata and thread registry record written
 together, demotion out of the active and dormant sets, and `retire.complete`. A failed or empty
 draft logs `retire.curator-error` and writes nothing; the thread stays decay-eligible, so the next
 scan retries it. The close rides the turn transaction already open around turn close and adds no
 commit path of its own.
 
 Cold storage archival (`internal/memops/sqliteadapter`; `cmd/archive.go` `archive list`/`archive
-recover`): when thread registry size pressure builds, the day seal archives the oldest closed
+recover`): when thread registry size pressure builds, the day rollover archives the oldest closed
 threads into cold storage, out of the thread registry, capturing their records into permanent
 history and recording an archive entry, all in the seal's one transaction (SPEC §3.8). The capture,
 the integrity hash and restore are in "SQLite backend", "Cold storage".
 
 Archived threads are off live recall because the §3.4 scan covers the thread registry and
 per-thread metadata, and an archived thread has neither. `RecoverThread` and `ArchiveThreads`
-are public port operations; no product path calls `ArchiveThreads` outside the day seal (tests
+are public port operations; no product path calls `ArchiveThreads` outside the day rollover (tests
 do), and such a call runs in its own transaction.

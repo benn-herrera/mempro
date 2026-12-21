@@ -91,8 +91,7 @@ by `Verify`.
 
 Derived tables are rebuilt when a commit has landed since the last rebuild.
 
-**Day seal.** The day seal is SPEC's day rollover (SPEC §4.5.8 (5)); this document calls it the
-day seal. Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
+**Day rollover** (SPEC §4.5.8 (5)). Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
 unsealed, and writes one `store.day-sealed` line per sealed day.
 
 The seal is anchored on the store's committed turns:
@@ -126,7 +125,7 @@ A store created under one clock and used under another seals by the clock of its
 A crash before the commit leaves nothing of the seal, and the next poll runs it again. A failed
 record check rolls the seal back and refuses the open, naming the check (SPEC §4.5.8 (5)).
 
-**Cold storage.** Archival, inside the day seal's transaction:
+**Cold storage.** Archival, inside the day rollover's transaction:
 1. inserts into history the thread's current rows whose sequence number exceeds the last seal's,
    so its latest values are sealed (capture before removal);
 2. appends an archive entry carrying an integrity hash, SHA-256 over the thread's records in a
@@ -135,7 +134,7 @@ record check rolls the seal back and refuses the open, naming the check (SPEC §
 3. deletes the thread's current rows, which the removals table records and step 4 of the seal
    turns into tombstones.
 
-An archival outside a day seal (an `ArchiveThreads` call) runs the same steps in its own
+An archival outside a day rollover (an `ArchiveThreads` call) runs the same steps in its own
 transaction, and labels the history rows it captures with the current clock day. Before it
 commits, it runs the same record checks as seal step 6; any error rolls it back.
 
@@ -177,7 +176,7 @@ called: timestamps come from `internal/clock`.
 **Crash points** are registered at:
 - the journal append;
 - between the turn commit and the journal truncate;
-- inside the day seal and archival, before their commit;
+- inside the day rollover and archival, before their commit;
 - inside restore, before its commit;
 - the turn pipeline's two points, `turn.postJournalPreCanonical` and
   `turn.betweenCanonicalWrites`.

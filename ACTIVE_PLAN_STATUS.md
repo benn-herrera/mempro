@@ -26,8 +26,8 @@
 | P20 | in progress | mechanical | shipped | a4b8000d9e24edc2a |  |
 | P21 | landed | mechanical | persistent | ae136753ec2e90e33 |  |
 | P22 | landed | mechanical | persistent | a7967b2a76301c073 |  |
-| P23 | in progress | mechanical | persistent |  |  |
+| P23 | landed | mechanical | persistent | ada253ee375b3faa3 |  |
 | P24 | landed | mechanical | persistent | a490a93e9d3f940d3 |  |
-| P25 | dispatchable | mechanical | persistent |  |  |
+| P25 | in progress | mechanical | persistent |  |  |
 | P26 | dispatchable | mechanical | persistent |  |  |
 | P27 | dispatchable | mechanical | persistent |  |  |

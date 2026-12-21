@@ -8,7 +8,7 @@ the regenerated response. At most one such re-prompt per turn ([§5.5](../../5-m
 is declined (`thread.fetch-cross-project`) and neither loaded nor re-prompted for.
 
 The close-time LRU update still picks up any thread the mid-turn fetch could not service (an
-unloadable thread file logs `thread.fetch-miss` and is skipped) or did not trigger (e.g. the
+unloadable thread record logs `thread.fetch-miss` and is skipped) or did not trigger (e.g. the
 second-stream tag introduces another missing `thr_<n>`; with the cap reached, that thread enters the
 active set at close).
 

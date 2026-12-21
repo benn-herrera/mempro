@@ -1,7 +1,7 @@
 ### 2.1 Storage layout
 
 Memory lives under one store directory (default `~/.mempro`; the environment variable that
-overrides it is in [§8.2.3](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.3-environment-variables.md)), in the **SQLite** backend ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)). The **memory
+overrides it is in [§8.2.3](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.3-environment-variables.md)), in the **SQLite** backend ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)), the storage format the memory store is kept in. The **memory
 store** is that directory with its **permanent history**, the day-grain record of every completed
 day ([§3.11](../../3-core-algorithms/3.11-memory-store-commit-cadence/index.md)). The store holds the records
 ([§2.2](../2.2-thread-registry-record-schema-spine-jsonl/index.md)–[§2.5](../2.5-project-metadata-schema/index.md)), and every value reads back byte-identical to what was written.
