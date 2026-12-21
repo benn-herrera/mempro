@@ -1,6 +1,6 @@
 ### Model-family as platform
 
-**Open:** U10 — whether one model family is tuned for the memory prompts (the prompts that ask the model for narrow memory judgments: topic tagging, summary drafting, clustering, recognition) or every model opencode runs is supported and measured per family (ROADMAP U10). Until decided, the Gemma family, served locally via the `reaper` provider, is the tuning target for the memory prompts.
+Whether one model family is tuned for the memory prompts (the prompts that ask the model for narrow memory judgments: topic tagging, summary drafting, clustering, recognition) or every model opencode runs is supported and measured per family is not decided; ROADMAP A13 removes the per-family memory prompts. Until then, the Gemma family, served locally via the `reaper` provider, is the tuning target for the memory prompts.
 
 Adding a model family is per-family engineering, not configuration: model families share no
 deterministic foundation to abstract over, and cross-family mismatches fail silently and

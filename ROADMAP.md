@@ -44,7 +44,6 @@ Name no ticket:
 - "The model drafts, deterministic code writes": the table's "Not built." rows for the clusterer's
   grouping, model judgment on recall candidates, memory-vetting review and the lifetime tag, and
   "Memory vetting"'s write path, "which is not built".
-- "Store directory layout": `logs/archive/`, "moving old day files there is not built".
 - "Integration shape": a second session's call "(not built: concurrent sessions, see "Concurrent
   sessions")".
 
@@ -61,10 +60,13 @@ Name a ticket, in neither form:
 The Plugin route index's "what is not built yet says so (see "Tense")" restates the marker rule;
 "Tense" now cites CONVENTIONS for it.
 
-### SPEC leaf slugs predate their headings.
-The leaves for §2.2, §2.3, §2.4, §2.5.1, §2.5.2, §3.11 per-turn, §3.11 per-day and §8.3 keep
-directory and file names drawn from headings they no longer carry. A rename moves each leaf to the
-slug of its current heading and updates every inbound link; `just docs-check-links` confirms them.
+### Project-document leaf slugs predate their headings.
+The SPEC leaves for §2.2, §2.3, §2.4, §2.5.1, §2.5.2, §3.11 per-turn, §3.11 per-day, §3.11
+Compaction and §8.3, and the ARCHITECTURE leaves "Thread registry record", "Thread record",
+"Symbol index" and "Archive entry" (under `storage-and-record-formats/`), keep directory and
+file names drawn from headings they no longer carry. A rename moves each leaf to the slug of
+its current heading and updates every inbound link; `just docs-check-links` confirms them.
+Taken up once no active design links to these paths.
 
 ## Pending decisions
 SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once a decision is made,
@@ -205,7 +207,7 @@ protocol" defines no field for them yet); start order (service listening
 before opencode, managed background server included); opencode's data home outside
 `~/.mempro/`; restart persistence per **U9**. Add a record that
 distinguishes a retraction rollback from a crash rollback, so reconcile re-ingests
-crash rollbacks and never a retracted turn (**U8**). (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §§4–5; SPEC §1.6,
+crash rollbacks and never a retracted turn (SPEC §4.3.3, "The retraction rule"). (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §§4–5; SPEC §1.6,
 §4.5.8.)
 
 ### A9. Plugin failure policy.
@@ -221,9 +223,7 @@ memory-side cost under real inference that a mock run cannot. (`OPENCODE_RESEARC
 `LoadThread` (`internal/memops/sqliteadapter/threads.go`) reads every excerpt in a thread's assembly
 window, up to `memops.ThreadTurnWindow` (512) turns, with no byte budget (`memops.ThreadBody` called
 with 0), so its per-turn CPU rises with sim-day. Its callers in a mock run are
-`turn.fetchThroughChain` and `turn.draftClosure`. Measured under the git backend, per-turn ratio over
-the seed-24095 mock sim: 1.27 from day 9 to day 20 and 1.47 from day 9 to day 31, against a flat
-band of 1.25, ≈ 1.3% of sim CPU at day 31; not yet re-measured under SQLite. (SPEC §9.1.)
+`turn.fetchThroughChain` and `turn.draftClosure`. (SPEC §9.1.)
 
 ### A12. Install and config.
 `mempro init` writes the
@@ -256,7 +256,7 @@ model dependency, and no in-text markup is parsed. The separate judgment prompts
 summary, fallback clustering, recognition context and the system-injected mid-turn fetch (SPEC
 §5.2–§5.5) — are retired in favour of the same skill; how each judgment is served instead is the
 design's to settle. With no per-family prompts left, ARCHITECTURE "Model-family as platform" is
-removed and U10 closes; its "Token ceiling and model context window" leaf, which consumes the limits
+removed; its "Token ceiling and model context window" leaf, which consumes the limits
 opencode reports, moves to a parent the design names. The topic tag's thread list, unknown-thread-id
 resolution, the missing-tag fallback, the tag-triggered §5.5 fetch and the tag-fidelity measures go;
 the sim generator drives sessions and tool calls instead of tags. Text that still describes tag
@@ -534,17 +534,16 @@ changes the same file.
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run
-by each backend package through a one-line `Benchmark…` wrapper, as the contract suite is
+by the adapter package (`internal/memops/sqliteadapter`) through a one-line `Benchmark…` wrapper, as the contract suite is
 (`memopstest.Run`): `ProposeRecall` across a sweep of live-thread counts, a turn commit, and a day
-rollover. `just bench <backend package>` runs them. Detecting degradation also needs a committed
-baseline per backend and a compare step (`benchstat`, a development-only Go tool; CONVENTIONS
+rollover. `just bench ./internal/memops/sqliteadapter` runs them. Detecting degradation also needs a committed
+baseline and a compare step (`benchstat`, a development-only Go tool; CONVENTIONS
 "Dependencies"), run when a change could move storage cost. Taken up when performance needs
 guarding: when the sim runs start slowing development, or ahead of a public alpha or beta.
 
 ### `Verify` re-hashes every archived thread.
 `MemoryOps.Verify` checks each archive entry's bytes against its recorded hash (SPEC §4.1), so its
-cost grows with the archive: `verify_ms` rose roughly linearly to about 2.8 s over 28 simulated
-days (git backend, `just DURATION=28d sim`), projecting to about 12 s at four months. Add a depth
+cost grows with the archive. Add a depth
 option, a quick structural pass by default and the archive re-hash on request, when
 `mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path.
 
@@ -575,10 +574,10 @@ anchor outside 3–50 characters (`internal/verify/records.go`), so a thread who
 long path fails the record check the day rollover runs before writing permanent history
 (`internal/memops/sqliteadapter/seal.go` `refuseUnsoundRecords`), and the seal is refused.
 
-### `meta.json` `thread_count` is never written.
+### Project metadata's `thread_count` is never written.
 `memops.ProjectMeta.ThreadCount` is
 decoded and `mempro verify` checks it is non-negative (`internal/verify/records.go`), but no
-code assigns it, so every project reads 0; the live count is `digest.json`'s
+code assigns it, so every project reads 0; the live count is the project digest's
 (`internal/index/digests.go`).
 
 ### Closing summaries are not length-bounded before they are written.
@@ -639,7 +638,7 @@ Comments in `internal/memops`, `internal/clock` and `internal/scenarios/sim` sti
 acceptance gate is 120 days. Sweep each file when next touched. (SPEC §9.1.)
 
 ### `last_active` is never refreshed.
-`meta.json` `last_active` (ARCHITECTURE "Project
+Project metadata's `last_active` (ARCHITECTURE "Project
 metadata": updated on any engagement) has no writer, so the other-projects slot's
 most-recently-active order (`internal/workset/workset.go`, SPEC §3.1) is the creation order.
 
@@ -799,7 +798,5 @@ consolidation pass would tidy.
 ### Parked plans in ROADMAP_DESIGNS
 `ROADMAP_DESIGNS/` holds designs not under way. Those that still apply:
 
-- `code-mode-support.md` — applies only to the fallback of replacing opencode's server, if the
-  plugin route cannot give the memory system the control it needs (ARCHITECTURE "Plugin route").
 - `within-thread-interleaving.md` — design for within-thread topic interleaving in the sim
   workload; not implemented (SPEC §9.1 "Workload interleaving").
