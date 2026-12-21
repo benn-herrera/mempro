@@ -16,9 +16,19 @@ type SealedDay struct {
 	Events []LifecycleEvent
 }
 
+// The kinds and events of a LifecycleEvent.
+const (
+	LifecycleThread  = "thread"
+	LifecycleProject = "project"
+
+	LifecycleCreated  = "created"
+	LifecycleRetired  = "retired"
+	LifecycleArchived = "archived"
+)
+
 // LifecycleEvent is one life event of a thread or a project: Kind is
-// "thread" or "project", Event "created", "retired" or "archived", At its
-// RFC3339 instant.
+// LifecycleThread or LifecycleProject, Event LifecycleCreated,
+// LifecycleRetired or LifecycleArchived, At its RFC3339 instant.
 type LifecycleEvent struct {
 	Kind  string `json:"kind"`
 	ID    string `json:"id"`

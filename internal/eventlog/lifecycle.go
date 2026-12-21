@@ -10,17 +10,6 @@ import (
 	"mempro/internal/memops"
 )
 
-// Lifecycle kinds and events: the life events a day seal records from the
-// event log.
-const (
-	LifecycleThread  = "thread"
-	LifecycleProject = "project"
-
-	LifecycleCreated  = "created"
-	LifecycleRetired  = "retired"
-	LifecycleArchived = "archived"
-)
-
 // Lifecycle is one life event an event-log line records.
 type Lifecycle struct {
 	Kind, ID, Event string
@@ -50,17 +39,17 @@ func LifecycleEvents(logsDir string, day, through int) ([]Lifecycle, []error) {
 		var ev Lifecycle
 		switch event {
 		case "thread.created":
-			ev = Lifecycle{Kind: LifecycleThread, Event: LifecycleCreated, ID: firstField(details)}
+			ev = Lifecycle{Kind: memops.LifecycleThread, Event: memops.LifecycleCreated, ID: firstField(details)}
 		case "retire.complete":
-			ev = Lifecycle{Kind: LifecycleThread, Event: LifecycleRetired, ID: fieldValue(details, "thr=")}
+			ev = Lifecycle{Kind: memops.LifecycleThread, Event: memops.LifecycleRetired, ID: fieldValue(details, "thr=")}
 		case "project.created":
-			ev = Lifecycle{Kind: LifecycleProject, Event: LifecycleCreated, ID: fieldValue(details, "id=")}
+			ev = Lifecycle{Kind: memops.LifecycleProject, Event: memops.LifecycleCreated, ID: fieldValue(details, "id=")}
 		case "archive.archived":
-			ev = Lifecycle{Kind: LifecycleThread, Event: LifecycleArchived, ID: fieldValue(details, "thr=")}
+			ev = Lifecycle{Kind: memops.LifecycleThread, Event: memops.LifecycleArchived, ID: fieldValue(details, "thr=")}
 		default:
 			continue
 		}
-		if ev.Event != LifecycleArchived && memops.DayIndexOf(ts) != day {
+		if ev.Event != memops.LifecycleArchived && memops.DayIndexOf(ts) != day {
 			continue
 		}
 		if ev.ID == "" {
@@ -82,7 +71,7 @@ func readDayWindow(logsDir string, fromDay, toDay int) ([]string, []error) {
 	var out []string
 	var errs []error
 	for d := fromDay; d <= toDay; d++ {
-		start := time.Unix(int64(d)*86400, 0)
+		start := memops.DayStart(d)
 		for _, inst := range []time.Time{start.In(loc), start.Add(24*time.Hour - time.Second).In(loc)} {
 			name := dayFileName(inst)
 			if _, dup := seen[name]; dup {

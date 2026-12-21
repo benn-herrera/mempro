@@ -20,6 +20,11 @@ func DayIndexOf(t time.Time) int {
 	return int(t.UTC().Unix() / (24 * 60 * 60))
 }
 
+// DayStart is the inverse of DayIndexOf: the UTC start of that day.
+func DayStart(day int) time.Time {
+	return time.Unix(int64(day)*24*60*60, 0).UTC()
+}
+
 // NextThreadID returns the next available thr_<n> id for a registry in the
 // given state — max(existing n) + 1, or "thr_1" if records is empty. Records
 // whose ID does not match ThreadIDPattern are ignored when computing the

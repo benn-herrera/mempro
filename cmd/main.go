@@ -123,6 +123,32 @@ func openHome(s settings) (memops.MemoryOps, error) {
 	return ops, nil
 }
 
+// openStoreForRead opens the store for a read verb: the format gate's read
+// half, with no Reconcile and no event-log write.
+func openStoreForRead(ctx context.Context) (memops.MemoryOps, error) {
+	s, err := readSettings()
+	if err != nil {
+		return nil, err
+	}
+	home, err := backend.ResolveHome(flagHome)
+	if err != nil {
+		return nil, err
+	}
+	ops, err := openStore(home, s)
+	if err != nil {
+		return nil, err
+	}
+	decision, err := checkHomeFormat(ctx, ops)
+	if err != nil {
+		return nil, errors.Join(err, ops.Close(ctx))
+	}
+	if decision.NewerAccepted {
+		fmt.Fprintf(os.Stderr, "WARNING: --allow-newer-home read a home at format %d with a mempro that writes %d\n",
+			decision.Format, version.CurrentHomeFormat)
+	}
+	return ops, nil
+}
+
 // warnNewerHomeAccepted records a knowingly-unsafe open: --allow-newer-home
 // waved through a home written by a newer mempro. It leaves a trace in
 // both places someone reads afterward — the terminal now, and the event

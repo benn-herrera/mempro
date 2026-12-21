@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"mempro/internal/log"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
-	"mempro/internal/version"
 )
 
 // dayNotSealedExit is the exit status of `store dump --day` for a day that
@@ -119,35 +116,9 @@ so it is safe while the memory service runs.`,
 	},
 }
 
-// openStoreForRead opens the store for a read verb: the format gate's read
-// half, with no Reconcile and no event-log write.
-func openStoreForRead(ctx context.Context) (memops.MemoryOps, error) {
-	s, err := readSettings()
-	if err != nil {
-		return nil, err
-	}
-	home, err := backend.ResolveHome(flagHome)
-	if err != nil {
-		return nil, err
-	}
-	ops, err := openStore(home, s)
-	if err != nil {
-		return nil, err
-	}
-	decision, err := checkHomeFormat(ctx, ops)
-	if err != nil {
-		return nil, errors.Join(err, ops.Close(ctx))
-	}
-	if decision.NewerAccepted {
-		fmt.Fprintf(os.Stderr, "WARNING: --allow-newer-home read a home at format %d with a mempro that writes %d\n",
-			decision.Format, version.CurrentHomeFormat)
-	}
-	return ops, nil
-}
-
 // dayDate is the UTC date of a memops.DayIndexOf day.
 func dayDate(day int) string {
-	return time.Unix(int64(day)*24*60*60, 0).UTC().Format(dayLayout)
+	return memops.DayStart(day).Format(dayLayout)
 }
 
 func printJSONLine(v any) error {
