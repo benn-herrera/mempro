@@ -31,7 +31,8 @@ options, the ruling here governs.
   a topic named only to dismiss it is purged (development skill, `references/project-documents.md`
   "What the documents leave out"). The "modernc.org/sqlite first" bullet is removed: `go.mod` is the
   catalog.
-- **7c, MINOR bumps:** "developer fiat at the milestones" stands as written.
+- **7c, MINOR bumps:** "developer fiat at the milestones" stands as written; the user confirmed it
+  as their practice (2026-12-20).
 - **16, purposeful departures:** take the item's replacement sentence; the marker is ARCHITECTURE's
   "Not built (ROADMAP X)".
 - **1, spawned-process rules:** filed with devpro as `CR_CODER_AGENT_PROCESS_SPAWN_RULE.md`. Until
