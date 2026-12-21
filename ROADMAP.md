@@ -15,6 +15,14 @@ may have undergone some rot or may have become superseded/duplicates to changes 
 CLAUDE.md/AGENTS.md or agent definitions. Reviewed; the changes to make, with their rulings, are in
 `ROADMAP_DESIGNS/CONVENTIONS_REVIEW_BURNDOWN.md`.
 
+### Spawned-process rules leave CONVENTIONS once the coder definitions carry them.
+CONVENTIONS "Spawned processes: verified dead" holds rules that name nothing of mempro's; devpro
+has change request `CR_CODER_AGENT_PROCESS_SPAWN_RULE.md` to carry them in its coder agent
+definitions. Delete the leaf and its contents lines once every installed coder definition that
+carries "Nothing you start outlives your work" also carries the PID-kill, kill-verification and cleanup-stderr rules, and go-coder
+the in-process-contention rule. First check, which prints `0` once they do:
+`command grep -l -F 'Nothing you start outlives' .claude/skills/devpro/agents/*.md | command xargs command grep -L -F 'jobs -p' | command wc -l`.
+
 ### `OPENCODE_RESEARCH/` reports describe an older opencode.
 The reports survey opencode v2.2.x, while the host side follows the release ARCHITECTURE "Tense"
 names. ARCHITECTURE "Plugin route" and "Document map" and several ROADMAP tickets cite them as

@@ -6,4 +6,3 @@ justfile.
 Contents:
 
 - [Two gates — do not conflate them](two-gates-do-not-conflate-them.md)
-- [Docs stay current](docs-stay-current.md)

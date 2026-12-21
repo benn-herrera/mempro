@@ -24,6 +24,7 @@ Contents:
   - [Start order and resume](plugin-route/start-order-and-resume.md)
   - [opencode database cleanup](plugin-route/opencode-database-cleanup.md)
 - [Module map](module-map.md)
+- [Languages](languages.md)
 - [Applying the thesis](applying-the-thesis.md)
 - [Recurring patterns](recurring-patterns/index.md)
   - [The model drafts, deterministic code writes](recurring-patterns/the-model-drafts-deterministic-code-writes.md)

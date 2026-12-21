@@ -2,7 +2,7 @@
 
 How the project documents (THESIS, SPEC, ARCHITECTURE, CONVENTIONS) are written and read.
 
-- **JSONL schemas** use TypeScript-style `interface` notation; it is descriptive only.
+- **Record schemas** use TypeScript-style `interface` notation; it is descriptive only.
 - **Field markings:**
   - `field: T` — required.
   - `field?: T` — optional.
@@ -15,13 +15,15 @@ How the project documents (THESIS, SPEC, ARCHITECTURE, CONVENTIONS) are written 
   by text that specifies a current mechanism: that text binds the implementation until the decision
   lands. A tag such as U3 names a pending decision; ROADMAP.md lists and sequences them.
 - **Not built** marks an ARCHITECTURE statement the code does not yet meet, in one of two
-  forms: a sentence opening "Not built (ROADMAP X):", or "(not built, ROADMAP X)" inside a
-  sentence. X names the ROADMAP ticket that holds the work: its id (A8, B17), or its heading in
-  quotes where it has none. SPEC states the required outcome and may be ahead of the code; it
-  needs no such marker.
-- **Unused SPEC section numbers** (§0, §4.2, §4.3, §4.3.1, §4.3.2, §4.3.4, §4.4–§4.4.4, §4.5.4–§4.5.6, §4.6, §6–§6.5, §7) are
-  never reassigned; code cites sections by number. Where a heading remains, its text says what
-  replaced it.
+  forms: a sentence opening "Not built:", or "(not built)" inside a sentence. Where a ROADMAP
+  ticket holds the work, the marker may name it — "Not built (ROADMAP X):", or "(not built,
+  ROADMAP X)" — where X is the ticket's id (A8, B17), or its heading in quotes where it has
+  none. SPEC states the required outcome and may be ahead of the code; it needs no such
+  marker.
+- **Retired SPEC section numbers** are never reassigned; code cites sections by number. A
+  retired section keeps its heading, opening "Unused", and says what replaced it, or, with no
+  heading of its own, is named unused in its parent section's text. §0 and §7 are unused and
+  have no heading.
 - **Moved sections.** A SPEC section marked "Format → ARCHITECTURE «X»" keeps its number and
   states only the outcome; the schema or format lives in ARCHITECTURE section X. A §-citation of
   that section, in SPEC or in code, refers to X.

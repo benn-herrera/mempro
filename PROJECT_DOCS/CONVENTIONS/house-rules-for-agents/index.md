@@ -7,3 +7,5 @@ Contents:
 - [Match the data model](match-the-data-model.md)
 - [Serialized data is debuggable](serialized-data-is-debuggable.md)
 - [opencode clone: referent only](opencode-clone-referent-only.md)
+- [Spawned processes: verified dead](spawned-processes.md)
+- [Test-cache hygiene](test-cache-hygiene.md)
