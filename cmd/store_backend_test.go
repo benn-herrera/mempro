@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestInitWithoutBackendSettingCreatesSQLiteStore(t *testing.T) {
 // "sqlite" that opens a store, the retired "git" included, and on an init
 // that writes anything before refusing.
 func TestInitRefusesUnknownBackendSetting(t *testing.T) {
-	for _, value := range []string{"git", "postgres"} {
+	for _, value := range []string{"git", "postgres", ""} {
 		t.Run(value, func(t *testing.T) {
 			userHome := t.TempDir()
 			home := filepath.Join(t.TempDir(), "store")
@@ -119,7 +120,7 @@ func TestInitRefusesUnknownBackendSetting(t *testing.T) {
 			if err == nil {
 				t.Fatalf("init under backend = %q exited 0", value)
 			}
-			if !strings.Contains(stderr, value) {
+			if !strings.Contains(stderr, strconv.Quote(value)) {
 				t.Errorf("stderr does not name the value %q:\n%s", value, stderr)
 			}
 			if _, err := os.Stat(home); !os.IsNotExist(err) {

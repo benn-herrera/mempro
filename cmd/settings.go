@@ -52,7 +52,8 @@ func (s settings) decodeTable(table string, v any) error {
 	return nil
 }
 
-// storeBackend returns the [store] backend setting, "" where it is absent.
+// storeBackend returns the [store] backend setting as written, or
+// backend.Default where the key is absent.
 func (s settings) storeBackend() (string, error) {
 	var table map[string]toml.Primitive
 	if err := s.decodeTable(backend.Table, &table); err != nil {
@@ -60,7 +61,7 @@ func (s settings) storeBackend() (string, error) {
 	}
 	p, ok := table[backend.Key]
 	if !ok {
-		return "", nil
+		return backend.Default, nil
 	}
 	var name string
 	if err := s.meta.PrimitiveDecode(p, &name); err != nil {

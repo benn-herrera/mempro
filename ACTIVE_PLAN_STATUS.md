@@ -23,11 +23,11 @@
 | P17 | landed | expert | shipped | a3da52879cc5a3178 |  |
 | P18 | landed | mechanical | shipped | a6f25d0956802cf73 |  |
 | P19 | landed | mechanical | shipped | aec842f2fcd4a9d85 |  |
-| P20 | in progress | mechanical | shipped | a4b8000d9e24edc2a |  |
+| P20 | landed | mechanical | shipped | a4b8000d9e24edc2a |  |
 | P21 | landed | mechanical | persistent | ae136753ec2e90e33 |  |
 | P22 | landed | mechanical | persistent | a7967b2a76301c073 |  |
 | P23 | landed | mechanical | persistent | ada253ee375b3faa3 |  |
 | P24 | landed | mechanical | persistent | a490a93e9d3f940d3 |  |
-| P25 | in progress | mechanical | persistent |  |  |
-| P26 | dispatchable | mechanical | persistent |  |  |
-| P27 | dispatchable | mechanical | persistent |  |  |
+| P25 | in progress | mechanical | persistent | a2cd960e312f9eebf |  |
+| P26 | in progress | mechanical | persistent |  |  |
+| P27 | in progress | mechanical | persistent |  |  |

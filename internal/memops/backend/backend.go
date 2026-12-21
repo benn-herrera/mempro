@@ -47,11 +47,10 @@ func ResolveHome(flagHome string) (string, error) {
 	return filepath.Join(userHome, DefaultHomeName), nil
 }
 
-// Open opens the store in dir with the backend setting names. An empty
-// setting means the setting is absent and selects Default. Open refuses a
-// setting that names no backend this mempro has.
+// Open opens the store in dir with the backend setting names. Open
+// refuses a setting that names no backend this mempro has, "" included.
 func Open(dir, setting string) (memops.MemoryOps, error) {
-	if setting != "" && setting != SQLite {
+	if setting != SQLite {
 		return nil, fmt.Errorf("[%s] %s = %q names no backend; this mempro has %q", Table, Key, setting, SQLite)
 	}
 	return sqliteadapter.New(dir, SQLite), nil
