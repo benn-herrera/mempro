@@ -2,7 +2,7 @@
 
 | Level | Form | Mutable? | Purpose |
 |---|---|---|---|
-| Internal handle | `prj_<n>` | no — assigned at creation | storage key (`projects/prj_<n>/`); thread registry reference |
+| Internal handle | `prj_<n>` | no — assigned at creation | project record key; names its directive directory, `directives/prj_<n>/`; thread registry reference |
 | Display name | the directory's base name at creation | no | rendering in composed requests and digests |
 
 **Project resolution** when an opencode session starts (SPEC §4.5.7) reads only opencode's project

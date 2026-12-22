@@ -16,7 +16,7 @@
 | R12 | landed | expert | transient | a46a0510a0085bc32 |  |
 | R13 | landed | expert | transient | ac2ec638196ef7c5a |  |
 | D1 | landed | expert | persistent | a6b476bc8e168fb90 |  |
-| B1 | dispatchable | expert | persistent |  |  |
+| B1 | landed | expert | persistent | a1919270f6f4a319b |  |
 | B2 | dispatchable | expert | persistent |  |  |
 | B3 | dispatchable | expert | persistent |  |  |
 | B4 | dispatchable | expert | persistent |  |  |

@@ -10,8 +10,8 @@ needs no clean shutdown. The memory service can be hard-killed at any instant, s
 deterministic cold-start reconciliation: no signal handler, no model and no user
 acknowledgement; the on-disk state alone decides its outcome. Under opencode the ≤1-turn bar is
 judged against turns the user saw complete (SPEC §4.5.8 (10)): a turn opencode recorded as
-terminal that memory rolled back is lost until reconcile re-ingests it (see "Start order and
-resume").
+terminal that memory rolled back is lost until it is re-ingested when the plugin connects (see
+"Start order and resume").
 
 **Store directory.** See "Store directory layout".
 
@@ -150,14 +150,12 @@ called: timestamps come from `internal/clock`.
 
 **Maintenance.**
 - `Consolidate` runs a WAL checkpoint.
-- SPEC §3.11 "Compaction": the history tables only grow, as permanent history does. Nothing
-  accumulates beside the content for compaction to remove. Rows are stored in
-  place, and later writes reuse the pages that rewrites and deletes in the current tables free.
-  With no `auto_vacuum` and no `VACUUM`, the file never shrinks. SQLite's automatic checkpoint
-  folds the write-ahead log into the database as it grows. `Consolidate` truncates the log only
-  when a caller asks, and production never does. Not built (ROADMAP "The store file is never
-  compacted."): compacting the store as it grows, as SPEC §3.11 requires.
-- `Checkpoint` has nothing uncommitted to capture outside a turn.
+- SPEC §3.11 "Space reuse": rows are stored in place, and later writes reuse the pages that
+  rewrites and deletes in the current tables free; the history tables only grow, as permanent
+  history does. With no `auto_vacuum` and no `VACUUM`, the file never shrinks. SQLite's automatic
+  checkpoint folds the write-ahead log into the database as it grows. `Consolidate` truncates the
+  log only when a caller asks, and production never does.
+- `Checkpoint`, the commit point outside a turn (SPEC §3.11), has nothing uncommitted to capture.
 - `Verify` runs `PRAGMA integrity_check` and the shared record checks (`internal/verify`), and
   recomputes every archive entry's integrity hash.
 - The home-format revision is stored in the database (SPEC §9.1). `Init` records the current

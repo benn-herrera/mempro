@@ -22,7 +22,7 @@ opencode hook input, event or message, and the service decodes nothing beyond th
 - **`connect`.** The service logs `session.plugin-connected` with the version, and answers with the
   embedding model the plugin embeds with (see "Model access and inference telemetry"). Not built
   (ROADMAP A8): a service run's first `connect` body also carries the turns opencode stored, and
-  the service reconciles against them before it answers (see "Start order and resume"); A8 defines
+  the service re-ingests from them before it answers (see "Start order and resume"); A8 defines
   that field.
 - **Order.** `connect` is the first call of a plugin load. The plugin makes no other call until a
   `connect` of its `load` is answered; a hook that fires before then fails open. The service

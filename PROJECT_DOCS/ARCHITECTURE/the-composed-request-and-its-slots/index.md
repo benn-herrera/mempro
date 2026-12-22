@@ -32,7 +32,7 @@ the mechanism.
   appends the honest truncation notice (SPEC §3.1 truncation policy). The dormant set is not count-capped: the dormant-threads
   slot's byte budget truncates it at composition time.
 - **Demotion order under budget pressure:** the dormant-threads slot's oldest thread, then the
-  active-threads slot's oldest (compressed to summary). The directives, registry and
+  active-threads slot's oldest (reduced to its summary). The directives, registry and
   other-projects slots are never evicted from the request.
 - **Tool output.** `boundTaskResultDeltas` (`internal/turn/livebudget.go`) applies the cap to the
   delta, so the capped content is what the request carries and what the composed request holds.

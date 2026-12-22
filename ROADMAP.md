@@ -103,8 +103,8 @@ Q, lowering the score further. The simulation's recall steps are shaped to avoid
 (`internal/scenarios/sim/campaign.go`), so its recall-fidelity series do not show it. In
 symbolic-only mode (released opencode v2.6.6, which offers no embed route) SPEC §3.4's findability does not hold for a dormant
 thread. Open: which overlap measure scores symbolic recall. Recommended option: an asymmetric,
-specificity-weighted overlap — query-side containment weighted by symbol rarity (`symbols.jsonl`
-gives each symbol's thread count; `memops.IsHighSpecificity` exists) — with thresholds
+specificity-weighted overlap — query-side containment weighted by symbol rarity (the symbol
+index gives each symbol's thread count; `memops.IsHighSpecificity` exists) — with thresholds
 recalibrated on live-shaped queries. It changes THESIS "The building blocks" Recall row ("Symbolic
 (Jaccard)"), SPEC §3.4 signal 1 and SPEC §3.4 "Superseded symbols still match in recall". With
 U16, settles SPEC §1.4 and §5.5. **Decide in the next design.**
@@ -195,12 +195,12 @@ stable-prefix claim for the now-dynamic expectations slot. (SPEC §3.1 "Slot pol
 
 ### A8. Resume and recovery.
 A recovery turn on a `compose`
-call with no preceding prompt; reconcile at the plugin's first `connect` of a service run,
-against the stored turns the plugin reports in it (SPEC §1.6, §1.9; ARCHITECTURE "Service
+call with no preceding prompt; re-ingest at the plugin's first `connect` of a service run,
+from the stored turns the plugin reports in it (SPEC §1.6, §1.9; ARCHITECTURE "Service
 protocol" defines no field for them yet); start order (service listening
 before opencode, managed background server included); opencode's data home outside
 `~/.mempro/`; restart persistence per **U9**. Add a record that
-distinguishes a retraction rollback from a crash rollback, so reconcile re-ingests
+distinguishes a retraction rollback from a crash rollback, so re-ingest takes in
 crash rollbacks and never a retracted turn (SPEC §4.3.3, "The retraction rule"). (`OPENCODE_RESEARCH/OPENCODE_RESUME_PROBE.md` §§4–5; SPEC §1.6,
 §4.5.8.)
 
@@ -380,7 +380,7 @@ tuning".)
 Intended design: it fires when budget pressure
 exceeds `dissect.pressure-threshold` and normal closing is not keeping up; the clusterer groups
 the oldest poorly threaded content into related clusters; each cluster becomes a thread
-directory and registry record shaped like a normally closed thread and closes through the
+record and registry record shaped like a normally closed thread and closes through the
 closing flow; one mechanism covers the wandering user, one thread overrunning its share, and
 content never cleanly threaded.
 
@@ -492,8 +492,8 @@ The event log format defines `session.started` (a service run started, with `act
 `session.ended` (a service run ended); the memory service writes neither. (SPEC §1.1; ARCHITECTURE
 "Event log format".)
 
-### B26. No checkpoint is taken after a project is created.
-SPEC §3.11 requires a checkpoint after a project is created; the memory service takes none then.
+### B26. No commit point is reached after a project is created.
+SPEC §3.11 requires a commit point after a project is created; the memory service reaches none then.
 (ARCHITECTURE "SQLite backend".)
 
 ---
@@ -696,13 +696,6 @@ by the automatic-fetch path, at a higher threshold.
 (`internal/scenarios/harness_run.go`), so outside the simulation no summary tree is built and
 intra-thread recall always takes the flat scan (SPEC §3.4 *Long threads*).
 
-### The store file is never compacted.
-SPEC §3.11 "Compaction" requires the store to be compacted automatically as it grows. The
-SQLite store reuses the pages that rewrites and deletes free, but the file never shrinks: it
-runs with no `auto_vacuum` and no `VACUUM` (ARCHITECTURE "SQLite backend", "Maintenance").
-Add an automatic compaction step outside a turn, with a trigger and a cost bound the
-simulation measures.
-
 ### Deterministic-only memory.
 Replace the memory-side model judgments — the summarizer,
 the clusterer, recall's model-judgment signal and the vetting reviewer (SPEC §8.2.1) — with
@@ -747,9 +740,9 @@ content need human verification at prep time.
 
 ## Far-horizon
 
-### Transient-data event-log compaction and class-aware tool-output budget.
-Compaction of the
-event log's transient data, and a budget on tool output that differs by data class. Builds on A7,
+### Transient-data event-log recycling and class-aware tool-output budget.
+Recycling the space the
+event log's transient data holds, and a budget on tool output that differs by data class. Builds on A7,
 which sets per-slot budgets and the whole-request bound but does not classify tool output by
 class. (SPEC §3.0, §3.1.)
 
@@ -788,7 +781,7 @@ memory store *correct* but not *orderly*.
 
 The remedy is an offline **consolidation cycle**. During idle time (the day off, or any unused
 window) the runtime runs reorganization it cannot afford mid-turn: re-packing fragmented
-structures, compacting the thread registry, advancing archival (beyond the WAL checkpoint and summary-tree
+structures (the thread registry included), advancing archival (beyond the WAL checkpoint and summary-tree
 rebuild already wired), and making the final keep/toss calls on data the faster in-turn
 transient-data lifecycle (§3.0) left questionable — the SPEC §3.10.8 content-retention precision
 layer. It is also where batch content review of career memory (B10) runs. Concurrent sessions

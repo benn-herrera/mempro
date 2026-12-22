@@ -94,7 +94,7 @@ Contents:
   - [§3.11 Memory store commit cadence](3-core-algorithms/3.11-memory-store-commit-cadence/index.md)
     - [§3.11 Per-turn](3-core-algorithms/3.11-memory-store-commit-cadence/per-turn.md)
     - [§3.11 Per-day](3-core-algorithms/3.11-memory-store-commit-cadence/per-day.md)
-    - [§3.11 Compaction](3-core-algorithms/3.11-memory-store-commit-cadence/compaction.md)
+    - [§3.11 Space reuse](3-core-algorithms/3.11-memory-store-commit-cadence/space-reuse.md)
     - [§3.11 Durability](3-core-algorithms/3.11-memory-store-commit-cadence/durability.md)
 - [§4 User surface](4-user-surface/index.md)
   - [§4.1 CLI command surface](4-user-surface/4.1-cli-command-surface.md)

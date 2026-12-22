@@ -17,7 +17,8 @@ $MEMPRO_HOME/                    # default ~/.mempro; configurable
 
 | Type | Examples | Drift policy |
 |---|---|---|
-| Authoritative | the thread registry, thread metadata and excerpts, project metadata and archive entries in `mempro.db`; `directives/*.md`; `logs/*.log` | Source of truth. Directives are hand-editable (`directives/defaults.md` is rewritten by every `mempro init`); the records in `mempro.db` have no hand-edit surface. `logs/*.log` is the append-only turn-grain forensic record. |
+| Authoritative | the thread registry, thread metadata and excerpts, project metadata and archive entries in `mempro.db`; `directives/*.md` | Source of truth. Directives are hand-editable (`directives/defaults.md` is rewritten by every `mempro init`); the records in `mempro.db` have no hand-edit surface. |
+| Forensic | `logs/*.log` | The append-only turn-grain forensic record. |
 | Derived | the symbol index and project digests in `mempro.db` | Regenerable from the authoritative records; a day rollover or archival fails if it leaves one stale; a turn's commit is not checked; never hand-edited. |
 | Operational | `turn-journal.jsonl`, `working-set.json`, `.recall-cache/`, `recovery/` | System-managed and not drift-checked. |
 
