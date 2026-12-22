@@ -52,7 +52,7 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 		if err != nil {
 			return errors.Join(fmt.Errorf("serve: %w", err), ops.Close(context.WithoutCancel(cmd.Context())))
 		}
-		svc := memservice.New(ops, embedding)
+		svc := memservice.New(ops, embedding, addr)
 		srv := &http.Server{Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		srv.RegisterOnShutdown(svc.CloseHostChannel)
 

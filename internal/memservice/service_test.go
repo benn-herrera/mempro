@@ -91,7 +91,7 @@ func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	t.Helper()
 	ops, storeDir := memopstest.Open(t, backend.Default)
 	rec := &recordingOps{MemoryOps: ops}
-	svc := New(rec, embedding)
+	svc := New(rec, embedding, DefaultAddr)
 	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, storeDir: storeDir, dir: t.TempDir(), load: "load-1"}
 	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
 	return h
@@ -106,15 +106,26 @@ func (h *harness) post(path string, body map[string]any) []byte {
 	return h.postEnvelope(path, body)
 }
 
-// serve sends body to the call path as given and returns the response.
+// serve sends body to the call path as given, with the headers the plugin
+// sends, and returns the response.
 func (h *harness) serve(path string, body map[string]any) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.serveWith(path, body, DefaultAddr, "application/json")
+}
+
+// serveWith sends body to the call path as given, naming host and
+// contentType, and returns the response.
+func (h *harness) serveWith(path string, body map[string]any, host, contentType string) *httptest.ResponseRecorder {
 	h.t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		h.t.Fatalf("marshal body: %v", err)
 	}
+	r := httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(raw))
+	r.Host = host
+	r.Header.Set("Content-Type", contentType)
 	w := httptest.NewRecorder()
-	h.h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/"+path, bytes.NewReader(raw)))
+	h.h.ServeHTTP(w, r)
 	return w
 }
 
@@ -340,6 +351,82 @@ func TestFileDeltaCarriesDiskBytes(t *testing.T) {
 
 	if d := sourceDelta(dir, memops.SourceFSRead, "missing.txt", confirmation); d.Source != memops.SourceToolResult {
 		t.Errorf("read of a missing file = %s; want tool.result", d.Source)
+	}
+}
+
+// TestFileDeltaOutsideSessionDirIsToolResult fails when a file source
+// whose path, or a symlink on it, leads outside the session directory
+// stores that file's bytes.
+func TestFileDeltaOutsideSessionDirIsToolResult(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "session")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "bytes outside the session directory\n"
+	outside := filepath.Join(parent, "outside.txt")
+	if err := os.WriteFile(outside, []byte(secret), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	const text = "tool output"
+
+	for _, tc := range []struct{ name, path string }{
+		{"absolute path outside", outside},
+		{"relative path up", "../outside.txt"},
+		{"symlink inside to a file outside", "link.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := sourceDelta(dir, memops.SourceFSRead, tc.path, text)
+			if d.Source != memops.SourceToolResult || d.Content != text {
+				t.Errorf("delta = %+v; want tool.result carrying %q", d, text)
+			}
+		})
+	}
+}
+
+// TestCallRefusesForeignRequest fails when a call naming a Host other
+// than the service's address, or a body not declared application/json,
+// is answered, or when the plugin's own request is refused.
+func TestCallRefusesForeignRequest(t *testing.T) {
+	const foreign = "rebound.example:47820"
+	for _, tc := range []struct {
+		name, path, host, contentType string
+		answered                      bool
+	}{
+		{"connect, plugin's request", "connect", DefaultAddr, "application/json", true},
+		{"connect, foreign host", "connect", foreign, "application/json", false},
+		{"connect, text/plain", "connect", DefaultAddr, "text/plain", false},
+		{"prompt, plugin's request", "prompt", DefaultAddr, "application/json", true},
+		{"prompt, foreign host", "prompt", foreign, "application/json", false},
+		{"prompt, text/plain", "prompt", DefaultAddr, "text/plain", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			var body map[string]any
+			if tc.path == "connect" {
+				body = map[string]any{"load": "load-2", "seq": 1, "hostVersion": "2.6.4"}
+			} else {
+				h.seq++
+				body = map[string]any{"load": h.load, "seq": h.seq, "session": "ses_1", "directory": h.dir, "messageID": "u1", "text": "a prompt"}
+			}
+			w := h.serveWith(tc.path, body, tc.host, tc.contentType)
+			if got := w.Code == http.StatusOK; got != tc.answered {
+				t.Fatalf("POST /%s answered = %v (%d %s); want %v", tc.path, got, w.Code, w.Body.String(), tc.answered)
+			}
+			if tc.path == "connect" {
+				if got := h.svc.connected["load-2"]; got != tc.answered {
+					t.Errorf("load-2 connected = %v; want %v", got, tc.answered)
+				}
+				return
+			}
+			h.compose(user("u1"))
+			if got := h.svc.open != nil; got != tc.answered {
+				t.Errorf("turn open = %v; want %v", got, tc.answered)
+			}
+		})
 	}
 }
 

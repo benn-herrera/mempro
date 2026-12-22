@@ -56,6 +56,7 @@ func CheckLoopback(addr string) error {
 type Service struct {
 	ops       memops.MemoryOps
 	embedding Embedding
+	addr      string       // the address the service listens on; every call's Host
 	host      *hostChannel // nil when no embedding model is configured
 
 	mu        sync.Mutex
@@ -119,10 +120,11 @@ type heldTool struct {
 
 // New returns a service over ops, which must already be open and
 // reconciled, requesting embeddings from embedding's model through the
-// plugin where one is named.
-func New(ops memops.MemoryOps, embedding Embedding) *Service {
+// plugin where one is named. addr is the address the service listens on;
+// a protocol call naming any other Host is refused.
+func New(ops memops.MemoryOps, embedding Embedding, addr string) *Service {
 	s := &Service{
-		ops: ops, embedding: embedding, sessions: map[string]*session{}, eventSeq: map[string]int64{},
+		ops: ops, embedding: embedding, addr: addr, sessions: map[string]*session{}, eventSeq: map[string]int64{},
 		connected: map[string]bool{}, upkeepWake: make(chan struct{}, 1), upkeepStop: make(chan struct{}),
 	}
 	if embedding.Model != "" {
@@ -525,32 +527,36 @@ func (s *Service) openTurnOf(sessionID string) *openTurn {
 
 // sourceDelta is the delta of a tool result of source. A file source
 // carries the bytes of the file at path as they are on disk now, and only
-// a text file's; any other result, a file source whose path names a
-// missing or non-text file included, is tool.result carrying text.
+// a text file's inside the session directory; any other result, a file
+// source whose path names a missing, non-text or outside file included,
+// is tool.result carrying text.
 func sourceDelta(directory, source, path, text string) memops.Delta {
 	if (source == memops.SourceFSRead || source == memops.SourceFSWrite) && path != "" {
-		abs := path
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(directory, abs)
-		}
-		if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) && !bytes.Contains(b, []byte{0}) {
-			return memops.Delta{Source: source, Content: string(b), Meta: map[string]string{"path": storedPath(directory, abs)}}
+		if rel, b, err := readSessionFile(directory, path); err == nil && utf8.Valid(b) && !bytes.Contains(b, []byte{0}) {
+			return memops.Delta{Source: source, Content: string(b), Meta: map[string]string{"path": filepath.ToSlash(rel)}}
 		}
 	}
 	return memops.Delta{Source: memops.SourceToolResult, Content: text}
 }
 
-// storedPath names a file relative to the session directory when it lies
-// inside it.
-func storedPath(directory, abs string) string {
-	if directory == "" {
-		return abs
+// readSessionFile reads the file path names, relative to directory or
+// absolute, and returns its name relative to directory. os.Root refuses a
+// path, or a symlink on it, that leads outside directory.
+func readSessionFile(directory, path string) (string, []byte, error) {
+	abs := path
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(directory, abs)
 	}
 	rel, err := filepath.Rel(directory, abs)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return abs
+	if err != nil {
+		return "", nil, err
 	}
-	return filepath.ToSlash(rel)
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return "", nil, err
+	}
+	b, err := root.ReadFile(rel)
+	return rel, b, errors.Join(err, root.Close())
 }
 
 // applyHeld applies the held results whose call ids order names, in that

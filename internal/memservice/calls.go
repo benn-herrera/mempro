@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -58,8 +59,12 @@ func (s *Service) Handler() http.Handler {
 	return mux
 }
 
-// callEndpoint refuses with 422 a body that fails the call's checks, and
-// with 409 any call but connect whose load has no answered connect.
+// callEndpoint refuses, before reading the body, with 403 a request whose
+// Host is not the service's address (a browser page reaching it through
+// DNS rebinding) and with 415 one not declared application/json (a page's
+// cross-origin POST, which needs no preflight); then with 422 a body that
+// fails the call's checks, and with 409 any call but connect whose load
+// has no answered connect.
 func (s *Service) callEndpoint(name string, c protocolCall) http.Handler {
 	required := append([]string{"load", "seq"}, c.required...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +74,18 @@ func (s *Service) callEndpoint(name string, c protocolCall) http.Handler {
 		var head callHead
 		refused := func(err error) {
 			s.log(ctx, "call-refused", fmt.Sprintf("call=%s seq=%d error=%s", name, head.Seq, memops.SanitizeDetail(err.Error())))
+		}
+		if r.Host != s.addr {
+			err := fmt.Errorf("host %q is not the service address", r.Host)
+			refused(err)
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			err := fmt.Errorf("content type %q is not application/json", r.Header.Get("Content-Type"))
+			refused(err)
+			http.Error(w, err.Error(), http.StatusUnsupportedMediaType)
+			return
 		}
 		var body json.RawMessage
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body)
