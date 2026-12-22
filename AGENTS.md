@@ -194,8 +194,9 @@ Must-see:
 
 The one exception to *Scratch space*: a live-session stage and the project it stages go in
 `../mempro-test/`, the directory beside the repository (the justfile's `STAGE_ROOT`), so that no
-instruction or opencode configuration file of the repository's lies above a stage. All other
-scratch stays in `.devpro-temp/`.
+instruction or opencode configuration file of the repository's lies above a stage. From a
+worktree inside the repository, set `MEMPRO_STAGE_ROOT` to an absolute directory outside it;
+staging refuses a root inside the repository. All other scratch stays in `.devpro-temp/`.
 
 ## Contents lists
 

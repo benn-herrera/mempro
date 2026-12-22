@@ -575,7 +575,9 @@ recall-returns-evicted-thread: build
 # Live-session stages sit beside the repository, never inside it, so no instruction or
 # opencode configuration file of the repository's lies above a stage. Built from
 # parent_directory, not "..": the preflight compares opencode's reported paths to it as text.
-STAGE_ROOT := parent_directory(justfile_directory()) / "mempro-test"
+# MEMPRO_STAGE_ROOT overrides it: a worktree nested in the repository sets it to an absolute
+# directory outside the repository.
+STAGE_ROOT := env("MEMPRO_STAGE_ROOT", parent_directory(justfile_directory()) / "mempro-test")
 
 # Wipes and restages STAGE_ROOT/NAME/; fails, not skips, when the chat endpoint LIVE_ENV
 # names or the embedding endpoint LIVE_EMBEDDING_URL is unreachable, or the staged opencode
@@ -589,101 +591,13 @@ stage-integration-test NAME: build
       MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
       tools/test/stage-integration-test.sh {{ quote(NAME) }}
 
-# Opened through Terminal so the tmux server carries Terminal's Local Network permission.
-# Afterwards closes only the window tmux-up.command ran in, found by the tty it recorded,
-# and quits Terminal only when this recipe launched it.
 [doc("Start stage NAME's tmux server from Terminal and wait for its session; leaves no Terminal window behind")]
 stage-tmux-up NAME:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    stage={{ quote(STAGE_ROOT / NAME) }}
-    name={{ quote(NAME) }}
-    if [[ "$(uname -s)" != Darwin ]]; then
-      printf 'stage-tmux-up: macOS only: it launches tmux through Terminal (open, osascript) for its Local Network permission\n' >&2
-      exit 1
-    fi
-    if [[ ! -x "${stage}/tmux-up.command" ]]; then
-      printf 'stage-tmux-up: %s/tmux-up.command missing; run just stage-integration-test %s\n' "${stage}" "${name}" >&2
-      exit 1
-    fi
-    terminal_was_running=0
-    if pgrep -xq Terminal; then terminal_was_running=1; fi
-    command rm -f "${stage}/tmux-up.tty"
-    open "${stage}/tmux-up.command"
-    function tmux_up_done() {
-      [[ -s "${stage}/tmux-up.tty" ]] && tmux -L "${name}" has-session -t "${name}" 2>/dev/null
-    }
-    for _ in $(seq 60); do
-      if tmux_up_done; then break; fi
-      sleep 0.5
-    done
-    if ! tmux_up_done; then
-      printf 'stage-tmux-up: tmux-up.command did not finish with session %s on socket %s within 30s; its Terminal window is left open\n' "${name}" "${name}" >&2
-      exit 1
-    fi
-    osascript - "$(< "${stage}/tmux-up.tty")" <<'EOF'
-    on run argv
-      tell application "Terminal"
-        repeat with w in windows
-          repeat with t in tabs of w
-            if tty of t is item 1 of argv then
-              repeat 50 times
-                if not busy of t then exit repeat
-                delay 0.1
-              end repeat
-              close w
-              return
-            end if
-          end repeat
-        end repeat
-      end tell
-    end run
-    EOF
-    if (( terminal_was_running == 0 )); then
-      osascript -e 'quit app "Terminal"'
-    fi
+    tools/test/stage-tmux-up.sh {{ quote(STAGE_ROOT / NAME) }} {{ quote(NAME) }}
 
-# Pane processes are tmux's children, not this recipe's, so they are collected by pid (each
-# pane's process and its descendants) before the server goes, then checked for exit by pid.
 [doc("End stage NAME's tmux server and every process its panes started; fail listing any still alive after 10s")]
 stage-tmux-down NAME:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    name={{ quote(NAME) }}
-    if ! panes="$(tmux -L "${name}" list-panes -a -F '#{pane_pid}' 2>&1 < /dev/null)"; then
-      if [[ "${panes}" == *"no server running"* || "${panes}" == *"error connecting to"* ]]; then
-        printf 'stage-tmux-down: no tmux server on socket %s\n' "${name}" >&2
-        exit 0
-      fi
-      printf 'stage-tmux-down: %s\n' "${panes}" >&2
-      exit 1
-    fi
-    pids=()
-    # Unquoted on purpose: split the newline-separated pid list; pids are digits, so no globbing.
-    queue=(${panes})
-    while (( ${#queue[@]} > 0 )); do
-      pid="${queue[0]}"
-      queue=("${queue[@]:1}")
-      pids+=("${pid}")
-      if children="$(pgrep -P "${pid}")"; then
-        queue+=(${children})
-      else
-        status=$?
-        # pgrep exits 1 when nothing matches; anything above is its own failure.
-        (( status == 1 )) || exit "${status}"
-      fi
-    done
-    tmux -L "${name}" kill-server < /dev/null
-    for _ in $(seq 20); do
-      alive=()
-      for pid in "${pids[@]}"; do
-        if kill -0 "${pid}" 2>/dev/null; then alive+=("${pid}"); fi
-      done
-      if (( ${#alive[@]} == 0 )); then exit 0; fi
-      sleep 0.5
-    done
-    printf 'stage-tmux-down: still alive 10s after killing tmux server %s: %s\n' "${name}" "${alive[*]}" >&2
-    exit 1
+    tools/test/stage-tmux-down.sh {{ quote(NAME) }}
 
 # The session-* recipes read a stage while a live session runs against it; each takes the
 # stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger

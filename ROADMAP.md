@@ -576,13 +576,6 @@ recall-corpus-test`'s `-run 'Corpus|Embed'` over `./internal/scenarios/...` also
 under Go's 10-minute default timeout. `LIVE_CHAT_MODEL` defaults to empty, so a live run that needs
 chat fails late rather than at start.
 
-### `stage-tmux-down` relies on SIGHUP alone.
-The recipe ends a stage's tmux server and waits, so a pane process that ignores SIGHUP or runs in
-its own session survives and the recipe fails, leaving the user to kill it. It sends TERM to the
-pids it collected after ending the server. Separately, `STAGE_ROOT` is the directory beside the
-checkout: a worktree nested inside the repository stages inside it, and sibling worktrees share one
-stage root.
-
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run

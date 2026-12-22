@@ -56,6 +56,13 @@ function check_inputs() {
   [[ "${1}" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "NAME '${1}' must be one path component of [A-Za-z0-9._-] not starting with '.'"
   # A relative root would resolve from the working directory, putting the stage inside the repository.
   [[ "${MEMPRO_STAGE_ROOT:-}" == /* ]] || die "MEMPRO_STAGE_ROOT '${MEMPRO_STAGE_ROOT:-}' must be an absolute path; run through just stage-integration-test"
+  local ancestor="${MEMPRO_STAGE_ROOT}" root_git
+  while [[ ! -d "${ancestor}" ]]; do ancestor="$(dirname "${ancestor}")"; done
+  # git fails outside any repository, the root's expected place; that is a pass, so its stderr goes.
+  if root_git="$(git -C "${ancestor}" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" \
+    && [[ "${root_git}" == "$(git -C "${REPO}" rev-parse --path-format=absolute --git-common-dir)" ]]; then
+    die "MEMPRO_STAGE_ROOT '${MEMPRO_STAGE_ROOT}' lies inside the repository; set MEMPRO_STAGE_ROOT to an absolute directory outside it"
+  fi
   local var
   for var in MEMPRO_LIVE_URL MEMPRO_LIVE_API_KEY MEMPRO_LIVE_PROVIDER MEMPRO_LIVE_CHAT_MODEL MEMPRO_LIVE_EMBEDDING_MODEL \
     MEMPRO_LIVE_EMBEDDING_PROVIDER MEMPRO_LIVE_EMBEDDING_URL MEMPRO_LIVE_EMBEDDING_API_KEY; do
@@ -233,16 +240,16 @@ function stop_pid() {
   [[ -n "${pid}" ]] || return 0
   # A process already gone makes kill fail, saying so; the check below decides.
   kill "${pid}" || true
-  while kill -0 "${pid}" 2> /dev/null && ((SECONDS < deadline)); do
+  while ps -p "${pid}" > /dev/null && ((SECONDS < deadline)); do
     sleep 0.2
   done
-  if kill -0 "${pid}" 2> /dev/null; then
+  if ps -p "${pid}" > /dev/null; then
     note "pid ${pid} outlived SIGTERM by ${STOP_GRACE}s; sending SIGKILL"
     kill -KILL "${pid}" || true
   fi
   # The exit status is the signal's; only the process's absence matters here.
   wait "${pid}" || true
-  if kill -0 "${pid}" 2> /dev/null; then
+  if ps -p "${pid}" > /dev/null; then
     die "pid ${pid} survived SIGKILL"
   fi
 }

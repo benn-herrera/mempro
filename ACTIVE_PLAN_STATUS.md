@@ -11,7 +11,7 @@
 | P5 | landed | expert | persistent | a7b8f45ec16bffa6e | recall session FAIL (rollover, no topic tags) does not gate: topic tagging is replaced by ROADMAP A13 |
 | P6 | landed | expert | persistent | ae46ba047b49748f8 a5ee8edb7276e1995 af4582f51cbe35daa |  |
 | P7 | landed | expert | persistent | a5096a3c02a8af25d ae2b1fc23bed7976c a9fcf8069cd1af2a7 |  |
-| P8 | dispatchable | expert | persistent | adf69a08951b3b4fd |  |
+| P8 | landed | expert | persistent | adf69a08951b3b4fd a8c6f28acfb335aee |  |
 | P9 | dispatchable | mechanical | shipped |  |  |
 | P10 | dispatchable | mechanical | shipped |  |  |
 | P11 | dispatchable | expert | shipped |  |  |
