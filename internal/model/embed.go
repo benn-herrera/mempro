@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"mempro/internal/prompt"
 )
 
 // embedBatch caps how many texts go in one /embeddings request.
@@ -50,6 +52,17 @@ func (c *HTTPClient) Embed(ctx context.Context, texts []string) ([][]float64, er
 		out = append(out, vecs...)
 	}
 	return out, nil
+}
+
+// EmbedQuery implements QueryEmbedder: each text is embedded behind the
+// configured model's query instruction (prompt.EmbeddingQuery); Embed
+// embeds documents bare.
+func (c *HTTPClient) EmbedQuery(ctx context.Context, texts []string) ([][]float64, error) {
+	input := make([]string, len(texts))
+	for i, t := range texts {
+		input[i] = prompt.EmbeddingQuery(c.embeddingModel, t)
+	}
+	return c.Embed(ctx, input)
 }
 
 type wireEmbedRequest struct {

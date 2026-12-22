@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"mempro/internal/prompt"
 )
 
 const testAPIKey = "sk-TEST-MUST-NOT-LEAK-1234567890abcdef"
@@ -471,5 +474,48 @@ func TestHTTPClientStreamCtxCancellation(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled, got %v", err)
+	}
+}
+
+// TestHTTPEmbedder_EmbedQueryCarriesTheInstruction: the HTTP embedder is a
+// QueryEmbedder; queries go out behind prompt.EmbeddingQuery's prefix for
+// the model, documents bare.
+func TestHTTPEmbedder_EmbedQueryCarriesTheInstruction(t *testing.T) {
+	const embModel = "lab/Qwen3-VL-Embedding-8B"
+	var inputs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &req)
+		inputs = append(inputs, req.Input...)
+		var data []string
+		for i := range req.Input {
+			data = append(data, fmt.Sprintf(`{"index":%d,"embedding":[1,0]}`, i))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[` + strings.Join(data, ",") + `]}`))
+	}))
+	defer srv.Close()
+
+	emb := NewHTTPEmbedder(srv.URL, "", embModel, 0)
+	qe, ok := emb.(QueryEmbedder)
+	if !ok {
+		t.Fatal("HTTP embedder is not a QueryEmbedder")
+	}
+	const q, d = "how do knots cross", "a document body"
+	want := prompt.EmbeddingQuery(embModel, q)
+	if want == q {
+		t.Fatalf("oracle: EmbeddingQuery(%q) leaves the query bare", embModel)
+	}
+	if _, err := qe.EmbedQuery(context.Background(), []string{q}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emb.Embed(context.Background(), []string{d}); err != nil {
+		t.Fatal(err)
+	}
+	if len(inputs) != 2 || inputs[0] != want || inputs[1] != d {
+		t.Fatalf("inputs = %q, want [%q %q]", inputs, want, d)
 	}
 }
