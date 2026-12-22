@@ -6,11 +6,9 @@ import (
 )
 
 // DefaultCosineThreshold is the minimum cosine similarity for an
-// embedding-recall candidate to be surfaced (recall layer 2). It is the
-// cutoff with the highest F1 averaged over synonym depths 1-4 in the
-// Qwen3-VL-Embedding-8B calibration sweep (mean F1 0.729 at 0.65, against
-// 0.676 at 0.60 and 0.629 at 0.70), recorded in
-// internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json.
+// embedding-recall candidate to be surfaced (recall layer 2). It is
+// calibrated for one embedding model: the cutoff with the highest F1
+// averaged over synonym depths 1-4 in `just recall-corpus-test`'s sweep.
 const DefaultCosineThreshold = 0.65
 
 // ThreadVector pairs a thread ID with its content embedding — one

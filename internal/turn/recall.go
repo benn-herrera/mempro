@@ -41,24 +41,17 @@ const (
 //
 // The two bars are per TIER because the scales differ: layer 1 is a
 // Jaccard set overlap, layers 2/3 (embedding + intra-thread) are cosine
-// similarities. Both are grounded in the corpus calibration
-// (internal/scenarios/testdata/recall_madlibs, re-measured 2026-08-05
-// over 301 templates × synonym-depth M ∈ 1..4):
+// similarities. Both come from `just recall-corpus-test`'s sweep over
+// synonym depths 1-4:
 //
-//   - SYMBOLIC. Precision by threshold: 0.990 at T=0.4, 1.000 at T=0.5
-//     and T=0.6, at EVERY drift depth (0.3/0.4 and 0.5/0.6 are pairwise
-//     identical operating points — discrete Jaccard score gaps). An
-//     auto-accept needs the precision plateau, so the bar sits inside it,
-//     one step above the highest measured point rather than on it: the
-//     sweep's top row is 0.6, and an unasked promotion should not be
-//     calibrated at the edge of the measured range.
+//   - SYMBOLIC. An auto-accept needs the precision plateau, so the bar
+//     sits inside it, one step above the sweep's highest threshold rather
+//     than on it: an unasked promotion should not be calibrated at the
+//     edge of the measured range.
 //   - COSINE. The lowest cutoff whose precision is at least 0.95 at each
-//     synonym depth 1-4 in the Qwen3-VL-Embedding-8B calibration sweep:
-//     0.965, 0.981, 0.981, 0.985 at 0.75, against 0.905-0.929 at 0.70
-//     (internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json).
-//     scoring.ClearlyRelated has the same value but is deliberately not
-//     aliased: a within-thread relevance-net knob and the auto-fetch bar
-//     must be free to move apart.
+//     synonym depth, for one embedding model. scoring.ClearlyRelated is
+//     deliberately not aliased to it: a within-thread relevance-net knob
+//     and the auto-fetch bar must be free to move apart.
 //
 // Embedding and intra-thread share ONE bar: they are the same cosine
 // against the same embedding space (a thread-body vector vs. a

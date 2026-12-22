@@ -55,11 +55,9 @@ const (
 	// DefaultCosineThreshold, the relevance FLOOR a candidate must clear to
 	// be considered at all; it must stay above that floor, or the net
 	// degrades to "keep everything above the floor" and re-introduces the
-	// O(n) scan this feature removes. It takes the auto-fetch bar's value:
-	// the lowest cutoff whose precision is at least 0.95 at each synonym
-	// depth 1-4 in the Qwen3-VL-Embedding-8B calibration sweep (0.965,
-	// 0.981, 0.981, 0.985 at 0.75; 0.905 at depth 1 at 0.70), recorded in
-	// internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json.
+	// O(n) scan this feature removes. It is calibrated for one embedding
+	// model by the auto-fetch bar's rule (recallAutoCosine in
+	// internal/turn), and set independently of that bar.
 	ClearlyRelated = 0.75
 
 	// NetCap bounds the relevance-sized net at BOTH the beam frontier and
