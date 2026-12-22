@@ -9,7 +9,7 @@
     "messages": [
       {
         "role": "system",
-        "content": "You are an AI agent running in OpenCode, a coding agent harness.\n\nYou are mempro — a research-assistant runtime with persistent working\nmemory across projects.\n"
+        "content": "You are an AI agent running in OpenCode, a coding agent harness.\n\nTOPIC TAG REQUIREMENT\n"
       },
       {
         "role": "user",

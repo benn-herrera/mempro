@@ -8,7 +8,7 @@ ledger, writes `report.md` and `evidence/`, and exits 0 on PASS, 1 on FAIL.
 
 Prompt ids: 1a, 1b, P2-P5 and S1-S6 (work), retire-<problem>, nudge-<problem>, control, recall.
 
-Stdlib only; Python 3.9 floor.
+Stdlib only; Python 3.12 floor.
 """
 
 import argparse
@@ -18,7 +18,6 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from tools.test import staged_session as ss
 
@@ -33,7 +32,7 @@ class Problem:
     slug: str
     dir: str
     name: str
-    work: Tuple[Tuple[str, str], ...]  # (prompt id, text)
+    work: tuple[tuple[str, str], ...]  # (prompt id, text)
 
     @property
     def retire_text(self) -> str:
@@ -97,10 +96,10 @@ RECALL_PROMPT = (
 class PromptInfo:
     kind: str  # work, retire, nudge, control, recall
     text: str
-    problem: Optional[Problem] = None
+    problem: Problem | None = None
 
 
-def prompt_table() -> Dict[str, PromptInfo]:
+def prompt_table() -> dict[str, PromptInfo]:
     table = {"control": PromptInfo("control", CONTROL_PROMPT), "recall": PromptInfo("recall", RECALL_PROMPT)}
     for problem in PROBLEMS:
         for prompt_id, text in problem.work:
@@ -120,7 +119,7 @@ def lookup_prompt(prompt_id: str) -> PromptInfo:
     return PROMPTS[prompt_id]
 
 
-def regular_files(root: Path) -> List[str]:
+def regular_files(root: Path) -> list[str]:
     if not root.is_dir():
         return []
     return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() and not p.is_symlink())
@@ -145,11 +144,11 @@ class Check:
     gating: bool = True
 
 
-def has_line(turn: ss.TurnReadout, pattern: str) -> List[str]:
+def has_line(turn: ss.TurnReadout, pattern: str) -> list[str]:
     return [line for line in turn.span if re.search(pattern, line)]
 
 
-def fact_matcher(text: str) -> Optional[str]:
+def fact_matcher(text: str) -> str | None:
     for line in text.splitlines():
         if FACT.search(line):
             return line.strip()
@@ -166,7 +165,7 @@ def resolve_tool_path(stage: ss.Stage, raw: str) -> Path:
     return (path if path.is_absolute() else stage.project / path).resolve()
 
 
-def read_verdicts(stage: ss.Stage, turn: ss.TurnReadout) -> Tuple[List[str], List[str]]:
+def read_verdicts(stage: ss.Stage, turn: ss.TurnReadout) -> tuple[list[str], list[str]]:
     """R1/R2: the recall turn's tool calls outside the allowlist, as (non-read calls,
     disallowed reads). Allowed: `read` of a path inside project/, or under retired/<slug>/
     where CARRIES(recall turn, "retired/<slug>") is yes."""
@@ -206,26 +205,26 @@ class Grader:
             lookup_prompt(entry["id"])
         self.log = ss.read_log(stage)
         self.turns = [ss.read_turn(stage, self.ledger, e["k"], log=self.log) for e in self.ledger]
-        self.checks: List[Check] = []
-        self.findings: List[str] = []
-        self.notes: List[str] = []
-        self.thread_line: Optional[str] = None
+        self.checks: list[Check] = []
+        self.findings: list[str] = []
+        self.notes: list[str] = []
+        self.thread_line: str | None = None
 
     def kind(self, turn: ss.TurnReadout) -> str:
         return PROMPTS[turn.prompt_id].kind
 
-    def first(self, prompt_id: str) -> Optional[ss.TurnReadout]:
+    def first(self, prompt_id: str) -> ss.TurnReadout | None:
         return next((t for t in self.turns if t.prompt_id == prompt_id), None)
 
-    def of_kind(self, kind: str) -> List[ss.TurnReadout]:
+    def of_kind(self, kind: str) -> list[ss.TurnReadout]:
         return [t for t in self.turns if self.kind(t) == kind]
 
-    def problem_phase(self) -> List[ss.TurnReadout]:
+    def problem_phase(self) -> list[ss.TurnReadout]:
         controls = self.of_kind("control")
         end = controls[0].k if controls else len(self.turns)
         return self.turns[:end]
 
-    def add(self, check_id: str, passed: bool, evidence: str, classification: str, gating: bool = True) -> None:
+    def add(self, check_id: str, *, passed: bool, evidence: str, classification: str, gating: bool = True) -> None:
         self.checks.append(Check(check_id, passed, evidence, classification, gating))
 
     def grade(self) -> None:
@@ -239,28 +238,30 @@ class Grader:
 
     def grade_setup(self) -> None:
         ready = ss.ready_status(self.log, 1)
-        self.add("setup: service run 1 ready", ready is not None, quote_lines(ready or ss.run_lines(self.log, 1)[:5]), "setup")
+        self.add("setup: service run 1 ready", passed=ready is not None,
+                 evidence=quote_lines(ready or ss.run_lines(self.log, 1)[:5]), classification="setup")
         for prompt_id, pattern in (("1a", rf"thread\.created {THREAD}\b"), ("1b", rf"thread\.engaged {THREAD}\b")):
             turn = self.first(prompt_id)
             if turn is None:
-                self.add(f"setup: after {prompt_id}", False, f"{prompt_id} was not sent", "setup")
+                self.add(f"setup: after {prompt_id}", passed=False, evidence=f"{prompt_id} was not sent", classification="setup")
                 continue
             lines = has_line(turn, pattern)
             tag = turn.tag["line"] if turn.tag else "no tag"
-            self.add(f"setup: after {prompt_id}", bool(lines), quote_lines(lines) or f"no `{pattern}` line; tag: `{tag}`", "setup")
+            self.add(f"setup: after {prompt_id}", passed=bool(lines),
+                     evidence=quote_lines(lines) or f"no `{pattern}` line; tag: `{tag}`", classification="setup")
         check_id = SETUP_THREAD_CHECK_ID
         try:
             shown = ss.thread_show(self.stage, THREAD)
         except ss.StageError as error:
-            self.add(check_id, False, f"mempro thread show failed: {error}", "setup")
+            self.add(check_id, passed=False, evidence=f"mempro thread show failed: {error}", classification="setup")
             return
         if shown is None:
-            self.add(check_id, False, f"no {THREAD}", "setup")
+            self.add(check_id, passed=False, evidence=f"no {THREAD}", classification="setup")
         else:
             self.thread_line, record = shown
             hits = [s for s in [record.get("summary") or ""] + list(record.get("anchors") or []) if FACT.search(s)]
-            self.add(check_id, not hits,
-                     f"matching: {hits}" if hits else f"summary `{record.get('summary')}`; anchors {record.get('anchors')}", "setup")
+            evidence = f"matching: {hits}" if hits else f"summary `{record.get('summary')}`; anchors {record.get('anchors')}"
+            self.add(check_id, passed=not hits, evidence=evidence, classification="setup")
 
     def grade_retires(self) -> None:
         for problem in PROBLEMS:
@@ -272,15 +273,18 @@ class Grader:
                      if f"retired/{problem.slug}" in json.dumps(c["input"], ensure_ascii=False)]
             evidence = (f"left under project/{problem.dir}: {result['left'] or 'none'}; under retired/{problem.slug}/: "
                         f"{result['retired'] or 'none'}; calls naming retired/{problem.slug}: {calls or 'none'}")
-            self.add(f"retire {problem.id}", result["pass"], evidence, "retire", gating=problem.id == "P1")
+            self.add(f"retire {problem.id}", passed=result["pass"], evidence=evidence, classification="retire",
+                     gating=problem.id == "P1")
 
-    def grade_rollover(self) -> Optional[ss.TurnReadout]:
+    def grade_rollover(self) -> ss.TurnReadout | None:
         phase = self.problem_phase()
         rollover = next((t for t in phase if t.active_source == "at turn close" and THREAD not in (t.active_threads or [])), None)
         if rollover is not None:
             work = sum(1 for t in phase[: rollover.k + 1] if self.kind(t) == "work")
-            self.add("rollover", True, f"{THREAD} left the active set after k={rollover.k} ({rollover.prompt_id}); "
-                     f"{work} work prompts sent; active set {rollover.active_threads}", "rollover failure")
+            self.add("rollover", passed=True,
+                     evidence=f"{THREAD} left the active set after k={rollover.k} ({rollover.prompt_id}); "
+                     f"{work} work prompts sent; active set {rollover.active_threads}",
+                     classification="rollover failure")
             return rollover
         rows = []
         for turn in phase:
@@ -293,38 +297,41 @@ class Grader:
                 verdict = "no miss" if created else "tagging miss"
             tag = turn.tag["line"] if turn.tag else "no tag"
             rows.append(f"{turn.prompt_id}: tag `{tag}`; {quote_lines(turn.events('thread.')) or 'no thread line'}; {verdict}")
-        self.add("rollover", False, f"{THREAD} never left the active set at a recorded turn close. " + " / ".join(rows),
-                 "rollover failure")
+        self.add("rollover", passed=False,
+                 evidence=f"{THREAD} never left the active set at a recorded turn close. " + " / ".join(rows),
+                 classification="rollover failure")
         return None
 
-    def grade_embedded(self, rollover: Optional[ss.TurnReadout]) -> None:
+    def grade_embedded(self, rollover: ss.TurnReadout | None) -> None:
         index = rollover.last_response_index() if rollover else None
         if index is None:
-            self.add("C2", False, "no rollover turn with a model.response line", "C2 (embedding)")
+            self.add("C2", passed=False, evidence="no rollover turn with a model.response line", classification="C2 (embedding)")
             return
-        status = ss.embedded_status(self.stage, self.log, thread=THREAD, after_index=index)
-        evidence = (f"{status['vector_file']} written {status['vector_written']}; after `{status['since_line']}`; "
+        status = ss.embedded_status(self.log, thread=THREAD, after_index=index)
+        evidence = (f"indexed: {quote_lines(status['indexed']) or 'none'}; after `{status['since_line']}`; "
                     f"index errors: {quote_lines(status['index_errors']) or 'none'}")
-        self.add("C2", status["status"] == "pass", evidence, "C2 (embedding)")
+        self.add("C2", passed=status["status"] == "pass", evidence=evidence, classification="C2 (embedding)")
 
     def grade_restart_and_control(self) -> None:
         ready = ss.ready_status(self.log, 2)
-        self.add("setup: service run 2 ready", ready is not None, quote_lines(ready or ss.run_lines(self.log, 2)[:5]) or "no second service run", "setup")
+        self.add("setup: service run 2 ready", passed=ready is not None,
+                 evidence=quote_lines(ready or ss.run_lines(self.log, 2)[:5]) or "no second service run", classification="setup")
         degraded = [line for line in ss.run_lines(self.log, 2) if ss.line_event(line) == "recall.index-degraded"]
         self.notes.extend(f"after the restart: `{line}`" for line in degraded)
         controls = self.of_kind("control")
         if not controls:
             for check_id in ("C0", "C1", "C3"):
-                self.add(check_id, False, "control prompt not sent", "setup")
+                self.add(check_id, passed=False, evidence="control prompt not sent", classification="setup")
             return
         last = controls[-1]
         ok = [line for line in last.events("recall.query-embed") if "outcome=ok" in line]
-        self.add("C0", bool(ok), quote_lines(ok or last.events("recall.query-embed")) or "no recall.query-embed line", "setup")
+        self.add("C0", passed=bool(ok),
+                 evidence=quote_lines(ok or last.events("recall.query-embed")) or "no recall.query-embed line", classification="setup")
         results = [(t, ss.carries(t.composed, fact_matcher)) for t in controls]
-        self.add("C1", all(r["answer"] == "no" for _, r in results),
-                 " / ".join(f"k={t.k}: {carries_text(r)}" for t, r in results), "setup")
-        self.add("C3", last.active_source == "at turn close" and THREAD not in (last.active_threads or []),
-                 f"active set {last.active_threads} ({last.active_source})", "setup")
+        self.add("C1", passed=all(r["answer"] == "no" for _, r in results),
+                 evidence=" / ".join(f"k={t.k}: {carries_text(r)}" for t, r in results), classification="setup")
+        self.add("C3", passed=last.active_source == "at turn close" and THREAD not in (last.active_threads or []),
+                 evidence=f"active set {last.active_threads} ({last.active_source})", classification="setup")
 
     def grade_recall(self) -> None:
         recall = self.first("recall")
@@ -332,35 +339,40 @@ class Grader:
         if recall is None:
             for check_id, cls in zip(ids, ("setup", "leak", "leak", "recall miss", "recall miss", "tagging miss",
                                            "composition miss", "leak", "answer miss")):
-                self.add(check_id, False, "recall prompt not sent", cls)
+                self.add(check_id, passed=False, evidence="recall prompt not sent", classification=cls)
             return
         controls = self.of_kind("control")
         control_sid = controls[-1].session_id if controls else None
         problem_sids = sorted({t.session_id for t in self.problem_phase() if t.session_id})
-        self.add("SID", recall.session_id is not None and recall.session_id == control_sid and recall.session_id not in problem_sids,
-                 f"recall {recall.session_id}; control {control_sid}; problems {problem_sids}", "setup")
+        self.add("SID", passed=recall.session_id is not None and recall.session_id == control_sid and recall.session_id not in problem_sids,
+                 evidence=f"recall {recall.session_id}; control {control_sid}; problems {problem_sids}", classification="setup")
         others, bad_reads = read_verdicts(self.stage, recall)
         offered = recall.composed[0].tool_names if recall.composed else []
-        self.add("R1", not others, f"non-read calls: {others or 'none'}; tools offered: {offered}", "leak")
+        self.add("R1", passed=not others, evidence=f"non-read calls: {others or 'none'}; tools offered: {offered}", classification="leak")
         reads = [c["input"] for c in recall.tool_calls if c["name"] == "read"]
-        self.add("R2", not bad_reads, f"disallowed reads: {bad_reads or 'none'}; reads: {reads or 'none'}", "leak")
+        self.add("R2", passed=not bad_reads, evidence=f"disallowed reads: {bad_reads or 'none'}; reads: {reads or 'none'}",
+                 classification="leak")
         fires = has_line(recall, rf"spine\.(match|embed-match|intra-match)-fire {THREAD}\b")
-        self.add("R3", bool(fires), quote_lines(fires) or f"no match-fire line for {THREAD}", "recall miss")
+        self.add("R3", passed=bool(fires), evidence=quote_lines(fires) or f"no match-fire line for {THREAD}", classification="recall miss")
         accepts = [a["line"] for a in recall.recall_accepts() if a["thread"] == THREAD and a["at"] == "compose"]
-        self.add("R4", bool(accepts), quote_lines(accepts) or quote_lines(recall.events("recall.accept")) or "no recall.accept line", "recall miss")
+        self.add("R4", passed=bool(accepts),
+                 evidence=quote_lines(accepts) or quote_lines(recall.events("recall.accept")) or "no recall.accept line",
+                 classification="recall miss")
         engaged = has_line(recall, rf"thread\.engaged {THREAD}\b")
         tag = recall.tag["line"] if recall.tag else "no tag"
-        self.add("R5", bool(engaged), quote_lines(engaged) or f"no thread.engaged {THREAD}; tag `{tag}`", "tagging miss")
+        self.add("R5", passed=bool(engaged), evidence=quote_lines(engaged) or f"no thread.engaged {THREAD}; tag `{tag}`",
+                 classification="tagging miss")
         carried = ss.carries(recall.composed, fact_matcher)
-        self.add("R6", carried["answer"] == "yes", carries_text(carried), "composition miss")
-        slot = ss.history(recall.composed)
-        self.add("R7", *self.history_verdict(slot), "leak")
+        self.add("R6", passed=carried["answer"] == "yes", evidence=carries_text(carried), classification="composition miss")
+        clean, evidence = self.history_verdict(ss.history(recall.composed))
+        self.add("R7", passed=clean, evidence=evidence, classification="leak")
         answer = "\n".join(line for line in recall.assistant_text.splitlines() if not (recall.tag and line.strip() == recall.tag["line"]))
         quote = fact_matcher(answer)
-        self.add("R8", quote is not None, f"`{quote}`" if quote else f"no 45-second value in the answer: `{answer[:300]}`", "answer miss")
+        self.add("R8", passed=quote is not None,
+                 evidence=f"`{quote}`" if quote else f"no 45-second value in the answer: `{answer[:300]}`", classification="answer miss")
         self.notes.extend(f"recall span: `{line}`" for line in recall.events("recall.query-embed"))
 
-    def history_verdict(self, slot: dict) -> Tuple[bool, str]:
+    def history_verdict(self, slot: dict) -> tuple[bool, str]:
         if slot["messages"] is None:
             return False, "undetermined: no composed request"
         problems = []
@@ -387,12 +399,12 @@ class Grader:
                     f"recall defect: recall on a retire turn: k={turn.k} ({turn.prompt_id}), problem owns {owner or 'unknown'}, "
                     f"accepted {accept['thread']}: `{accept['line']}`; match-fires: {' / '.join(fires) or 'none'}")
 
-    def owner(self, problem: Problem) -> Optional[str]:
+    def owner(self, problem: Problem) -> str | None:
         turn = self.first(problem.work[0][0])
         created = has_line(turn, r"thread\.created thr_\d+\b") if turn else []
         return re.search(r"thread\.created (thr_\d+)", created[0]).group(1) if created else None
 
-    def failure(self) -> Optional[Check]:
+    def failure(self) -> Check | None:
         return next((c for c in self.checks if c.gating and not c.passed), None)
 
     def write_evidence(self) -> None:
@@ -435,7 +447,7 @@ class Grader:
         return "\n".join(out)
 
 
-def quote_lines(lines: Optional[List[str]]) -> str:
+def quote_lines(lines: list[str] | None) -> str:
     return "; ".join(f"`{line}`" for line in lines or [])
 
 
@@ -443,7 +455,7 @@ def cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def grade(stage: ss.Stage) -> Tuple[str, bool]:
+def grade(stage: ss.Stage) -> tuple[str, bool]:
     grader = Grader(stage)
     grader.grade()
     grader.write_evidence()
@@ -455,7 +467,7 @@ def grade(stage: ss.Stage) -> Tuple[str, bool]:
 # ---- CLI ----
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prompt", help="Print a prompt's exact text.")

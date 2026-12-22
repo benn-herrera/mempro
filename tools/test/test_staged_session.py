@@ -2,18 +2,17 @@
 (tools/test/testdata/staged_session/probe) and small synthetic inputs."""
 
 import json
-import os
 import shutil
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime
 from pathlib import Path
 
 from tools.test import staged_session as ss
 
 SCRATCH = Path(__file__).resolve().parents[2] / ".devpro-temp"
 PROBE = Path(__file__).resolve().parent / "testdata" / "staged_session" / "probe"
+TOPIC_TAG_CASES = ss.REPO / "internal" / "prompt" / "testdata" / "topic-tag-cases.jsonl"
 # Just before the probe turn's user message (time_created 1797673745859 ms).
 PROBE_MARK = {"time": 1797673745.0, "log_lines": 0, "responses": 0, "capture": 0}
 
@@ -33,7 +32,7 @@ def chat(number: int, messages: list) -> ss.Capture:
 
 
 def system(text: str) -> dict:
-    return {"role": "system", "content": "You are mempro.\n" + text}
+    return {"role": "system", "content": ss.TOPIC_TAG_MARKER + "\n" + text}
 
 
 class TempStage(unittest.TestCase):
@@ -103,25 +102,17 @@ class ProbeTurnTest(TempStage):
 
 
 class TopicTagTest(unittest.TestCase):
-    CASES = [
-        ("*topic: *new-topic* [a, b]*\nbody", ["*new-topic*"], ["a", "b"]),
-        ("*topic: thr_3, thr_12 [x]*", ["thr_3", "thr_12"], ["x"]),
-        ("*topic: thr_3, *new-topic [x]*", ["thr_3", "*new-topic*"], ["x"]),
-        ("*new-topic* [alpha, beta]", ["*new-topic*"], ["alpha", "beta"]),
-        ("*topic: thr_1 []*", ["thr_1"], []),
-        ("intro line\n  *topic: thr_2 [k]*  \n", ["thr_2"], ["k"]),
-        ("*topic: [a]*\n*topic: thr_9 [b]*", ["thr_9"], ["b"]),
-    ]
+    def test_shared_cases(self) -> None:
+        # The memory service's parser normalizes anchors and the grader reports them as
+        # written, so the shared cases decide recognition and the thread list.
+        with TOPIC_TAG_CASES.open(encoding="utf-8") as cases:
+            for case in map(json.loads, cases):
+                with self.subTest(case["name"]):
+                    tag = ss.find_topic_tag(case["text"])
+                    self.assertEqual(tag["threads"] if tag else None, case["threads"])
 
-    def test_recognized(self) -> None:
-        for text, threads, anchors in self.CASES:
-            with self.subTest(text=text):
-                tag = ss.find_topic_tag(text)
-                self.assertEqual((tag["threads"], tag["anchors"]), (threads, anchors))
-
-    def test_not_recognized(self) -> None:
-        for text in ("*new-topic*", "*topic: new-topic [a]*", "*topic: **new-topic [a]*", "topic: thr_1 [a]",
-                     "line\n" * 64 + "*topic: thr_1 [a]*", "x" * 8200 + "\n*topic: thr_1 [a]*"):
+    def test_beyond_the_scan_window(self) -> None:
+        for text in ("line\n" * 64 + "*topic: thr_1 [a]*", "x" * 8200 + "\n*topic: thr_1 [a]*"):
             with self.subTest(text=text[:40]):
                 self.assertIsNone(ss.find_topic_tag(text))
 
@@ -150,7 +141,7 @@ class CarriesTest(unittest.TestCase):
         match = ss.text_matcher(r"45(\s|-)?s\b", regex=True)
         self.assertEqual(ss.carries([chat(1, [system("set 45s")])], match)["answer"], "yes")
 
-    def test_composed_needs_the_preamble_in_the_leading_system_run(self) -> None:
+    def test_composed_needs_the_marker_in_the_leading_system_run(self) -> None:
         self.assertTrue(chat(1, [system(""), {"role": "user", "content": "q"}]).is_composed)
         self.assertFalse(chat(1, [{"role": "system", "content": "Generate a title"}]).is_composed)
         self.assertFalse(chat(1, [{"role": "user", "content": "x"}, system("")]).is_composed)
@@ -170,36 +161,29 @@ class HistoryTest(unittest.TestCase):
         self.assertIsNone(ss.history([])["messages"])
 
 
-class EmbeddedStatusTest(TempStage):
-    LINES = [
-        "2026-12-19T10:00:00-08:00 context.modified source=model.response bytes=1",
-        "2026-12-19T10:00:05-08:00 recall.query-embed ms=1 outcome=ok",
-    ]
+class EmbeddedStatusTest(unittest.TestCase):
+    CLOSE = "2026-12-19T10:00:00Z context.modified source=model.response bytes=1"
+    QUERY = "2026-12-19T10:00:05Z recall.query-embed ms=1 outcome=ok"
 
-    def vec(self, when: str) -> None:
-        path = self.stage.vector_file("thr_1")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("v", encoding="utf-8")
-        stamp = datetime.fromisoformat(when).timestamp()
-        os.utime(path, (stamp, stamp))
+    def status(self, lines: list[str], after_index: int = 1) -> str:
+        return ss.embedded_status(lines, thread="thr_1", after_index=after_index)["status"]
 
-    def test_pending_without_vectors(self) -> None:
-        self.assertEqual(ss.embedded_status(self.stage, self.LINES, thread="thr_1", after_index=0)["status"], "pending")
+    def test_pending_without_an_indexed_line(self) -> None:
+        self.assertEqual(self.status([self.QUERY, self.CLOSE, self.QUERY]), "pending")
 
-    def test_pass_when_written_at_or_after_the_close(self) -> None:
-        self.vec("2026-12-19T10:00:00.400-08:00")
-        self.assertEqual(ss.embedded_status(self.stage, self.LINES, thread="thr_1", after_index=0)["status"], "pass")
+    def test_pass_on_an_indexed_line_after_the_close(self) -> None:
+        self.assertEqual(self.status([self.QUERY, self.CLOSE, "2026-12-19T10:00:06Z recall.indexed thr=thr_1"]), "pass")
 
-    def test_pending_when_written_before_the_close(self) -> None:
-        self.vec("2026-12-19T09:59:58-08:00")
-        self.assertEqual(ss.embedded_status(self.stage, self.LINES, thread="thr_1", after_index=0)["status"], "pending")
+    def test_pending_when_indexed_before_the_close_or_for_another_thread(self) -> None:
+        lines = ["2026-12-19T09:59:58Z recall.indexed thr=thr_1", self.CLOSE, "2026-12-19T10:00:06Z recall.indexed thr=thr_10"]
+        self.assertEqual(self.status(lines), "pending")
 
     def test_fail_on_index_error_for_the_thread_only(self) -> None:
-        self.vec("2026-12-19T10:00:10-08:00")
-        other = self.LINES + ["2026-12-19T10:00:06-08:00 recall.index-error embed thr_10: refused"]
-        self.assertEqual(ss.embedded_status(self.stage, other, thread="thr_1", after_index=0)["status"], "pass")
-        failed = self.LINES + ["2026-12-19T10:00:06-08:00 recall.index-error embed thr_1: refused"]
-        self.assertEqual(ss.embedded_status(self.stage, failed, thread="thr_1", after_index=0)["status"], "fail")
+        indexed = "2026-12-19T10:00:10Z recall.indexed thr=thr_1"
+        other = [self.QUERY, self.CLOSE, "2026-12-19T10:00:06Z recall.index-error embed thr_10: refused", indexed]
+        self.assertEqual(self.status(other), "pass")
+        failed = [self.QUERY, self.CLOSE, "2026-12-19T10:00:06Z recall.index-error embed thr_1: refused", indexed]
+        self.assertEqual(self.status(failed), "fail")
 
 
 class LedgerAndWaitTest(TempStage):

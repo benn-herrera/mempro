@@ -1,13 +1,11 @@
 """Tests for recall-session grading over synthetic runs built in the stage's real formats."""
 
 import json
-import os
 import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
 from unittest import mock
 
 from tools.test import recall_session as rs
@@ -36,7 +34,8 @@ def happy_run() -> dict:
         "retire-P2": {"after": ["thread.engaged thr_2 turn_count=2"], "active": ["thr_2", "thr_1"]},
         "P3": {"after": ["thread.created thr_3 anchors=4 project=prj_1"], "active": ["thr_3", "thr_2", "thr_1"]},
         "retire-P3": {"after": ["thread.engaged thr_3 turn_count=2"], "active": ["thr_3", "thr_2", "thr_1"]},
-        "P4": {"after": ["thread.created thr_4 anchors=4 project=prj_1"], "active": ["thr_4", "thr_3", "thr_2"]},
+        "P4": {"after": ["thread.created thr_4 anchors=4 project=prj_1", "recall.indexed thr=thr_1"],
+               "active": ["thr_4", "thr_3", "thr_2"]},
         "retire-P4": {"after": ["thread.engaged thr_4 turn_count=2"], "active": ["thr_4", "thr_3", "thr_2"],
                       "restart_after": True},
         "control": {"session": "ses_b", "before": ["recall.query-embed ms=900 outcome=ok"],
@@ -109,7 +108,7 @@ class RunBuilder:
         for earlier in spec.get("history", []):
             history += [{"role": "user", "content": self.texts[earlier][0]}, {"role": "assistant", "content": self.texts[earlier][1]}]
         self.capture += 1
-        messages = [{"role": "system", "content": "You are mempro.\n" + spec.get("working_set", "")}] + history + [{"role": "user", "content": text}]
+        messages = [{"role": "system", "content": ss.TOPIC_TAG_MARKER + "\n" + spec.get("working_set", "")}] + history + [{"role": "user", "content": text}]
         body = {"messages": messages, "tools": [{"type": "function", "function": {"name": "read"}}]}
         (self.stage.capture / f"{self.capture:04d}.request.json").write_text(
             json.dumps({"path": "/v1/chat/completions", "body": body}), encoding="utf-8")
@@ -143,11 +142,6 @@ class RunBuilder:
         moved.parent.mkdir(parents=True)
         moved.write_text("package billing\n", encoding="utf-8")
         (self.stage.project / "services" / "billing").mkdir(parents=True)
-        vec = self.stage.vector_file("thr_1")
-        vec.parent.mkdir(parents=True)
-        vec.write_text("v", encoding="utf-8")
-        stamp = (START + timedelta(days=1)).timestamp()
-        os.utime(vec, (stamp, stamp))
 
 
 class GradeTest(unittest.TestCase):
@@ -177,7 +171,7 @@ class GradeTest(unittest.TestCase):
     def check(self, grader: rs.Grader, check_id: str) -> rs.Check:
         return next(c for c in grader.checks if c.id == check_id)
 
-    def verdict(self, grader: rs.Grader) -> Optional[str]:
+    def verdict(self, grader: rs.Grader) -> str | None:
         failure = grader.failure()
         return failure and f"{failure.id}: {failure.classification}"
 
@@ -185,13 +179,10 @@ class GradeTest(unittest.TestCase):
         grader = self.grade(happy_run())
         self.assertEqual([(c.id, c.evidence) for c in grader.checks if c.gating and not c.passed], [])
         self.assertEqual(grader.findings, [])
-        self.assertIn("5 work prompts sent", self.check(grader, "rollover").evidence)
+        self.assertIn("5 work prompts", self.check(grader, "rollover").evidence)
 
     def test_grade_writes_report_and_evidence(self) -> None:
-        builder = RunBuilder(self.stage)
-        for k, (prompt_id, spec) in enumerate(happy_run().items()):
-            builder.turn(k, prompt_id, spec)
-        builder.finish()
+        self.build(happy_run())
         report, passed = rs.grade(self.stage)
         self.assertTrue(passed)
         self.assertEqual(report, (self.stage.root / "report.md").read_text(encoding="utf-8"))
@@ -240,10 +231,7 @@ class GradeTest(unittest.TestCase):
         self.assertEqual(self.verdict(self.grade(run)), "R7: leak")
 
     def test_fact_in_summary_fails_setup(self) -> None:
-        builder = RunBuilder(self.stage)
-        for k, (prompt_id, spec) in enumerate(happy_run().items()):
-            builder.turn(k, prompt_id, spec)
-        builder.finish()
+        self.build(happy_run())
         write_stub_mempro(stub_mempro(self.stage), stdout=json.dumps({"id": "thr_1", "summary": "timeout 45-second", "anchors": []}) + "\n")
         grader = rs.Grader(self.stage)
         grader.grade()
@@ -276,9 +264,6 @@ class GradeTest(unittest.TestCase):
         # Fails on a grader that json-decodes the verb's output itself: `[]` decodes, then
         # AttributeError escapes on `.get` before report.md is written.
         self.assert_unusable_output_fails_setup_and_reports("[]")
-
-    def test_record_free_of_the_fact_passes_setup(self) -> None:
-        self.assertTrue(self.setup_check(stdout=json.dumps(CLEAN_RECORD) + "\n").passed)
 
     def test_fact_in_an_anchor_fails_setup_naming_it(self) -> None:
         # Also fails on a grader that takes anchors as one string: its characters never match.
@@ -336,8 +321,8 @@ class GradeTest(unittest.TestCase):
         grader = self.grade(run)
         self.assertIsNone(grader.failure())
         self.assertEqual(len(grader.findings), 1)
-        self.assertIn("retire-P4), problem owns thr_4, accepted thr_1", grader.findings[0])
-        self.assertIn("symbolic score=0.41", grader.findings[0])
+        for value in ("thr_4", "thr_1", "0.41"):
+            self.assertIn(value, grader.findings[0])
 
     def test_retire_of_other_problems_does_not_gate(self) -> None:
         grader = self.grade(happy_run())

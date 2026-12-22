@@ -4,10 +4,12 @@
 
 The stage's records, as read here:
   mempro-home/logs/*.log      mempro's log; the day files read in name order as one log
-  mempro-home/working-set.json  `active_threads`, most recently engaged first
+  mempro-home/working-set.json  `active_threads`, the active set, most recently engaged first
   `bin/mempro thread show ID`  a thread's registry record, run with the stage's HOME and MEMPRO_HOME
   capture/NNNN.request.json   the relay's record of each exchange (tools/test/capture_relay.py)
   user-home/.local/share/opencode/opencode*.db  opencode's database (read-only)
+A composed request is one whose leading system messages hold the line in
+internal/prompt/topic-tag-marker.txt.
 
 The driver keeps a turn ledger, `ledger.jsonl`, one line per prompt sent:
   {"k": <index from 0>, "id": <prompt id>, "text": <prompt text or null>, "mark": <baselines>}
@@ -16,7 +18,7 @@ before the prompt is sent. A turn's records are those between its mark and the n
 `wait-turn` waits for the newest entry's turn to close and writes the active set at that
 moment to `evidence/turn-<k>.close.json`.
 
-Stdlib only; Python 3.9 floor.
+Stdlib only; Python 3.12 floor.
 """
 
 import argparse
@@ -27,10 +29,9 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
 MEMPRO_BIN = REPO / "bin" / "mempro"
@@ -39,7 +40,7 @@ THREAD_NOT_FOUND_EXIT = 2
 THREAD_SHOW_TIMEOUT_S = 60
 
 RESPONSE_MARKER = "context.modified source=model.response"
-MEMPRO_PREAMBLE = "You are mempro"
+TOPIC_TAG_MARKER = (REPO / "internal" / "prompt" / "topic-tag-marker.txt").read_text(encoding="utf-8").strip()
 MATCH_FIRE_PATHS = {
     "spine.match-fire": "symbolic",
     "spine.embed-match-fire": "embed",
@@ -92,16 +93,13 @@ class Stage:
     def evidence(self) -> Path:
         return self.root / "evidence"
 
-    def log_files(self) -> List[Path]:
+    def log_files(self) -> list[Path]:
         return sorted((self.mempro_home / "logs").glob("*.log"))
-
-    def vector_file(self, thread: str) -> Path:
-        return self.mempro_home / ".recall-cache" / "threads" / f"{thread}.vec"
 
     def close_snapshot(self, k: int) -> Path:
         return self.evidence / f"turn-{k}.close.json"
 
-    def db_path(self) -> Optional[Path]:
+    def db_path(self) -> Path | None:
         """opencode's database; its file name follows the build, so the newest match wins."""
         candidates = list((self.user_home / ".local/share/opencode").glob("opencode*.db"))
         return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
@@ -117,8 +115,8 @@ def stage_for(name: str) -> Stage:
 # ---- mempro log ----
 
 
-def read_log(stage: Stage) -> List[str]:
-    lines: List[str] = []
+def read_log(stage: Stage) -> list[str]:
+    lines: list[str] = []
     for path in stage.log_files():
         lines.extend(path.read_text(encoding="utf-8").splitlines())
     return lines
@@ -129,24 +127,17 @@ def line_event(line: str) -> str:
     return parts[1] if len(parts) > 1 else ""
 
 
-def line_time(line: str) -> Optional[datetime]:
-    try:
-        return datetime.fromisoformat(line.split(" ", 1)[0])
-    except ValueError:
-        return None
-
-
-def response_count(lines: List[str]) -> int:
+def response_count(lines: list[str]) -> int:
     return sum(RESPONSE_MARKER in line for line in lines)
 
 
-def read_active_threads(stage: Stage) -> Optional[List[str]]:
+def read_active_threads(stage: Stage) -> list[str] | None:
     if not stage.working_set.is_file():
         return None
     return json.loads(stage.working_set.read_text(encoding="utf-8")).get("active_threads") or []
 
 
-def thread_show(stage: Stage, thread: str) -> Optional[Tuple[str, dict]]:
+def thread_show(stage: Stage, thread: str) -> tuple[str, dict] | None:
     """`mempro thread show THREAD` against the stage, as env.sh runs mempro: the verb's
     output line with its parsed record, or None when no thread has the id. Any other failure,
     including output that is not one JSON object, raises StageError."""
@@ -203,10 +194,10 @@ class Capture:
     @property
     def is_composed(self) -> bool:
         head = self.messages[: self.system_count]
-        return self.is_chat and any(MEMPRO_PREAMBLE in message_text(m) for m in head)
+        return self.is_chat and any(TOPIC_TAG_MARKER in message_text(m) for m in head)
 
     @property
-    def tool_names(self) -> List[str]:
+    def tool_names(self) -> list[str]:
         tools = self.body.get("tools") or [] if isinstance(self.body, dict) else []
         return [t.get("function", {}).get("name", "") for t in tools]
 
@@ -228,7 +219,7 @@ def highest_capture(stage: Stage) -> int:
     return max((capture_number(p) for p in stage.capture.glob("*.request.json")), default=0)
 
 
-def read_captures(stage: Stage, *, above: int, through: Optional[int]) -> List[Capture]:
+def read_captures(stage: Stage, *, above: int, through: int | None) -> list[Capture]:
     captures = []
     for path in sorted(stage.capture.glob("*.request.json"), key=capture_number):
         number = capture_number(path)
@@ -241,14 +232,14 @@ def read_captures(stage: Stage, *, above: int, through: Optional[int]) -> List[C
 
 # ---- text matching, CARRIES and HISTORY ----
 
-Matcher = Callable[[str], Optional[str]]
+Matcher = Callable[[str], str | None]
 
 
 def text_matcher(pattern: str, *, regex: bool) -> Matcher:
     """A matcher returns the first line of a text that holds the pattern, or None."""
     compiled = re.compile(pattern) if regex else None
 
-    def match(text: str) -> Optional[str]:
+    def match(text: str) -> str | None:
         for line in text.splitlines():
             if (compiled.search(line) if compiled else pattern in line):
                 return line.strip()
@@ -257,7 +248,7 @@ def text_matcher(pattern: str, *, regex: bool) -> Matcher:
     return match
 
 
-def carries(composed: List[Capture], match: Matcher) -> dict:
+def carries(composed: list[Capture], match: Matcher) -> dict:
     """CARRIES(turn, text) over a turn's composed requests, in capture order.
 
     yes: the working set of the first composed request holds the text; no: no message
@@ -280,7 +271,7 @@ def carries(composed: List[Capture], match: Matcher) -> dict:
     return {"answer": "no", "captures": numbers, "quote": None, "where": None}
 
 
-def history(composed: List[Capture]) -> dict:
+def history(composed: list[Capture]) -> dict:
     """HISTORY(turn): the messages between the working set and the turn's own prompt (the
     last message) of the turn's first composed request."""
     if not composed:
@@ -297,31 +288,38 @@ def history(composed: List[Capture]) -> dict:
 
 # ---- topic tag ----
 
-_TAG = re.compile(r"^\*topic:\s*(?P<threads>[^\[\]]*?)\s*\[(?P<anchors>[^\[\]]*)\]\*$")
-_BARE_NEW_TOPIC = re.compile(r"^\*new-topic\*\s*\[(?P<anchors>[^\[\]]*)\]$")
-_THREAD_ENTRY = re.compile(r"^(thr_\d+|\*new-topic\*?)$")
+# The memory service's patterns (internal/prompt/parser.go), applied line by line; Go's
+# `\s` and `\d` are ASCII, hence re.ASCII. Anchors are reported as written: the service
+# normalizes them, the grader does not.
+_TAG = re.compile(r"^\s*\*topic:\s*([^\[]+?)\s*\[([^\]]*)\]\s*\*\s*$", re.ASCII)
+_BARE_NEW_TOPIC = re.compile(r"^\s*\*new-topic\*\s*\[([^\]]*)\]\s*$", re.ASCII)
+_THREAD_ENTRY = re.compile(r"thr_\d+|\*new-topic\*?", re.ASCII)
 
 
-def _split_list(text: str) -> List[str]:
+def _split_list(text: str) -> list[str]:
     return [entry.strip() for entry in text.split(",") if entry.strip()]
 
 
-def find_topic_tag(text: str) -> Optional[dict]:
+def _thread_list(text: str) -> list[str] | None:
+    """A tag's thread list, or None when any entry is empty or not a thread."""
+    threads = [entry.strip() for entry in text.split(",")]
+    if not all(_THREAD_ENTRY.fullmatch(t) for t in threads):
+        return None
+    return ["*new-topic*" if t == "*new-topic" else t for t in threads]
+
+
+def find_topic_tag(text: str) -> dict | None:
     """The first topic-tag line within the leading scan window (SPEC §5.1.2), as
     {"line", "threads", "anchors"}; `*new-topic` reads as `*new-topic*`."""
     window = text.encode("utf-8")[:TAG_SCAN_BYTES].decode("utf-8", errors="ignore")
-    for raw in window.splitlines()[:TAG_SCAN_LINES]:
-        line = raw.strip()
-        bare = _BARE_NEW_TOPIC.match(line)
+    for raw in window.split("\n")[:TAG_SCAN_LINES]:
+        bare = _BARE_NEW_TOPIC.match(raw)
         if bare:
-            return {"line": line, "threads": ["*new-topic*"], "anchors": _split_list(bare["anchors"])}
-        tag = _TAG.match(line)
-        if not tag:
-            continue
-        threads = _split_list(tag["threads"])
-        if threads and all(_THREAD_ENTRY.match(t) for t in threads):
-            threads = ["*new-topic*" if t == "*new-topic" else t for t in threads]
-            return {"line": line, "threads": threads, "anchors": _split_list(tag["anchors"])}
+            return {"line": raw.strip(), "threads": ["*new-topic*"], "anchors": _split_list(bare[1])}
+        tag = _TAG.match(raw)
+        threads = _thread_list(tag[1]) if tag else None
+        if threads:
+            return {"line": raw.strip(), "threads": threads, "anchors": _split_list(tag[2])}
     return None
 
 
@@ -331,8 +329,8 @@ def find_topic_tag(text: str) -> Optional[dict]:
 @dataclass
 class TurnMessages:
     session_id: str
-    text_parts: List[str] = field(default_factory=list)
-    tool_calls: List[dict] = field(default_factory=list)
+    text_parts: list[str] = field(default_factory=list)
+    tool_calls: list[dict] = field(default_factory=list)
 
     @property
     def assistant_text(self) -> str:
@@ -343,7 +341,7 @@ def open_db(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
 
 
-def read_turn_messages(db: Path, *, since_ms: int, until_ms: Optional[int]) -> Optional[TurnMessages]:
+def read_turn_messages(db: Path, *, since_ms: int, until_ms: int | None) -> TurnMessages | None:
     """The turn whose prompt is the first user message created after since_ms (and before
     until_ms): its assistant text parts and tool calls, up to the session's next user message."""
     with open_db(db) as conn:
@@ -388,20 +386,20 @@ def take_mark(stage: Stage) -> dict:
     }
 
 
-def read_ledger(stage: Stage) -> List[dict]:
+def read_ledger(stage: Stage) -> list[dict]:
     if not stage.ledger.is_file():
         return []
     return [json.loads(line) for line in stage.ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def ledger_add(stage: Stage, prompt_id: str, *, text: Optional[str] = None) -> dict:
+def ledger_add(stage: Stage, prompt_id: str, *, text: str | None = None) -> dict:
     entry = {"k": len(read_ledger(stage)), "id": prompt_id, "text": text, "mark": take_mark(stage)}
     with stage.ledger.open("a", encoding="utf-8") as ledger:
         ledger.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
 
 
-def ledger_entry(ledger: List[dict], k: Optional[int]) -> dict:
+def ledger_entry(ledger: list[dict], k: int | None) -> dict:
     if not ledger:
         raise StageError("the ledger is empty; `ledger-add` runs before each prompt is sent")
     if k is None:
@@ -419,19 +417,19 @@ class TurnReadout:
     k: int
     prompt_id: str
     span_start: int
-    span: List[str]
-    composed: List[Capture]
-    other_chat: List[Capture]
-    messages: Optional[TurnMessages]
-    active_threads: Optional[List[str]]
+    span: list[str]
+    composed: list[Capture]
+    other_chat: list[Capture]
+    messages: TurnMessages | None
+    active_threads: list[str] | None
     active_source: str
 
     @property
-    def session_id(self) -> Optional[str]:
+    def session_id(self) -> str | None:
         return self.messages.session_id if self.messages else None
 
     @property
-    def tool_calls(self) -> List[dict]:
+    def tool_calls(self) -> list[dict]:
         return self.messages.tool_calls if self.messages else []
 
     @property
@@ -439,20 +437,20 @@ class TurnReadout:
         return self.messages.assistant_text if self.messages else ""
 
     @property
-    def tag(self) -> Optional[dict]:
+    def tag(self) -> dict | None:
         return find_topic_tag(self.assistant_text)
 
-    def events(self, *prefixes: str) -> List[str]:
+    def events(self, *prefixes: str) -> list[str]:
         return [line for line in self.span if line_event(line).startswith(prefixes or TURN_EVENT_PREFIXES)]
 
-    def recall_accepts(self) -> List[dict]:
+    def recall_accepts(self) -> list[dict]:
         accepts = []
         for line in self.events("recall.accept"):
             fields = dict(re.findall(r"(\w+)=(\S+)", line))
             accepts.append({"thread": fields.get("thr"), "layers": fields.get("layers"), "at": fields.get("at"), "line": line})
         return accepts
 
-    def match_fires(self) -> List[dict]:
+    def match_fires(self) -> list[dict]:
         fires = []
         for line in self.span:
             event = line_event(line)
@@ -467,7 +465,7 @@ class TurnReadout:
                 })
         return fires
 
-    def last_response_index(self) -> Optional[int]:
+    def last_response_index(self) -> int | None:
         """Index in the whole log of the turn's last model.response line."""
         hits = [i for i, line in enumerate(self.span) if RESPONSE_MARKER in line]
         return self.span_start + hits[-1] if hits else None
@@ -498,7 +496,7 @@ def first_user_text(capture: Capture) -> str:
     return next((message_text(m) for m in capture.messages if m.get("role") == "user"), "")
 
 
-def read_turn(stage: Stage, ledger: List[dict], k: int, *, log: Optional[List[str]] = None) -> TurnReadout:
+def read_turn(stage: Stage, ledger: list[dict], k: int, *, log: list[str] | None = None) -> TurnReadout:
     entry = ledger_entry(ledger, k)
     following = ledger[k + 1]["mark"] if k + 1 < len(ledger) else None
     mark = entry["mark"]
@@ -534,7 +532,7 @@ def read_turn(stage: Stage, ledger: List[dict], k: int, *, log: Optional[List[st
 # ---- waits and their status functions ----
 
 
-def ready_status(lines: List[str], run: int) -> Optional[List[str]]:
+def ready_status(lines: list[str], run: int) -> list[str] | None:
     """Service run `run` (1-based, counted by system.bootstrap lines): its bootstrap,
     session.plugin-connected and then recall.embed-ready lines, or None while incomplete."""
     starts = [i for i, line in enumerate(lines) if line_event(line) == "system.bootstrap"]
@@ -552,33 +550,27 @@ def ready_status(lines: List[str], run: int) -> Optional[List[str]]:
     return found
 
 
-def run_lines(lines: List[str], run: int) -> List[str]:
+def run_lines(lines: list[str], run: int) -> list[str]:
     starts = [i for i, line in enumerate(lines) if line_event(line) == "system.bootstrap"]
     if len(starts) < run:
         return []
     return lines[starts[run - 1] : starts[run] if len(starts) > run else len(lines)]
 
 
-def embedded_status(stage: Stage, lines: List[str], *, thread: str, after_index: int) -> dict:
-    """Whether `thread`'s vectors were written at or after the log line at after_index, with
-    no index error for it since. A failure is final: no later write clears the error line."""
-    since = line_time(lines[after_index])
-    errors = [line for line in lines[after_index + 1 :] if re.search(rf"recall\.index-error embed {re.escape(thread)}\b", line)]
-    vec = stage.vector_file(thread)
-    written = datetime.fromtimestamp(vec.stat().st_mtime).astimezone() if vec.is_file() else None
+def embedded_status(lines: list[str], *, thread: str, after_index: int) -> dict:
+    """Whether a flush of `thread`'s vectors completed (`recall.indexed thr=THREAD`) after the
+    log line at after_index, with no index error for it since. A failure is final: no later
+    flush clears the error line."""
+    later = lines[after_index + 1 :]
+    errors = [line for line in later if re.search(rf"recall\.index-error embed {re.escape(thread)}\b", line)]
+    indexed = [line for line in later if line_event(line) == "recall.indexed" and f"thr={thread}" in line.split()]
     if errors:
         status = "fail"
-    elif written is not None and since is not None and written.replace(microsecond=0) >= since:
+    elif indexed:
         status = "pass"
     else:
         status = "pending"
-    return {
-        "status": status,
-        "since_line": lines[after_index],
-        "vector_file": str(vec),
-        "vector_written": written.isoformat() if written else None,
-        "index_errors": errors,
-    }
+    return {"status": status, "since_line": lines[after_index], "indexed": indexed, "index_errors": errors}
 
 
 def wait_turn(stage: Stage, *, timeout_s: float, settle_s: float) -> dict:
@@ -619,7 +611,7 @@ def wait_turn(stage: Stage, *, timeout_s: float, settle_s: float) -> dict:
     }
 
 
-def poll(check: Callable[[], Optional[dict]], timeout_s: float) -> Optional[dict]:
+def poll(check: Callable[[], dict | None], timeout_s: float) -> dict | None:
     deadline = time.monotonic() + timeout_s
     while True:
         result = check()
@@ -660,7 +652,7 @@ def cmd_wait_turn(args: argparse.Namespace) -> int:
 def cmd_wait_ready(args: argparse.Namespace) -> int:
     stage = stage_for(args.name)
 
-    def check() -> Optional[dict]:
+    def check() -> dict | None:
         found = ready_status(read_log(stage), args.run)
         return {"ready": True, "run": args.run, "lines": found} if found else None
 
@@ -680,11 +672,11 @@ def cmd_wait_embedded(args: argparse.Namespace) -> int:
     if after is None:
         raise StageError(f"ledger entry {k}'s turn has no model.response line")
 
-    def check() -> Optional[dict]:
-        status = embedded_status(stage, read_log(stage), thread=args.thread, after_index=after)
+    def check() -> dict | None:
+        status = embedded_status(read_log(stage), thread=args.thread, after_index=after)
         return None if status["status"] == "pending" else status
 
-    result = poll(check, args.timeout) or embedded_status(stage, read_log(stage), thread=args.thread, after_index=after)
+    result = poll(check, args.timeout) or embedded_status(read_log(stage), thread=args.thread, after_index=after)
     emit(result)
     return 0 if result["status"] == "pass" else 1
 
@@ -741,7 +733,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("wait-ready", cmd_wait_ready, "Wait for service run N's bootstrap, plugin-connected, then embed-ready.")
     p.add_argument("--run", type=int, default=1, help="service run, counted by system.bootstrap lines")
     p.add_argument("--timeout", type=float, default=120)
-    p = command("wait-embedded", cmd_wait_embedded, "Wait for THREAD's vectors to be written after a turn's close.")
+    p = command("wait-embedded", cmd_wait_embedded, "Wait for THREAD's recall.indexed line after a turn's close.")
     p.add_argument("thread")
     with_entry(p)
     p.add_argument("--timeout", type=float, default=600)
@@ -754,7 +746,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)

@@ -18,3 +18,7 @@
 {"name": "bare new-topic with unclosed bracket", "text": "*new-topic* [trefoil\nbody", "threads": null, "anchors": null}
 {"name": "bare new-topic after text", "text": "see *new-topic* [trefoil]\nbody", "threads": null, "anchors": null}
 {"name": "bare new-topic before text", "text": "*new-topic* [trefoil] and more\nbody", "threads": null, "anchors": null}
+{"name": "empty thread list before a valid tag", "text": "*topic: [a]*\n*topic: thr_9 [b]*", "threads": ["thr_9"], "anchors": ["b"]}
+{"name": "empty anchor list", "text": "*topic: thr_1 []*", "threads": ["thr_1"], "anchors": []}
+{"name": "tag without asterisks", "text": "topic: thr_1 [a]", "threads": null, "anchors": null}
+{"name": "whitespace around a tag after text", "text": "intro line\n  *topic: thr_2 [k]*  \n", "threads": ["thr_2"], "anchors": ["k"]}

@@ -18,7 +18,7 @@ Per exchange, numbered NNNN in arrival order:
 Authorization and any header whose name contains "key" or "token" are
 forwarded but never written.
 
-Stdlib only; Python 3.9 floor.
+Stdlib only; Python 3.12 floor.
 """
 
 import argparse
@@ -32,7 +32,6 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
@@ -60,7 +59,7 @@ def is_secret_header(name: str) -> bool:
     return lowered == "authorization" or "key" in lowered or "token" in lowered
 
 
-def redacted_headers(headers: List[Tuple[str, str]]) -> Dict[str, str]:
+def redacted_headers(headers: list[tuple[str, str]]) -> dict[str, str]:
     return {name: value for name, value in headers if not is_secret_header(name)}
 
 
@@ -80,7 +79,7 @@ def write_json(path: Path, record: dict) -> None:
 class CaptureRelayServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, listen: Tuple[str, int], *, upstream: str, out_dir: Path) -> None:
+    def __init__(self, listen: tuple[str, int], *, upstream: str, out_dir: Path) -> None:
         parts = urlsplit(upstream)
         if parts.scheme not in ("http", "https") or not parts.netloc:
             raise ValueError(f"upstream must be an http(s) URL, got {upstream!r}")
@@ -196,7 +195,7 @@ class CaptureRelayHandler(BaseHTTPRequestHandler):
         finally:
             self.write_meta(stem, status=upstream.status, headers=response_headers, started=started)
 
-    def write_meta(self, stem: str, *, status: int, headers: List[Tuple[str, str]], started: float) -> None:
+    def write_meta(self, stem: str, *, status: int, headers: list[tuple[str, str]], started: float) -> None:
         write_json(
             Path(f"{stem}.response.meta.json"),
             {
@@ -210,7 +209,7 @@ class CaptureRelayHandler(BaseHTTPRequestHandler):
         log.info("%s %s", self.address_string(), format % args)
 
 
-def parse_listen(value: str) -> Tuple[str, int]:
+def parse_listen(value: str) -> tuple[str, int]:
     host, sep, port = value.rpartition(":")
     if not sep or not host or not port.isdigit():
         raise argparse.ArgumentTypeError(f"expected HOST:PORT, got {value!r}")
