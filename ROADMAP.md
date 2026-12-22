@@ -220,7 +220,7 @@ plugin route; no opencode release offers it. Once a release ships an embed route
 #62794), move embedding recall onto it and move the host side onto it (SPEC §1.9). (ARCHITECTURE
 "Model access and inference telemetry".)
 
-### A13. Thread switching through memory tools, not a topic tag.
+### A13. Memory tools, not a topic tag: thread switching, kept text and notes.
 The model is instructed to emit a machine-readable topic tag in every response, and the tag decides
 thread creation and switching (SPEC §3.2, §5.1; §3.3's missing-tag fallback): an instruction shaped
 like mempro's mechanism, which taxes every turn with a meta-judgment. A missing or malformed tag
@@ -234,10 +234,42 @@ thread the model returned to, or else opens a new one, which becomes the session
 mempro's deterministic code keeps thread ids and lifecycle, and records on the thread every
 session ID that works on it. The tools are registered through the plugin as host tools, so opencode turns each
 provider's tool-call format into one call: neither the plugin nor the memory service carries a
-model dependency, and no in-text markup is parsed. The separate judgment prompts — closing
-summary, fallback clustering, recognition context and the system-injected mid-turn fetch (SPEC
-§5.2–§5.5) — are retired in favour of the same skill; how each judgment is served instead is the
-design's to settle. With no per-family prompts left, ARCHITECTURE "Model-family as platform" is
+model dependency, and no in-text markup is parsed.
+
+The set-aside call is the model's to make, and carries a label; the text the model keeps from the
+set-aside work, at the length it judges right, an empty text dropping the set-aside content; and,
+optionally, a note to keep for future work. What is kept
+and how much is the model's judgment: no category list, decision table or prescriptive rule governs
+it. The memory skill gives guidelines through illustrative cases, not an exhaustive list: ephemeral
+tool output is dropped; an expected outcome becomes a one-line precis; a surprising outcome keeps
+its detail, what was expected and what happened; a natural pattern that caused a problem becomes a
+note on avoiding a repeat; a consequence the user names as bad becomes a rule.
+
+Notes are one kind in storage: THESIS "Three kinds of memory" is not stored as a category. Each note
+carries a one-sentence statement of where it applies, and that statement is embedded. The scope it
+states is a category of project, never one project, the source project falling within its
+category; a behavior note applies to everything. Each project carries a one-sentence description,
+embedded: the model drafts it when it first sees the project, the user can correct it, and every
+revision is re-embedded. A project's stable context holds, ranked within the slot budget (A7), the
+notes that apply to everything and the notes whose applicability embedding is close enough to the
+project's description embedding, the bar calibrated as recall's cosine bars are (SPEC §3.4): Go
+lessons reach a Go project's stable context, multiplayer-game-server lessons a game server's.
+Applicability never restricts search: recall searches every note. A project has one description
+sentence; it gets more only if measurement shows a blended project, such as a Go game server,
+missing notes it should get.
+
+Every note bound for stable context takes SPEC §1.8's reviewed write path, whatever kind of memory
+it is: delivery decides, not kind. The reviewer is a model applying the §1.8 rubric, with no human
+in the loop by default; the user inspects, corrects or removes notes through the CLI at any time,
+and manual acceptance stays available as a policy. A consequence the user names is enough to
+propose a behavior note; §1.8's rule that a behavior change comes only from patterns aggregated
+across projects holds for lessons the model infers.
+
+The kept text replaces the closing-summary prompt (SPEC §5.2) and provisional transient
+classification at delta time (SPEC §3.10.1). The other separate judgment prompts — fallback
+clustering, recognition context and the system-injected mid-turn fetch (SPEC §5.3–§5.5) — are
+retired in favour of the same skill; how each judgment is served instead is the design's to
+settle. With no per-family prompts left, ARCHITECTURE "Model-family as platform" is
 removed; its "Token ceiling and model context window" leaf, which consumes the limits
 opencode reports, moves to a parent the design names. The topic tag's thread list, unknown-thread-id
 resolution, the missing-tag fallback, the tag-triggered §5.5 fetch and the tag-fidelity measures go;
@@ -245,7 +277,8 @@ the sim generator drives sessions and tool calls instead of tags. Text that stil
 behavior is revised with it: U9's unknown-thread-id owner fallback, U15's step whose tag binds,
 U16's fetch by the tag naming a thread, U17's thread marked finished by the tag. Threads created
 through opencode carry no `derived_from` lineage (`OPENCODE_RESEARCH/OPENCODE_PROBE_RESULTS.md`
-§11); re-check it once tags are gone. (SPEC §1.1, §3.0.4, §3.2, §3.3, §5.1–§5.5, §9.1.)
+§11); re-check it once tags are gone. (THESIS "Three kinds of memory"; SPEC §1.1, §1.8, §2.5.1,
+§3.0.4, §3.2, §3.3, §3.5, §3.10.1, §5.1–§5.5, §9.1.)
 
 ### A14. Slot budgets scale with the model's window between per-slot bounds.
 B15 sets the request's bands and the working space at its end; this sets how each band is sized.
@@ -345,24 +378,19 @@ recovery; how a real model answers a resumed request. (`OPENCODE_RESEARCH/OPENCO
 
 ### B10. Memory vetting build.
 Review of memory text before commit by a model applying a fixed
-rubric; a single write path for behavior and process memory with provenance on every outcome; a
-user-configurable acceptance policy that never blocks a turn; periodic re-review of standing
-behavior and process memory; mechanical write checks and batch content review for career memory. Open within
-it: the default acceptance policy, the rubric's content, which model reviews (through opencode, SPEC §8.2.1), the
-re-review cadence. (SPEC §1.8; ARCHITECTURE "Memory vetting".)
+rubric; a single write path for every note bound for stable context, whatever its kind of memory
+(A13), with provenance on every outcome; a user-configurable acceptance policy that never blocks a
+turn, defaulting to the model's review with no human in the loop; periodic re-review of standing
+notes. Open within it: the rubric's content, which model reviews (through opencode, SPEC §8.2.1),
+the re-review cadence. (SPEC §1.8; ARCHITECTURE "Memory vetting".)
 
 ### B11. Feedback directive tuning aggregation.
 The cross-project digest, fallback dissection and
-feedback directive tuning (the old "Phase 5"): tuning may propose a behavior-memory change only from
-patterns aggregated across projects, through the B10 review path. Define the boundary between
-behavior memory and process memory: every behavior adjustment learned in a project resolves to
-exactly one of (a) promotion to universal behavior memory, or (b) a process-memory proposal
-scoped to a project category or role, never a per-project behavior variant. Build the
-process-memory store it proposes into: directive text whose changes take the B10 review path.
-Open within it: the store's file layout and scope values, its place in directive precedence, how
-the categories that apply to a project and the active role are determined (B7's per-agent
-directives are a candidate for role). (SPEC §1.8; THESIS "Three kinds of memory"; ARCHITECTURE "Personalization through feedback directive
-tuning".)
+feedback directive tuning (the old "Phase 5"): tuning proposes notes into A13's note store, through
+the B10 review path; a behavior note it infers comes only from patterns aggregated across projects.
+Open within it: whether a role in the work also scopes a note, and how the active role is
+determined (B7's per-agent directives are a candidate). (SPEC §1.8; THESIS "Three kinds of
+memory"; ARCHITECTURE "Personalization through feedback directive tuning".)
 
 ### B11a. Fallback dissection.
 Intended design: it fires when budget pressure
@@ -410,16 +438,16 @@ decided then. (SPEC §3.1, §2.6.1.)
 
 ### B16. Judgments through the host.
 The memory service never calls a model (SPEC
-§8.2.1); every model judgment it needs — the closing summary, fallback clustering, recall's
-model-judgment signal — is requested through opencode. The host-request channel from the service
-through the plugin to opencode and back exists and carries embeddings, but has no text-generation
-request kind, so no thread closes and nothing that needs a judgment runs under opencode. Add a
+§8.2.1); every model judgment it needs — fallback clustering, recall's model-judgment signal — is
+requested through opencode (A13's kept text replaces the closing summary). The host-request channel
+from the service through the plugin to opencode and back exists and carries embeddings, but has no
+text-generation request kind, so nothing that needs a judgment runs under opencode. Add a
 text-generation request kind to the channel (the plugin context of the
 release the host side follows offers `experimental.generate.text`,
 `../opencode/packages/plugin/src/effect/plugin.ts`; its top-level `generate` is
 deprecated) and route the judgments over it. Recall's
 model-judgment signal is built under "Recall's model-judgment signal is not built" and uses this
-path; "Deterministic-only memory" would remove the need for it. (SPEC §3.5, §5.2, §5.3, §8.2.1.)
+path; "Deterministic-only memory" would remove the need for it. (SPEC §5.3, §8.2.1.)
 
 ### B17. Opencode-in-loop measurement: request counting and missed deltas.
 Count model
