@@ -40,6 +40,9 @@ const DBFile = "mempro.db"
 type Adapter struct {
 	dir     string
 	backend string
+	// mode is the SQLite open mode for an existing database: "rw", or "ro"
+	// for an adapter from NewReadOnly.
+	mode string
 
 	mu sync.Mutex
 	db *sql.DB
@@ -58,7 +61,13 @@ var _ memops.MemoryOps = (*Adapter)(nil)
 // New returns the adapter over the store directory dir. backend is the name
 // its store.* event lines carry. Nothing is opened until first use.
 func New(dir, backend string) *Adapter {
-	return &Adapter{dir: dir, backend: backend}
+	return &Adapter{dir: dir, backend: backend, mode: "rw"}
+}
+
+// NewReadOnly is New over a read-only connection: SQLite refuses every
+// write through it, so it can read beside a running memory service.
+func NewReadOnly(dir, backend string) *Adapter {
+	return &Adapter{dir: dir, backend: backend, mode: "ro"}
 }
 
 // querier is what a read or write runs on: the open transaction or the
@@ -73,14 +82,10 @@ func (a *Adapter) dbPath() string { return filepath.Join(a.dir, DBFile) }
 
 func (a *Adapter) logsDir() string { return eventlog.Dir(a.dir) }
 
-// openDB opens the database at path, creating the file only when create is
-// set. synchronous and foreign_keys are per-connection settings, so each
-// connection sets them and opening writes nothing.
-func openDB(path string, create bool) (*sql.DB, error) {
-	mode := "rw"
-	if create {
-		mode = "rwc"
-	}
+// openDB opens the database at path in SQLite's open mode: "ro", "rw", or
+// "rwc" to create the file. synchronous and foreign_keys are per-connection
+// settings, so each connection sets them and opening writes nothing.
+func openDB(path, mode string) (*sql.DB, error) {
 	q := url.Values{}
 	q.Set("mode", mode)
 	q.Add("_pragma", "foreign_keys(1)")
@@ -104,7 +109,7 @@ func (a *Adapter) conn() (*sql.DB, error) {
 	if _, err := os.Stat(a.dbPath()); err != nil {
 		return nil, fmt.Errorf("sqliteadapter: no store database: %w", err)
 	}
-	db, err := openDB(a.dbPath(), false)
+	db, err := openDB(a.dbPath(), a.mode)
 	if err != nil {
 		return nil, fmt.Errorf("sqliteadapter: %w", err)
 	}
@@ -241,7 +246,7 @@ func (a *Adapter) Init(ctx context.Context, opts memops.InitOptions) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.db == nil {
-		db, err := openDB(a.dbPath(), true)
+		db, err := openDB(a.dbPath(), "rwc")
 		if err != nil {
 			return fmt.Errorf("sqliteadapter: init: %w", err)
 		}

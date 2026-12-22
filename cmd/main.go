@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -77,14 +79,17 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 }
 
 // openHome resolves the store directory, opens it through backend.Open,
-// and runs the on-disk format gate before returning it; reconciledOps adds
-// Reconcile on top of it for the CLI verbs. The other open paths, `init`
-// and openStoreForRead, run the gate's read half (checkHomeFormat).
+// runs the on-disk format gate, and takes the store lock before its first
+// write; reconciledOps adds Reconcile on top of it for the writers. Closing
+// the returned ops releases the lock. The other open paths, `init` and
+// openStoreForRead, run the gate's read half (checkHomeFormat).
 //
 // ORDERING INVARIANT (load-bearing): the gate runs BEFORE Reconcile.
 // Reconcile is crash recovery — it rolls the store back to a recovery
 // point. Running it against a layout this binary does not understand would
-// rearrange bytes it cannot interpret.
+// rearrange bytes it cannot interpret. The lock, too, comes before
+// Reconcile, which moves the turn journal of whichever process is running a
+// turn.
 func openHome(s settings) (memops.MemoryOps, error) {
 	ctx := context.Background()
 	home, err := backend.ResolveHome(flagHome)
@@ -101,11 +106,16 @@ func openHome(s settings) (memops.MemoryOps, error) {
 	}
 
 	// No store: the decision carries no revision. Nothing is written into
-	// the directory — scaffolding belongs to `mempro init` — and the first
-	// store read refuses.
+	// the directory, the lock file included — scaffolding belongs to
+	// `mempro init` — and the first store read refuses.
 	if decision.Format == 0 {
 		return ops, nil
 	}
+	lock, err := lockStore(home)
+	if err != nil {
+		return nil, errors.Join(err, ops.Close(ctx))
+	}
+	ops = lockedOps{MemoryOps: ops, lock: lock}
 	logsDir := eventlog.Dir(home)
 
 	// LogBootstrap FIRST among the event writes: it carries the log-tail
@@ -123,8 +133,9 @@ func openHome(s settings) (memops.MemoryOps, error) {
 	return ops, nil
 }
 
-// openStoreForRead opens the store for a read verb: the format gate's read
-// half, with no Reconcile and no event-log write.
+// openStoreForRead opens the store read-only for a read verb: the format
+// gate's read half, with no Reconcile, no store lock and no event-log
+// write, so it runs beside a writer.
 func openStoreForRead(ctx context.Context) (memops.MemoryOps, error) {
 	s, err := readSettings()
 	if err != nil {
@@ -134,7 +145,11 @@ func openStoreForRead(ctx context.Context) (memops.MemoryOps, error) {
 	if err != nil {
 		return nil, err
 	}
-	ops, err := openStore(home, s)
+	name, err := s.storeBackend()
+	if err != nil {
+		return nil, err
+	}
+	ops, err := backend.OpenReadOnly(home, name)
 	if err != nil {
 		return nil, err
 	}
@@ -166,17 +181,15 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 	}
 }
 
-// reconciledOps opens the home through openHome — which gates the on-disk
-// format FIRST — and then runs the startup Reconcile before handing the
-// adapter to a CLI verb. Every verb that READS or REBUILDS substrate state
-// must open through here — except `version`, `thread show`, `store days`
-// and `store dump`, which promise to write nothing: operating on an unreconciled home would read
-// torn canonical state back as truth (verify reporting phantom errors,
-// index rebuild baking crash debris into derived records). A Reconcile
-// failure refuses the verb; the journal is left behind so a retry
-// converges. On a home that was never initialized Reconcile finds no
-// store database — that refusal is honest too (nothing to operate on);
-// verbs do NOT scaffold (`mempro init` owns that).
+// reconciledOps opens the store for a writer — `serve`, `index rebuild`,
+// `archive recover`: it opens the home through openHome — which gates the
+// on-disk format FIRST, then takes the store lock — and runs the startup
+// Reconcile. Closing the returned ops releases the lock.
+//
+// A Reconcile failure refuses the verb; the journal is left behind so a
+// retry converges. On a home that was never initialized Reconcile finds no
+// store database and refuses; verbs do NOT scaffold (`mempro init` owns
+// that).
 //
 // A non-routine reconcile prints one terse stderr note; the full detail
 // is in the event log.
@@ -203,6 +216,38 @@ func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
 		fmt.Fprintln(os.Stderr, "recovery: unclean shutdown repaired before opening; see event log")
 	}
 	return ops, nil
+}
+
+// storeLockFile is the file in the store directory a writer holds an
+// exclusive advisory lock on for as long as it runs.
+const storeLockFile = "writer.lock"
+
+// lockStore takes the store lock on home without waiting, refusing, naming
+// the store, when another process holds it. Closing the returned file
+// releases the lock, as the process's exit does.
+func lockStore(home string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(home, storeLockFile), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("lock store %s: %w", home, err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = errors.New("another mempro process (a running `mempro serve`?) is writing it")
+		}
+		return nil, errors.Join(fmt.Errorf("lock store %s: %w", home, err), f.Close())
+	}
+	return f, nil
+}
+
+// lockedOps is a store opened under the store lock; Close releases the lock
+// after the store closes.
+type lockedOps struct {
+	memops.MemoryOps
+	lock *os.File
+}
+
+func (o lockedOps) Close(ctx context.Context) error {
+	return errors.Join(o.MemoryOps.Close(ctx), o.lock.Close())
 }
 
 func init() {

@@ -19,7 +19,8 @@ var verifyCmd = &cobra.Command{
 cross-references, and derived-file drift (delegated to
 ` + "`mempro index check`" + `). Also checks that every archived thread's
 bytes are present and match the hash recorded at archival. Read-only —
-never writes a file.
+never writes a file and runs no startup recovery, so it is safe while
+` + "`mempro serve`" + ` runs; it reads the last committed state.
 
 Run time grows with the number of archived threads (about 3 s after a
 month of heavy simulated use).
@@ -28,17 +29,13 @@ Output ordering is stable: errors first, warnings second, drift third,
 followed by a one-line summary. Exits 1 if any error or drift entry is
 reported, 0 otherwise.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		// Reconcile-first: verifying an unreconciled home reports
-		// crash debris as phantom schema/cross-ref errors. Reconcile may
-		// repair (torn-turn rollback, log-tail heal) before the
-		// read-only report runs — the one deliberate exception to this
-		// verb's never-writes posture.
-		ops, err := reconciledOps()
+		ctx := context.Background()
+		ops, err := openStoreForRead(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeStore(ops, &err)
-		report, err := ops.Verify(context.Background())
+		report, err := ops.Verify(ctx)
 		if err != nil {
 			return err
 		}

@@ -184,8 +184,8 @@ func TestAllowNewerHomeOverrideLeavesATrace(t *testing.T) {
 	runCLI(t, home, "init", "--quiet")
 	writeHomeFormat(t, home, 99)
 
-	if err := execCLI(home, "archive", "list", "--allow-newer-home"); err != nil {
-		t.Fatalf("archive list --allow-newer-home: %v", err)
+	if err := execCLI(home, "index", "rebuild", "--allow-newer-home"); err != nil {
+		t.Fatalf("index rebuild --allow-newer-home: %v", err)
 	}
 
 	logs := readHomeLogs(t, home)

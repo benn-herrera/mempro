@@ -28,16 +28,16 @@ var archiveListCmd = &cobra.Command{
 	Short: "list archived topics from the index",
 	Long: `Print every archived topic's lookup entry, sorted by thr_id.
 Recovered topics RETAIN their entry and are marked RECOVERED.
-Read-only — never writes a file.`,
+Read-only — never writes a file and runs no startup recovery, so it is
+safe while ` + "`mempro serve`" + ` runs.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		// Reconcile first, so a torn turn is rolled back before the store is
-		// read.
-		ops, err := reconciledOps()
+		ctx := context.Background()
+		ops, err := openStoreForRead(ctx)
 		if err != nil {
 			return err
 		}
 		defer closeStore(ops, &err)
-		entries, err := ops.ListArchivedThreads(context.Background())
+		entries, err := ops.ListArchivedThreads(ctx)
 		if err != nil {
 			return err
 		}
@@ -55,7 +55,8 @@ var archiveRecoverCmd = &cobra.Command{
 against its archive entry's integrity hash, and re-add it to the
 thread registry as wip. The archive entry is retained as a breadcrumb
 (its restore instant set).
-Fails without recovering if the integrity check does not match.`,
+Fails without recovering if the integrity check does not match.
+Refused while another process, such as ` + "`mempro serve`" + `, writes the store.`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
 	SilenceErrors: false,

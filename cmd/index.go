@@ -28,7 +28,8 @@ var indexRebuildCmd = &cobra.Command{
 	Short: "regenerate derived records from the authoritative records",
 	Long: `Regenerate the derived records (the symbol index and each
 project's digest) from the authoritative records, atomically.
-Idempotent: a rebuild after a clean rebuild produces no changes.`,
+Idempotent: a rebuild after a clean rebuild produces no changes.
+Refused while another process, such as ` + "`mempro serve`" + `, writes the store.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
 		// Reconcile-first: rebuilding derived records from a torn
 		// turn would bake crash debris into the symbol index.
@@ -51,11 +52,11 @@ var indexCheckCmd = &cobra.Command{
 	Long: `Compute what rebuild would produce and compare to what the
 store holds. Prints any drift to stdout. Exits 0 when all derived records match
 the rebuild output; exits 1 when drift is detected. Never writes
-anything.`,
+anything and runs no startup recovery, so it is safe while ` + "`mempro serve`" + `
+runs.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		// Reconcile-first: drift measured against torn canonical
-		// state is noise, not signal.
-		ops, err := reconciledOps()
+		ctx := context.Background()
+		ops, err := openStoreForRead(ctx)
 		if err != nil {
 			return err
 		}
@@ -64,7 +65,7 @@ anything.`,
 			Quiet:  indexFlagQuiet,
 			Logger: stderrLogger(),
 		}
-		result, err := ops.CheckDerivedState(context.Background(), opts)
+		result, err := ops.CheckDerivedState(ctx, opts)
 		if err != nil {
 			return err
 		}

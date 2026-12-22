@@ -24,8 +24,8 @@ const shutdownGrace = 15 * time.Second
 var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "run the memory service for the opencode plugin until stopped",
-	Long: `Open the store directory (the format check, then startup recovery),
-listen on MEMPRO_SERVICE_ADDR (default ` + memservice.DefaultAddr + `, loopback
+	Long: `Take the store lock, refusing while another process holds it, open the
+store directory (the format check, then startup recovery), listen on MEMPRO_SERVICE_ADDR (default ` + memservice.DefaultAddr + `, loopback
 only) and serve the opencode plugin in the foreground. Start it before
 opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 	RunE: func(cmd *cobra.Command, args []string) error {

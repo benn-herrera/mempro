@@ -16,8 +16,17 @@ terminal that memory rolled back is lost until it is re-ingested when the plugin
 **Store directory.** See "Store directory layout".
 
 **Connection and reads.** WAL journal mode, `synchronous=FULL`, foreign keys on.
+- One writer per store directory (SPEC §4.1). `mempro serve`, `index rebuild` and `archive recover`
+  open through `reconciledOps` (`cmd/main.go`). After the format check's read, and before the
+  open's first write (the event log's bootstrap line, then `Reconcile`), it takes an exclusive,
+  non-blocking `flock` on `writer.lock` in the store directory, and refuses, naming the store
+  directory, when another process holds it. A directory holding no store gets no lock file. Closing
+  the store or the process exiting releases the lock, so a killed service leaves no stale lock.
 - Opening an existing store writes nothing, so a second process can open it beside a running
-  service and read under SQLite's shared locks alone (`mempro thread show`, SPEC §4.1):
+  service and read under SQLite's shared locks alone. The read verbs (`verify`, `index check`,
+  `archive list`, `thread show`, `store days`, `store dump`) open through `openStoreForRead`, an
+  adapter from `sqliteadapter.NewReadOnly` whose connection SQLite opens with `mode=ro`, and run no
+  `Reconcile`: they see the last commit point and never touch a live turn's journal.
   - WAL mode is persistent in the database file, so it is set only when the store is created;
   - `synchronous` and `foreign_keys` are per-connection settings;
   - the open runs no migration (the format check is under "Maintenance").

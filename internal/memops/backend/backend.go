@@ -50,8 +50,23 @@ func ResolveHome(flagHome string) (string, error) {
 // Open opens the store in dir with the backend setting names. Open
 // refuses a setting that names no backend this mempro has, "" included.
 func Open(dir, setting string) (memops.MemoryOps, error) {
-	if setting != SQLite {
-		return nil, fmt.Errorf("[%s] %s = %q names no backend; this mempro has %q", Table, Key, setting, SQLite)
+	if err := checkSetting(setting); err != nil {
+		return nil, err
 	}
 	return sqliteadapter.New(dir, SQLite), nil
+}
+
+// OpenReadOnly is Open for a store that refuses every write.
+func OpenReadOnly(dir, setting string) (memops.MemoryOps, error) {
+	if err := checkSetting(setting); err != nil {
+		return nil, err
+	}
+	return sqliteadapter.NewReadOnly(dir, SQLite), nil
+}
+
+func checkSetting(setting string) error {
+	if setting != SQLite {
+		return fmt.Errorf("[%s] %s = %q names no backend; this mempro has %q", Table, Key, setting, SQLite)
+	}
+	return nil
 }

@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"reflect"
 	"testing"
-	"time"
 
-	"mempro/internal/clock"
 	"mempro/internal/memops"
 	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
@@ -15,42 +16,39 @@ import (
 	"mempro/internal/opstate"
 )
 
-// CLI reconcile wiring: substrate-reading verbs open through
-// reconciledOps, so an unclean-shutdown home is repaired before the verb
-// reads it, and a home recovery cannot repair refuses the verb.
-
-// TestVerifyReconcilesUncleanHome: a home left with an in-flight turn
-// scope — a non-empty journal (the mid-model-call crash shape) — is
-// reconciled by `mempro verify` before the report runs: journal preserved
-// to a recovery artifact and truncated.
-func TestVerifyReconcilesUncleanHome(t *testing.T) {
-	restore := clock.SetTimeline(func() time.Time {
-		return time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
-	})
-	t.Cleanup(restore)
-
+// TestVerifyLeavesLiveJournal: `mempro verify` on a store whose turn
+// journal is in flight — a turn the memory service is running — leaves the
+// journal as it found it and preserves nothing under recovery/. Fails on a
+// verify that runs startup recovery.
+func TestVerifyLeavesLiveJournal(t *testing.T) {
 	ops, home := memopstest.Open(t, backend.Default)
-	if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {
+	if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("live prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
 	}
 	journal := opstate.JournalPath(home)
-	// Precondition: the unclean shape is on disk (in-flight journal).
-	if owner, inFlight, err := opstate.JournalOwner(journal); err != nil || !inFlight || owner != "t7" {
-		t.Fatalf("precondition scope: owner=%q inFlight=%v err=%v", owner, inFlight, err)
+	owner, inFlight, err := opstate.JournalOwner(journal)
+	if err != nil || !inFlight || owner != "t7" {
+		t.Fatalf("precondition: owner=%q inFlight=%v err=%v", owner, inFlight, err)
+	}
+	recsBefore, _, err := opstate.ScanJournal(journal)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	runCLI(t, home, "verify", "--quiet")
+	if stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "verify"); err != nil {
+		t.Fatalf("verify: %v\n%s%s", err, stdout, stderr)
+	}
 
-	if _, inFlight, err := opstate.JournalOwner(journal); err != nil || inFlight {
-		t.Fatalf("scope after verify: inFlight=%v err=%v (verify did not reconcile)", inFlight, err)
+	if ownerAfter, inFlightAfter, err := opstate.JournalOwner(journal); err != nil || ownerAfter != owner || !inFlightAfter {
+		t.Errorf("journal owner after verify: %q inFlight=%v err=%v; want %q in flight", ownerAfter, inFlightAfter, err, owner)
 	}
-	if recs, torn, err := opstate.ScanJournal(journal); err != nil || torn != 0 || len(recs) != 0 {
-		t.Fatalf("journal after verify: records=%d torn=%d err=%v (want truncated)", len(recs), torn, err)
+	if recsAfter, _, err := opstate.ScanJournal(journal); err != nil || !reflect.DeepEqual(recsAfter, recsBefore) {
+		t.Errorf("journal records after verify: %d records (err %v); want the %d before, unchanged", len(recsAfter), err, len(recsBefore))
 	}
-	// The journaled bytes were preserved, not dropped.
-	entries, err := os.ReadDir(opstate.RecoveryDir(home))
-	if err != nil || len(entries) == 0 {
-		t.Fatalf("recovery artifacts after verify: entries=%d err=%v (want preserved content)", len(entries), err)
+	if entries, err := os.ReadDir(opstate.RecoveryDir(home)); err == nil && len(entries) > 0 {
+		t.Errorf("verify preserved %d recovery artifacts; want none", len(entries))
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 }
 

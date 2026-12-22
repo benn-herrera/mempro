@@ -13,6 +13,7 @@ $MEMPRO_HOME/                    # default ~/.mempro; configurable
   working-set.json                  # operational; active-set order + dormant set
   .recall-cache/                    # operational; derived recall indexes
   recovery/                         # operational; journal bytes preserved by recovery
+  writer.lock                       # operational; the store lock a writer holds (see "SQLite backend")
 ```
 
 | Type | Examples | Drift policy |
@@ -20,6 +21,6 @@ $MEMPRO_HOME/                    # default ~/.mempro; configurable
 | Authoritative | the thread registry, thread metadata and excerpts, project metadata and archive entries in `mempro.db`; `directives/*.md` | Source of truth. Directives are hand-editable (`directives/defaults.md` is rewritten by every `mempro init`); the records in `mempro.db` have no hand-edit surface. |
 | Forensic | `logs/*.log` | The append-only turn-grain forensic record. |
 | Derived | the symbol index and project digests in `mempro.db` | Regenerable from the authoritative records; a day rollover or archival fails if it leaves one stale; a turn's commit is not checked; never hand-edited. |
-| Operational | `turn-journal.jsonl`, `working-set.json`, `.recall-cache/`, `recovery/` | System-managed and not drift-checked. |
+| Operational | `turn-journal.jsonl`, `working-set.json`, `.recall-cache/`, `recovery/`, `writer.lock` | System-managed and not drift-checked. |
 
 `.recall-cache/` and `working-set.json` are kept beside the database, filed operational for different reasons. `.recall-cache/` (`opstate.RecallCacheDir`, written by `internal/recall/measure`) holds derived vectors and summary trees (SPEC §3.4 *Persistence*), but regenerating it costs embedding calls, so it cannot be kept fresh at every day rollover and archival as the derived records in `mempro.db` are. Instead each sidecar carries a content-staleness key, a stale or missing sidecar is rebuilt on load, and deleting the directory costs only re-embedding. `working-set.json` (`opstate.WorkingSetPath`, written through `MemoryOps.SaveWorkingSet`) holds the active-set order and the dormant set, which no authoritative record holds and nothing rebuilds. Losing it costs only recency: the next service run starts with both sets empty (`turn.LoadSession`); a malformed file fails the load.
