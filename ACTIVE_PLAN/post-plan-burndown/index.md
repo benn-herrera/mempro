@@ -1,10 +1,10 @@
 # Post-plan burndown
 
-The items B1–B21 and B5a are drafted from `ACTIVE_PLAN_REVIEW.md` and cite its entry IDs (PR-nn);
+The items B1–B21, B5a and B13a are drafted from `ACTIVE_PLAN_REVIEW.md` and cite its entry IDs (PR-nn);
 its "Settled" section and each entry's "Settled" line are implemented as written and not reopened.
 Facts in B1–B21 are at commit `2a64e0c`, whose code is `55c84bd`'s
 (`git diff --stat 55c84bd..2a64e0c -- cmd internal opencode-plugin tools justfile` → no output);
-B5a's are at `fb6a440`, B5's landing.
+B5a's are at `fb6a440`, B5's landing; B13a's at `3ac6549`.
 
 Contents:
 
@@ -28,6 +28,7 @@ Contents:
 - [B11 No identity text in the composed request; the grader keys on the topic-tag directive](b11-no-identity-text-in-the-composed-request-the-grader-keys-on-the-topic-tag-directive.md)
 - [B12 The embedding model reference is opaque to the memory service](b12-the-embedding-model-reference-is-opaque-to-the-memory-service.md)
 - [B13 Go defects no other item fixes](b13-go-defects-no-other-item-fixes.md)
+- [B13a Tests and wording the landed items left open](b13a-tests-and-wording-the-landed-items-left-open.md)
 - [B14 Plugin defects and their tests](b14-plugin-defects-and-their-tests.md)
 - [B15 Embedding flushes write a decision line](b15-embedding-flushes-write-a-decision-line.md)
 - [B16 Python test tooling: the 3.12 floor, the grader's keys, and its defects](b16-python-test-tooling-the-3-12-floor-the-grader-s-keys-and-its-defects.md)
