@@ -64,9 +64,9 @@ func CheckSpine(report *memops.VerifyReport, spine []memops.SpineRecord, entryMa
 		// anchor length + duplicates.
 		seenAnchors := make(map[string]struct{}, len(rec.Anchors))
 		for _, a := range rec.Anchors {
-			if n := len(a); n < 3 || n > 50 {
+			if !memops.AnchorLengthInBounds(a) {
 				report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "anchors",
-					Message: fmt.Sprintf("anchor %q length %d outside [3,50]", a, n)})
+					Message: fmt.Sprintf("anchor %q length %d outside [%d,%d]", a, len(a), memops.AnchorMinBytes, memops.AnchorMaxBytes)})
 			}
 			if _, dup := seenAnchors[a]; dup {
 				report.Errors = append(report.Errors, memops.VerifyFinding{Path: loc, Field: "anchors",

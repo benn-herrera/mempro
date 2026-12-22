@@ -317,9 +317,11 @@ func LoadSession(ctx context.Context, ops memops.MemoryOps, project memops.Proje
 // ScopeWorkingSet drops from the active and dormant sets every thread whose
 // registry record belongs to a project other than state's active one: the
 // saved working set is global, so a session opening (or switching) into a
-// project must not compose another project's threads. A dropped active
-// thread leaves through evictThread. It writes nothing; the next
-// working-set save persists the result.
+// project must not compose another project's threads. It also drops every
+// thread with no registry record: a day rollover run at open archives
+// threads the saved working set may still name. A dropped active thread
+// leaves through evictThread. It writes nothing; the next working-set save
+// persists the result.
 func ScopeWorkingSet(ctx context.Context, state *State) error {
 	recs, err := state.Ops.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
@@ -329,12 +331,8 @@ func ScopeWorkingSet(ctx context.Context, state *State) error {
 	for _, rec := range recs {
 		project[rec.ID] = rec.Project
 	}
-	foreign := func(id string) bool {
-		p := project[id]
-		return p != "" && p != state.ActiveProject.ID
-	}
 	for _, id := range slices.Concat(state.ActiveThreads, state.DormantThreads) {
-		if foreign(id) {
+		if project[id] != state.ActiveProject.ID {
 			evictThread(state, id)
 		}
 	}

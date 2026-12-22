@@ -548,26 +548,11 @@ embeds already time out. Text recall only: matching on images needs image parts 
 opencode and an embed route that carries them, a separate design. (SPEC §3.4; ARCHITECTURE "Recall
 paths (four, ordered by cost)".)
 
-### Anchor projection can emit an anchor `mempro verify` rejects.
-`turn.ProjectAnchors`
-ranks high-specificity identifiers first with no length bound, and extraction admits URLs, file
-paths and hex ids up to 64 characters (`internal/turn/chain.go`), while `verify` errors on an
-anchor outside 3–50 characters (`internal/verify/records.go`), so a thread whose top symbol is a
-long path fails the record check the day rollover runs before writing permanent history
-(`internal/memops/sqliteadapter/seal.go` `refuseUnsoundRecords`), and the seal is refused.
-
 ### Project metadata's `thread_count` is never written.
 `memops.ProjectMeta.ThreadCount` is
 decoded and `mempro verify` checks it is non-negative (`internal/verify/records.go`), but no
 code assigns it, so every project reads 0; the live count is the project digest's
 (`internal/index/digests.go`).
-
-### Closing summaries are not length-bounded before they are written.
-`curator.DraftClosure` (`internal/curator/curator.go`) only trims the summarizer's draft, and
-`closeThreadResolved` (`internal/turn/closure.go`) writes it to the thread registry record as is.
-The only check is `verify.CheckSpine`'s `spine.entry-max-chars` bound (`internal/verify/records.go`),
-which the day rollover runs before writing permanent history (`internal/memops/sqliteadapter/seal.go`
-`refuseUnsoundRecords`), so an over-long draft makes the day rollover refuse (SPEC §2.2).
 
 ### Tag-less conversational turns are not kept.
 `internal/turn/engage.go` returns before

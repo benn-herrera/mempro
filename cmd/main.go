@@ -183,11 +183,14 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 
 // reconciledOps opens the store for a writer — `serve`, `index rebuild`,
 // `archive recover`: it opens the home through openHome — which gates the
-// on-disk format FIRST, then takes the store lock — and runs the startup
-// Reconcile. Closing the returned ops releases the lock.
+// on-disk format FIRST, then takes the store lock — runs the startup
+// Reconcile, then the day rollover, before the verb's own work, so the
+// verb's writes never land in a pending day's seal. Closing the returned
+// ops releases the lock.
 //
 // A Reconcile failure refuses the verb; the journal is left behind so a
-// retry converges. On a home that was never initialized Reconcile finds no
+// retry converges. A rollover failure — a record check the seal refuses —
+// refuses the verb naming the check; the failed seal leaves nothing. On a home that was never initialized Reconcile finds no
 // store database and refuses; verbs do NOT scaffold (`mempro init` owns
 // that).
 //
@@ -214,6 +217,10 @@ func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
 	}
 	if !rep.Quiet() {
 		fmt.Fprintln(os.Stderr, "recovery: unclean shutdown repaired before opening; see event log")
+	}
+	if _, err := ops.MaybeDayBarrier(context.Background()); err != nil {
+		err = fmt.Errorf("day rollover failed — refusing to open: %w", err)
+		return nil, errors.Join(err, ops.Close(context.Background()))
 	}
 	return ops, nil
 }

@@ -1,9 +1,61 @@
 package main
 
 import (
+	"context"
+	"database/sql"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"mempro/internal/clock"
+	"mempro/internal/memops"
+	"mempro/internal/memops/backend"
+	"mempro/internal/memops/memopstest"
+	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 )
+
+// TestServeRefusesOpenOnFailedRollover: `serve` on a store whose last commit
+// is on an earlier day and whose project record fails the record check
+// exits non-zero naming the check, and never listens (SPEC §4.5.8 (5)).
+// Fails on a rollover left to the first turn.
+func TestServeRefusesOpenOnFailedRollover(t *testing.T) {
+	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
+	ctx := context.Background()
+	home := t.TempDir()
+	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(t.TempDir(), "proj")})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject: %v", err)
+	}
+	memopstest.SeedThread(t, ops, res.Project.ID, "excerpt")
+	if err := closeOps(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	db, err := sql.Open("sqlite", sqliteadaptertest.DBPath(home))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	_, err = db.Exec("UPDATE projects SET record = json_set(record, '$.current_root_path', '') WHERE id = ?", res.Project.ID)
+	if cerr := db.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatalf("empty current_root_path: %v", err)
+	}
+
+	t.Setenv("MEMPRO_SERVICE_ADDR", freeLoopbackAddr(t))
+	_, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "serve")
+	if err == nil {
+		t.Fatalf("serve over a store whose day rollover fails exited 0:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "current_root_path") {
+		t.Errorf("serve refusal does not name the failed check:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "listening on") {
+		t.Errorf("serve listened before refusing:\n%s", stderr)
+	}
+}
 
 // TestServeRefusesNonLoopbackAddr fails when the service would listen off
 // the loopback interface.

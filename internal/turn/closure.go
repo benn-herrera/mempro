@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mempro/internal/clock"
+	"mempro/internal/directive"
 	"mempro/internal/memops"
 )
 
@@ -234,7 +235,8 @@ func surfaceClosureCandidates(ctx context.Context, state *State) error {
 }
 
 // closeThreadResolved is the closure write: it rewrites the spine +
-// file with state=resolved, the curator's summary, the projected anchors,
+// file with state=resolved, the curator's summary cut at a rune boundary to
+// spine.entry-max-chars bytes, the projected anchors,
 // a fresh state_changed, and the body unchanged; evicts the thread from
 // both Layer B (ActiveThreads) and Layer C (DormantThreads); and logs
 // retire.complete.
@@ -252,6 +254,7 @@ func closeThreadResolved(ctx context.Context, state *State, threadID string, sum
 	}
 
 	now := clock.Timeline().Format(time.RFC3339)
+	summary = truncateRunes(summary, directive.DefaultEntryMaxChars)
 
 	// Mirror the spine and metadata so they stay in sync (the
 	// updateExistingThread pattern). Closure records no new turn — it is

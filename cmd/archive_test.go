@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -101,6 +102,50 @@ func TestArchiveListEmpty(t *testing.T) {
 	out := runCLI(t, home, "archive", "list")
 	if !strings.Contains(out, "no archived topics") {
 		t.Errorf("empty index did not print the friendly line:\n%s", out)
+	}
+}
+
+// TestArchiveRecoverSealsPendingDayFirst: `archive recover` on a store with
+// an unsealed earlier day seals that day before it restores the thread, so
+// the sealed day does not hold the recovered thread's registry record.
+// Fails on a verb that writes before the seal.
+func TestArchiveRecoverSealsPendingDayFirst(t *testing.T) {
+	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
+	ctx := context.Background()
+	home := t.TempDir()
+	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	const thrID = "thr_1"
+	seedThreadForCLI(t, ops, thrID, "prj_1")
+	if _, err := ops.ArchiveThreads(ctx, []string{thrID}); err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	if err := closeOps(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if _, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "archive", "recover", thrID); err != nil {
+		t.Fatalf("archive recover: %v\n%s", err, stderr)
+	}
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "store", "days")
+	if err != nil {
+		t.Fatalf("store days: %v\n%s", err, stderr)
+	}
+	var day struct {
+		Date string `json:"date"`
+	}
+	if lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n"); len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &day) != nil {
+		t.Fatalf("store days: %q, want one sealed day", stdout)
+	}
+	lines, _ := storeDump(t, home, "--day", day.Date)
+	var archived bool
+	for _, l := range lines {
+		if l.Kind == memops.StoreRecordThread && l.Key == thrID {
+			t.Errorf("sealed day %s holds %s's registry record: the recovery was written before the seal", day.Date, thrID)
+		}
+		archived = archived || (l.Kind == memops.StoreRecordArchiveEntry && l.Key == thrID)
+	}
+	if !archived {
+		t.Errorf("sealed day %s holds no archive entry for %s", day.Date, thrID)
 	}
 }
 

@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"mempro/internal/curator"
+	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/model"
@@ -194,8 +196,8 @@ func TestClosure_DecayedThreadClosesResolved(t *testing.T) {
 		want      string // projected anchors
 	}{
 		{"thin", []string{"alpha", "beta", "gamma", "delta"}, 1, "alpha,beta,delta,gamma"},
-		{"anchor-rich", []string{"a", "b", "c", "d", "e", "f"}, 1, "a,b,c,d,e,f"},
-		{"long-engaged", []string{"a", "b"}, 15, "a,b"},
+		{"anchor-rich", []string{"aaa", "bbb", "ccc", "ddd", "eee", "fff"}, 1, "aaa,bbb,ccc,ddd,eee,fff"},
+		{"long-engaged", []string{"aaa", "bbb"}, 15, "aaa,bbb"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -239,6 +241,36 @@ func TestClosure_DecayedThreadClosesResolved(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestClosureBoundsSummary: a 300-byte summary draft of 3-byte runes is
+// written as a valid UTF-8 prefix of the draft no longer than
+// spine.entry-max-chars bytes. Fails on a byte cut mid-rune or no cut.
+func TestClosureBoundsSummary(t *testing.T) {
+	home, meta := newTestHome(t)
+	seedClosureThread(t, home, meta.ID, "thr_1", memops.ThreadActive, 1, "")
+	draft := strings.Repeat("€", 100)
+
+	state := NewState(home.ops, meta, model.NewScriptedMock(nil))
+	pinClock(t, time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC))
+	state.TurnNumber = 1 + DecayTurns
+	state.Curator = stubCurator{summary: draft}
+	if err := surfaceClosureCandidates(context.Background(), state); err != nil {
+		t.Fatalf("surfaceClosureCandidates: %v", err)
+	}
+
+	rec, found, err := state.Ops.FindThread(context.Background(), "thr_1")
+	if err != nil || !found {
+		t.Fatalf("FindThread thr_1: found=%v err=%v", found, err)
+	}
+	if rec.State != memops.ThreadResolved {
+		t.Fatalf("spine state = %q, want resolved", rec.State)
+	}
+	got := rec.Summary
+	if len(got) > directive.DefaultEntryMaxChars || !utf8.ValidString(got) || !strings.HasPrefix(draft, got) || got == "" {
+		t.Errorf("summary = %d bytes %q; want a non-empty valid UTF-8 prefix of the draft of at most %d bytes",
+			len(got), got, directive.DefaultEntryMaxChars)
 	}
 }
 

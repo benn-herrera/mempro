@@ -104,7 +104,9 @@ Not built: refusing to open on missing or corrupt permanent history (SPEC §4.5.
 reads no history table, and `PRAGMA integrity_check` runs only in `Verify`.
 
 **Day rollover** (SPEC §4.5.8 (5)). Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
-unsealed, and writes one `store.day-sealed` line per sealed day.
+unsealed, and writes one `store.day-sealed` line per sealed day. The writers — `serve`, `index rebuild` and
+`archive recover` — poll at open, after `Reconcile` and before their own work, so their writes never seal into
+the pending day (`cmd/main.go`). Each turn polls again before it opens, for a service run that crosses midnight.
 
 The seal is anchored on the store's committed turns:
 - the store records a commit day, read from `internal/clock`, at `Init` and at each

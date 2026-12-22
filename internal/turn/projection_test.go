@@ -181,13 +181,13 @@ func TestProjectAnchorsSupersededReentry(t *testing.T) {
 // no rank change yields changed=false (idempotent-write guard input).
 func TestProjectAnchorsChangedFlag(t *testing.T) {
 	syms := []memops.HistorySymbol{
-		sym("a", 5, 1),
-		sym("b", 3, 1),
+		sym("aaa", 5, 1),
+		sym("bbb", 3, 1),
 	}
 	// First projection: prior is empty, so changed=true.
 	_, updated, changed := ProjectAnchors(syms, 8, 1)
 	if !changed {
-		t.Fatalf("first projection: changed=false, want true (empty→{a,b})")
+		t.Fatalf("first projection: changed=false, want true (empty→{aaa,bbb})")
 	}
 	// Second projection over the now-latched symbols, same ranks: no set
 	// change → changed=false.
@@ -208,6 +208,25 @@ func TestProjectAnchorsB11Class(t *testing.T) {
 	anchors, _, _ := ProjectAnchors(syms, 1, 3)
 	if len(anchors) != 1 || anchors[0] != "internal/turn/history.go" {
 		t.Errorf("B11 class should win the single slot: got %v", anchors)
+	}
+}
+
+// TestProjectAnchorsSkipsOutOfBoundSymbols: a top-ranked symbol longer than
+// the anchor length `mempro verify` accepts is not projected, and the
+// next-ranked symbol takes its slot. Fails on a projection that truncates
+// the symbol instead.
+func TestProjectAnchorsSkipsOutOfBoundSymbols(t *testing.T) {
+	long := "internal/scenarios/simulation/fixtures/workload/longer_name_x.go" // 64 bytes
+	if len(long) != 64 {
+		t.Fatalf("fixture path is %d bytes, want 64", len(long))
+	}
+	syms := []memops.HistorySymbol{
+		{Raw: long, Normalized: long, FirstSeenTurn: 1, Count: 9, Source: memops.SourceModel},
+		sym("next", 1, 1),
+	}
+	anchors, _, _ := ProjectAnchors(syms, 1, 3)
+	if len(anchors) != 1 || anchors[0] != "next" {
+		t.Errorf("anchors = %q, want [next]: the 64-byte path is outside the anchor length bound", anchors)
 	}
 }
 

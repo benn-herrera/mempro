@@ -20,8 +20,9 @@ import (
 //     descending (newest first);
 //   - then Normalized ascending as a stable final tiebreak.
 //
-// Candidacy is current salience, not lifecycle: ALL retained symbols —
-// active and superseded alike — compete on rank for the top-max slots.
+// Candidacy is current salience, not lifecycle: ALL retained symbols within
+// the anchor length bounds (memops.AnchorLengthInBounds) — active and
+// superseded alike — compete on rank for the top-max slots.
 // "Superseded" is a descriptive / eviction-priority label, never a
 // candidacy gate.
 //
@@ -76,9 +77,13 @@ func ProjectAnchors(syms []memops.HistorySymbol, max, turn int) (anchors []strin
 	// re-ranks into the top-max, is re-admitted by the transition logic below
 	// (flipped back to active). Reappearance is therefore EMERGENT from
 	// current-salience ranking, not a special "return to active" pathway.
+	// A symbol outside the anchor length bounds is never a candidate, so the
+	// next-ranked symbol takes its slot.
 	candidates := make([]int, 0, len(updated))
 	for i := range updated {
-		candidates = append(candidates, i)
+		if memops.AnchorLengthInBounds(updated[i].Normalized) {
+			candidates = append(candidates, i)
+		}
 	}
 	top := topRanked(updated, candidates, max)
 
@@ -86,9 +91,6 @@ func ProjectAnchors(syms []memops.HistorySymbol, max, turn int) (anchors []strin
 	inProjection := make(map[int]struct{}, len(top))
 	anchors = make([]string, 0, len(top))
 	for _, i := range top {
-		if updated[i].Normalized == "" {
-			continue
-		}
 		inProjection[i] = struct{}{}
 		anchors = append(anchors, updated[i].Normalized)
 	}

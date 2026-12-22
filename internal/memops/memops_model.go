@@ -238,6 +238,20 @@ const DefaultProjectID = "prj_default"
 // is not final.
 const AnchorProjectionMax = 8
 
+// AnchorMinBytes and AnchorMaxBytes bound an anchor's length in bytes: the
+// projection never emits an anchor outside them, and `mempro verify`
+// rejects one.
+const (
+	AnchorMinBytes = 3
+	AnchorMaxBytes = 50
+)
+
+// AnchorLengthInBounds reports whether a's length lies within
+// [AnchorMinBytes, AnchorMaxBytes].
+func AnchorLengthInBounds(a string) bool {
+	return len(a) >= AnchorMinBytes && len(a) <= AnchorMaxBytes
+}
+
 // ProjectMeta is the canonical project metadata record; the storage key is
 // ID, the display label is Name.
 type ProjectMeta struct {
