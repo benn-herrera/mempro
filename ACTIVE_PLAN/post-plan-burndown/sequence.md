@@ -1,7 +1,7 @@
 # Sequence
 
-- **Two lanes.** The document lane runs B1, then B2 and B3, then B4. The code lane runs B5 through
-  B21 in that order, one at a time: every code item's done-line runs `just test`, which after B18
+- **Two lanes.** The document lane runs B1, then B2 and B3, then B4. The code lane runs B5, B6, B5a,
+  then B7 through B21, in that order, one at a time: every code item's done-line runs `just test`, which after B18
   runs the Go, plugin and Python suites, so two code items share a build. The code lane starts after
   cold read 1. Up to the concurrent-dispatch cap of 4 (`git grep -n -F 'concurrent dispatches:' --
   '*CONVENTIONS*'` → no output: the default).

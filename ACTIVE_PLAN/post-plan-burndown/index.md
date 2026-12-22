@@ -1,9 +1,10 @@
 # Post-plan burndown
 
-The items B1–B21 are drafted from `ACTIVE_PLAN_REVIEW.md` and cite its entry IDs (PR-nn); its
-"Settled" section and each entry's "Settled" line are implemented as written and not reopened.
-Facts in the items are at commit `2a64e0c`, whose code is `55c84bd`'s
-(`git diff --stat 55c84bd..2a64e0c -- cmd internal opencode-plugin tools justfile` → no output).
+The items B1–B21 and B5a are drafted from `ACTIVE_PLAN_REVIEW.md` and cite its entry IDs (PR-nn);
+its "Settled" section and each entry's "Settled" line are implemented as written and not reopened.
+Facts in B1–B21 are at commit `2a64e0c`, whose code is `55c84bd`'s
+(`git diff --stat 55c84bd..2a64e0c -- cmd internal opencode-plugin tools justfile` → no output);
+B5a's are at `fb6a440`, B5's landing.
 
 Contents:
 
@@ -18,6 +19,7 @@ Contents:
 - [B3 ARCHITECTURE, CONVENTIONS and ROADMAP against the repository](b3-architecture-conventions-and-roadmap-against-the-repository.md)
 - [B4 SPEC states crash outcomes, not the mechanism that meets them](b4-spec-states-crash-outcomes-not-the-mechanism-that-meets-them.md)
 - [B5 The memory service answers only its plugin](b5-the-memory-service-answers-only-its-plugin.md)
+- [B5a The host-channel routes answer only the plugin](b5a-the-host-channel-routes-answer-only-the-plugin.md)
 - [B6 One writer: a store lock for `serve` and the writing verbs; read verbs open read-only](b6-one-writer-a-store-lock-for-serve-and-the-writing-verbs-read-verbs-open-read-only.md)
 - [B7 The day rollover runs at open; anchors and summaries are bounded where they are written](b7-the-day-rollover-runs-at-open-anchors-and-summaries-are-bounded-where-they-are-written.md)
 - [B8 Life events come from committed store state, inside the seal](b8-life-events-come-from-committed-store-state-inside-the-seal.md)

@@ -37,4 +37,4 @@
 | B19 | dispatchable | expert | persistent |  |  |
 | B20 | dispatchable | expert | persistent |  |  |
 | B21 | dispatchable | expert | shipped |  |  |
-| B5a | drafted | mechanical | shipped |  | awaiting prompt-engineer review of its text |
+| B5a | dispatchable | mechanical | shipped |  |  |
