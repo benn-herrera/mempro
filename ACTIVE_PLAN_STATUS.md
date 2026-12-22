@@ -18,10 +18,10 @@
 | D1 | landed | expert | persistent | a6b476bc8e168fb90 |  |
 | B1 | landed | expert | persistent | a1919270f6f4a319b |  |
 | B2 | landed | expert | persistent | aac0a13e5c3aaa3c2 |  |
-| B3 | in progress | expert | persistent |  |  |
+| B3 | landed | expert | persistent | a7dad4ffda63c5222 |  |
 | B4 | dispatchable | expert | persistent |  |  |
 | B5 | landed | expert | shipped | ad20c464a4416e6ff |  |
-| B6 | in progress | expert | shipped |  |  |
+| B6 | in progress | expert | shipped | a7f7a810c5c2d6905 |  |
 | B7 | dispatchable | expert | shipped |  |  |
 | B8 | dispatchable | expert | shipped |  |  |
 | B9 | dispatchable | mechanical | shipped |  |  |
@@ -37,3 +37,4 @@
 | B19 | dispatchable | expert | persistent |  |  |
 | B20 | dispatchable | expert | persistent |  |  |
 | B21 | dispatchable | expert | shipped |  |  |
+| B5a | drafted | mechanical | shipped |  | awaiting prompt-engineer review of its text |
