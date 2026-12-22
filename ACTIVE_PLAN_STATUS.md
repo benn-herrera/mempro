@@ -31,8 +31,8 @@
 | B13 | landed | expert | shipped | ae0887618328f6725 |  |
 | B14 | landed | expert | shipped | a647fd88ada1cb955 |  |
 | B15 | landed | expert | shipped | a194cb9bc3b7990de |  |
-| B16 | in progress | expert | persistent |  |  |
-| B17 | dispatchable | expert | persistent |  |  |
+| B16 | landed | expert | persistent | a8b999c02019712d6 |  |
+| B17 | in progress | expert | persistent |  |  |
 | B18 | dispatchable | mechanical | persistent |  |  |
 | B19 | dispatchable | expert | persistent |  |  |
 | B20 | dispatchable | expert | persistent |  |  |
