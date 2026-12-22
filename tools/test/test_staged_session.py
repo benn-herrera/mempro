@@ -68,6 +68,11 @@ class StageForTest(TempStage):
             with self.assertRaisesRegex(ss.StageError, "MEMPRO_STAGE_ROOT"):
                 ss.stage_for("stage")
 
+    def test_relative_root_raises_naming_variable(self) -> None:
+        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": "mempro-test"}):
+            with self.assertRaisesRegex(ss.StageError, "MEMPRO_STAGE_ROOT.*absolute"):
+                ss.stage_for("stage")
+
 
 class ProbeTurnTest(TempStage):
     def setUp(self) -> None:

@@ -114,6 +114,10 @@ def stage_for(name: str) -> Stage:
     root = os.environ.get("MEMPRO_STAGE_ROOT")
     if not root:
         raise StageError("MEMPRO_STAGE_ROOT is unset or empty; run through the justfile's recipes, which set it")
+    if not Path(root).is_absolute():
+        raise StageError(
+            f"MEMPRO_STAGE_ROOT '{root}' must be an absolute path; run through the justfile's recipes, which set it"
+        )
     stage = Stage(Path(root) / name)
     if not stage.root.is_dir():
         raise StageError(f"no stage at {stage.root}; run `just stage-integration-test {name}`")
