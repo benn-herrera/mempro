@@ -14,6 +14,7 @@ import plugin, {
   type ForwardedEvent,
   type ModelLimits,
   parseComposeAnswer,
+  parseSessionStatus,
   type PostResult as Result,
   promptBody,
   retryUnanswered,
@@ -231,13 +232,46 @@ describe("compose limit", () => {
     expect(composeLimit({ context: 400_000, input: 300_000, output: 64_000 })).toEqual({ context: 300_000, output: 64_000 })
   })
 
-  test("a window of 16000 or less is sent whole", () => {
+  test("a model with no input limit sends its context window", () => {
     expect(composeLimit({ context: 16_000, output: 4_000 })).toEqual({ context: 16_000, output: 4_000 })
   })
 
   test("a model opencode does not list sends no limits", () => {
     expect(composeLimit(undefined)).toEqual({})
   })
+})
+
+describe("session-status answer checks", () => {
+  test("a well-formed answer decodes", () => {
+    expect(parseSessionStatus({ turnsSinceMark: 8, turnMessageID: "msg_1" })).toEqual({ turnsSinceMark: 8, turnMessageID: "msg_1" })
+  })
+
+  const malformed: [string, Record<string, unknown>][] = [
+    ["`turnsSinceMark` a string", { turnsSinceMark: "8", turnMessageID: "" }],
+    ["`turnsSinceMark` not an integer", { turnsSinceMark: 8.5, turnMessageID: "" }],
+    ["no `turnMessageID`", { turnsSinceMark: 8 }],
+  ]
+  for (const [what, answer] of malformed) {
+    test(`refuses ${what}`, () => expect(parseSessionStatus(answer)).toBeUndefined())
+  }
+})
+
+describe("tool result sources", () => {
+  const read = () => captured("0003-tool.execute.after.json")
+  const path = "/project/src/main.go"
+
+  test("a failed read is a tool result carrying the error", () => {
+    const { result: _, ...failed } = read()
+    const body = toolBody({ ...failed, input: { path }, status: "error", error: { message: "file not found" } })
+    expect(body).toMatchObject({ source: "tool.result", text: "file not found" })
+    expect(body).not.toHaveProperty("path")
+  })
+
+  for (const tool of ["edit", "write"]) {
+    test(`${tool} is a file write of the path its input names`, () => {
+      expect(toolBody({ ...read(), tool, input: { path } })).toMatchObject({ source: "fs.write", path })
+    })
+  }
 })
 
 describe("event translation", () => {
@@ -299,6 +333,14 @@ describe("event forwarding retry", () => {
     expect(await s.run()).toBe(delivered)
     expect(s.calls()).toBe(2)
     expect(s.waits).toEqual([1_000])
+  })
+
+  test("an event unanswered four times is posted four times, then fails open", async () => {
+    const unanswered: Result = { ok: false, error: "connection refused" }
+    const s = scripted(Array<Result>(4).fill(unanswered))
+    expect(await s.run()).toBe(unanswered)
+    expect(s.calls()).toBe(4)
+    expect(s.waits).toEqual([1_000, 2_000, 4_000])
   })
 
   test("a refused event is not retried", async () => {
@@ -420,10 +462,11 @@ function fakeService(answer: (call: string, body: unknown) => Response | Promise
   return { calls, address: `127.0.0.1:${server.port}`, stop: () => server.stop(true) }
 }
 
-async function until(done: () => boolean, what: string) {
-  for (let waited = 0; !done(); waited += 5) {
-    if (waited >= 2_000) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((resolve) => setTimeout(resolve, 5))
+// Polls `done` once per event-loop turn. Its clock counts polls, not milliseconds: it waits out no timer.
+async function until(done: () => boolean, what: string, polls = 1_000_000) {
+  for (let polled = 0; !done(); polled++) {
+    if (polled >= polls) throw new Error(`no ${what} after ${polls} polls`)
+    await new Promise((resolve) => setImmediate(resolve))
   }
 }
 
@@ -563,18 +606,13 @@ describe("plugin hooks", () => {
     })
     try {
       await host.connected()
-      const turn = input.messages.slice(answer.from)
-      const tools = Object.keys(input.tools)
-      expect(tools).toContain("subagent")
+      const expected = assembleRequest(input, answer)
       await host.run("context", input)
       expect(service.calls.find((c) => c.call === "compose")?.body).toMatchObject({ limit })
-      expect(input.system).toHaveLength(1)
-      expect(input.system[0].text.endsWith(answer.workingSet)).toBe(true)
-      expect(input.messages).toHaveLength(1 + turn.length)
-      expect(input.messages[0]).toEqual({ role: "user", content: [{ type: "text", text: "earlier question" }] })
-      turn.forEach((message: unknown, i: number) => expect(input.messages[i + 1]).toBe(message))
-      expect(Object.keys(input.tools)).toEqual(tools.filter((name) => name !== "subagent"))
-      expect(input.options.maxTokens).toBe(answer.maxTokens)
+      expect(input.system).toEqual(expected.system)
+      expect(input.messages).toEqual(expected.messages)
+      expect(input.tools).toEqual(expected.tools)
+      expect(input.options.maxTokens).toBe(expected.maxTokens)
     } finally {
       await host.close()
       service.stop()
@@ -658,16 +696,20 @@ describe("plugin hooks", () => {
       m.id === undefined ? [] : [{ id: m.id, type: m.role, time: { created: 1, ...(m.role === "assistant" ? { completed: 2 } : {}) } }],
     )
 
-  // Runs the compaction hook on `input` against a service answering `session-status` with `status`.
+  // Runs the compaction hook on `input` against a service answering `session-status` with `status`, or,
+  // for "stopped", a service stopped once the plugin is connected, so the call gets no answer.
   async function compact(
     input: CompactionInput,
-    status: (body: unknown) => Response | Promise<Response>,
+    status: ((body: unknown) => Response | Promise<Response>) | "stopped",
     stored: () => Effect.Effect<readonly unknown[], Error> = () => Effect.succeed(storedOf(input)),
   ) {
-    const service = fakeService((call, body) => (call === "session-status" ? status(body) : Response.json({})))
+    const service = fakeService((call, body) =>
+      call === "session-status" && status !== "stopped" ? status(body) : Response.json({}),
+    )
     const host = await loadPlugin(service.address, { stored })
     try {
       await host.connected()
+      if (status === "stopped") await service.stop()
       return await host.exit("compaction", input)
     } finally {
       await host.close()
@@ -698,27 +740,36 @@ describe("plugin hooks", () => {
     expect(input.result?.native?.messages).toEqual([])
   })
 
-  test(
-    "a failed status call keeps everything",
-    async () => {
-      const failures: [string, () => Response | Promise<Response>][] = [
-        ["an id no input message has", unclosedAt("msg_not_in_the_input")],
-        ["a refusal", () => new Response("refused", { status: 422 })],
-        ["no answer", () => new Promise<Response>(() => {})],
-      ]
-      for (const [what, status] of failures) {
-        const input = compactionInput()
-        await compact(input, status)
-        expect({ what, summary: input.result?.summary }).toEqual({ what, summary: CHECKPOINT_SUMMARY })
-        const window = input.result?.native?.messages
-        if (!Array.isArray(window)) throw new Error(`no window in the compaction's result on ${what}`)
-        expect(window).toHaveLength(input.messages.length)
-        input.messages.forEach((message, i) => expect(window[i]).toBe(message))
-      }
-    },
-    // The no-answer case waits out the plugin's 10 s call timeout.
-    20_000,
-  )
+  test("a failed status call keeps everything", async () => {
+    const failures: [string, Parameters<typeof compact>[1]][] = [
+      ["an id no input message has", unclosedAt("msg_not_in_the_input")],
+      ["a refusal", () => new Response("refused", { status: 422 })],
+      ["no answer", "stopped"],
+    ]
+    for (const [what, status] of failures) {
+      const input = compactionInput()
+      await compact(input, status)
+      expect({ what, summary: input.result?.summary }).toEqual({ what, summary: CHECKPOINT_SUMMARY })
+      const window = input.result?.native?.messages
+      if (!Array.isArray(window)) throw new Error(`no window in the compaction's result on ${what}`)
+      expect(window).toHaveLength(input.messages.length)
+      input.messages.forEach((message, i) => expect(window[i]).toBe(message))
+    }
+  })
+
+  // A refused foreground compaction fails the turn, so a background summary whose stored messages
+  // cannot be read is answered like any other compaction.
+  test("unreadable stored messages: the hook answers with the window", async () => {
+    const input = compactionInput()
+    const exit = await compact(input, unclosedAt(input.messages[0]?.id ?? ""), () =>
+      Effect.fail(new Error("session store unavailable")),
+    )
+    expect(Exit.isSuccess(exit)).toBe(true)
+    const window = input.result?.native?.messages
+    if (!Array.isArray(window)) throw new Error("no window in the compaction's result")
+    expect(window).toHaveLength(input.messages.length)
+    input.messages.forEach((message, i) => expect(window[i]).toBe(message))
+  })
 
   test("a background summary is refused", async () => {
     const input = compactionInput()

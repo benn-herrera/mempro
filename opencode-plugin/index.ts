@@ -201,7 +201,7 @@ interface SessionStatus {
   readonly turnMessageID: string
 }
 
-function parseSessionStatus(body: unknown): SessionStatus | undefined {
+export function parseSessionStatus(body: unknown): SessionStatus | undefined {
   if (!isRecord(body)) return undefined
   const { turnsSinceMark, turnMessageID } = body
   if (typeof turnsSinceMark !== "number" || !Number.isInteger(turnsSinceMark) || turnsSinceMark < 0) return undefined
@@ -419,8 +419,8 @@ export function retryUnanswered<E, R>(
 export type ConnectionEnd = "unanswered" | "refused" | "conflict"
 
 // Posts `connect` until it is answered and hands the answer to `connected`, which runs for as long as
-// the connection holds. A connect that gets no answer, or an answer that does not decode, is re-posted
-// after a wait that doubles; a connection that ends sends the loop back to `connect`, after 60 s where
+// the connection holds. A connect that gets no answer, is refused, or gets an answer that does not decode
+// is re-posted after a wait that doubles; a connection that ends sends the loop back to `connect`, after 60 s where
 // the service refused the host channel.
 export function runConnectLoop<E, R>(
   connect: Effect.Effect<PostResult, E, R>,
@@ -712,7 +712,9 @@ const plugin: Plugin.Plugin = {
             status !== undefined && status.turnsSinceMark >= CHECKPOINT_CADENCE
               ? ctx.session.compact({ sessionID: input.sessionID }).pipe(
                   Effect.asVoid,
-                  Effect.catchCause((cause) => failedOpen("session-status", `compact: ${Cause.pretty(cause)}`)),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("mempro: checkpoint compaction not enqueued", { error: Cause.pretty(cause) }),
+                  ),
                 )
               : Effect.void,
           ),
