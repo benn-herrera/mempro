@@ -41,6 +41,7 @@ func Run(t *testing.T, b Backend) {
 	t.Run("ThreadReadsBackAsWritten", func(t *testing.T) { threadReadsBackAsWritten(t, b) })
 	t.Run("ExcerptOrder", func(t *testing.T) { excerptOrder(t, b) })
 	t.Run("ThreadIDsAcrossProjects", func(t *testing.T) { threadIDsAcrossProjects(t, b) })
+	t.Run("ThreadIDNotReusedAfterArchival", func(t *testing.T) { threadIDNotReusedAfterArchival(t, b) })
 	t.Run("TrackedContentAndDiffs", func(t *testing.T) { trackedContentAndDiffs(t, b) })
 	t.Run("DirectivesReadBack", func(t *testing.T) { directivesReadBack(t, b) })
 	t.Run("ArchiveAndRestore", func(t *testing.T) { archiveAndRestore(t, b) })
@@ -198,6 +199,27 @@ func threadIDsAcrossProjects(t *testing.T, b Backend) {
 	}
 	if want := slices.Sorted(slices.Values(created)); !slices.Equal(listed, want) {
 		t.Errorf("ListThreads order: got %v, want %v", listed, want)
+	}
+}
+
+// threadIDNotReusedAfterArchival: archiving the highest-numbered thread
+// does not free its id; NextThreadID returns neither seeded id. Fails on a
+// maximum taken over the live registry alone.
+func threadIDNotReusedAfterArchival(t *testing.T, b Backend) {
+	pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	first := SeedThread(t, ops, projects[0], "kept").Spine.ID
+	second := SeedThread(t, ops, projects[0], "archived").Spine.ID
+	if _, err := ops.ArchiveThreads(ctx, []string{second}); err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	next, err := ops.NextThreadID(ctx)
+	if err != nil {
+		t.Fatalf("NextThreadID: %v", err)
+	}
+	if next == first || next == second {
+		t.Errorf("NextThreadID %s reuses an id of %s, %s", next, first, second)
 	}
 }
 

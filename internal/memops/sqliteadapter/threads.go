@@ -291,13 +291,18 @@ func (a *Adapter) ListThreads(ctx context.Context, filter memops.ThreadFilter) (
 	return out, nil
 }
 
-// NextThreadID returns the next thread id across every project.
+// NextThreadID returns the next thread id across every project, one past the
+// highest id in the registry and the archive together.
 func (a *Adapter) NextThreadID(ctx context.Context) (string, error) {
 	recs, err := a.ListThreads(ctx, memops.ThreadFilter{})
 	if err != nil {
 		return "", err
 	}
-	return memops.NextThreadID(recs), nil
+	archived, err := a.ListArchivedThreads(ctx)
+	if err != nil {
+		return "", err
+	}
+	return memops.NextThreadID(recs, archived), nil
 }
 
 // RecordRecallFire increments the thread's recall fires in its registry

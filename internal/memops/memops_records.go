@@ -26,13 +26,19 @@ func DayStart(day int) time.Time {
 }
 
 // NextThreadID returns the next available thr_<n> id for a registry in the
-// given state — max(existing n) + 1, or "thr_1" if records is empty. Records
-// whose ID does not match ThreadIDPattern are ignored when computing the
-// maximum, so an older or hand-edited state never yields a colliding ID.
-func NextThreadID(records []SpineRecord) string {
+// given state — max(existing n) + 1 over the registry and the archive entries
+// together, or "thr_1" if both are empty. Ids that do not match
+// ThreadIDPattern are ignored when computing the maximum, so an older or
+// hand-edited state never yields a colliding ID.
+func NextThreadID(records []SpineRecord, archived []ArchiveEntry) string {
 	max := 0
 	for _, r := range records {
 		if n, ok := parseSerialID(r.ID, "thr_"); ok && n > max {
+			max = n
+		}
+	}
+	for _, e := range archived {
+		if n, ok := parseSerialID(e.ThrID, "thr_"); ok && n > max {
 			max = n
 		}
 	}
