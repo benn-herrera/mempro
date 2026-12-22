@@ -15,4 +15,25 @@
 | R11 | landed | expert | transient | ae4e223d8e8223e04 |  |
 | R12 | landed | expert | transient | a46a0510a0085bc32 |  |
 | R13 | landed | expert | transient | ac2ec638196ef7c5a |  |
-| D1 | in progress | expert | persistent |  |  |
+| D1 | landed | expert | persistent | a6b476bc8e168fb90 |  |
+| B1 | dispatchable | expert | persistent |  |  |
+| B2 | dispatchable | expert | persistent |  |  |
+| B3 | dispatchable | expert | persistent |  |  |
+| B4 | dispatchable | expert | persistent |  |  |
+| B5 | dispatchable | expert | shipped |  |  |
+| B6 | dispatchable | expert | shipped |  |  |
+| B7 | dispatchable | expert | shipped |  |  |
+| B8 | dispatchable | expert | shipped |  |  |
+| B9 | dispatchable | mechanical | shipped |  |  |
+| B10 | dispatchable | expert | shipped |  |  |
+| B11 | dispatchable | expert | shipped |  |  |
+| B12 | dispatchable | expert | shipped |  |  |
+| B13 | dispatchable | expert | shipped |  |  |
+| B14 | dispatchable | expert | shipped |  |  |
+| B15 | dispatchable | expert | shipped |  |  |
+| B16 | dispatchable | expert | persistent |  |  |
+| B17 | dispatchable | expert | persistent |  |  |
+| B18 | dispatchable | mechanical | persistent |  |  |
+| B19 | dispatchable | expert | persistent |  |  |
+| B20 | dispatchable | expert | persistent |  |  |
+| B21 | dispatchable | expert | shipped |  |  |
