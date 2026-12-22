@@ -445,7 +445,7 @@ SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "
 # first on a line: an assignment after LIVE_ENV's would leave those unexported.
 LIVE_URL := env("MEMPRO_LIVE_URL", "http://reaper.local:4000/v1")
 LIVE_PROVIDER := env("MEMPRO_LIVE_PROVIDER", "reaper")
-LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-VL-Embedding-8B")
+LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-VL-Embedding-2B")
 LIVE_CHAT_MODEL := env("MEMPRO_LIVE_CHAT_MODEL", "")
 # The staged session embeds on its own provider, so query embeds do not queue
 # behind chat generation; only stage-integration-test passes these.

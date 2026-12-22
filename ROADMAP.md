@@ -554,6 +554,17 @@ calibration data keyed by embedding model, in the form of the query-instruction 
 `just recall-corpus-test`'s metrics, with the calibration figures kept there rather than in code
 comments.
 
+### Live runs start without a readiness preflight.
+A live recipe (`sim` with a live toggle, the sim rungs, `integration-test`, `recall-embed-data`,
+`recall-corpus-test`) checks at most that its endpoints answer `GET /models` before work that can
+run for hours. Nothing checks that each endpoint lists the configured model, measures what one
+request costs, or notices another job already running on the same inference host, so a run whose
+per-request cost or host contention makes it impractically slow is found only after it has run.
+One preflight step, run first by every live recipe, confirms each configured model is listed,
+times one embed and one chat request, reports whether the inference host is already serving other
+work where the host exposes that, and prints the run's estimated wall time from the measured costs
+and the run's expected request counts, before the run starts.
+
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run
@@ -572,7 +583,7 @@ option, a quick structural pass by default and the archive re-hash on request, w
 
 ### Recall does not match on images.
 Recall matches text only, so an image the user shows ("does this graph ring a bell") recalls
-nothing. The live embedding model, Qwen3-VL-Embedding-8B, embeds text and images in one space.
+nothing. The live embedding model, Qwen3-VL-Embedding-2B, embeds text and images in one space.
 Image recall needs image parts captured from opencode messages, an embed route through the host
 that carries images, and an image used as the query against all stored vectors. Open: whether the
 store keeps an image's bytes, or a reference to it plus its vector. (SPEC §3.4; ARCHITECTURE
