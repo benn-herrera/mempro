@@ -31,8 +31,8 @@ Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev
 
 - Go 1.27.3+ (`go.mod`) and [`just`](https://github.com/casey/just).
 - macOS or Linux.
-- opencode, at the release the host side follows: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Tense"
-  names it. The service accepts any version: it logs the one the plugin reports
+- opencode v2.6.6, the release the host side follows ([`ARCHITECTURE.md`](ARCHITECTURE.md)
+  "Tense"). The service accepts any version: it logs the one the plugin reports
   (`session.plugin-connected host_version=...`) and does not compare it.
   That release runs the whole demo with symbolic-only recall. Embedding recall needs opencode's
   `experimental.generate.embed` plugin route, which no release offers yet (opencode issue #62794).
@@ -40,8 +40,12 @@ Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev
   `embed-v2.6.6`, commit `32a35377da`).
 - For embedding recall: an OpenAI-compatible embeddings endpoint, configured in opencode as a
   provider whose model has `type: "embedding"`.
-- Development only: Python 3, standard library only. `just recall-madlibs` runs it, and most test
-  and sim recipes depend on that recipe. Running mempro does not need Python.
+- Development only: Python 3.12 or newer, standard library only. `just recall-madlibs` runs it,
+  and most test and sim recipes depend on that recipe (`just py-test` refuses an older Python).
+  Running mempro does not need Python.
+- Development only, by recipe: `bun` for `just plugin-test` (so `just test`); `shellcheck` for
+  `just lint-shell`; `curl`, GNU `timeout` and `tmux` for `just stage-integration-test` and the
+  `session-*` recipes (the staging script checks for them).
 
 ## Quick Start Guide
 
@@ -231,7 +235,8 @@ Each limit is tracked in [`ROADMAP.md`](ROADMAP.md).
 - Injections between turns are not carried.
 - Embedding recall does not run on released opencode.
 - A failed or aborted turn loses its prompt.
-- A service restart loses the current thread.
+- A service restart loses the in-run history and the turn counter; only the working set reloads
+  ([`ARCHITECTURE.md`](ARCHITECTURE.md) "Start order and resume").
 - The topic tag shows in opencode's output.
 - A dormant thread returning through recall has not been seen firing; the symbolic score is the
   suspected cause, and the one return seen came from the model recognizing a display line.
@@ -342,9 +347,9 @@ The table is not exhaustive: `just` alone lists every recipe with its descriptio
 - **Edit gate:** `just build` plus `just test-run <pkg> <regexp>` for the touched tests.
 - **Checkpoint gate:** `just test`: every Go package except `internal/scenarios/sim`, scoped by Go's
   test cache; `go vet` still covers the sim package. It then runs the plugin and Python suites. The simulation runs through the `sim*`
-  recipes or `just test-run ./internal/scenarios/sim`. A plan that changes anything under
-  `internal/` runs `just DURATION=1d sim-fidelity` once before its post-plan review (CONVENTIONS
-  "Sim harness gates").
+  recipes or `just test-run ./internal/scenarios/sim`. A plan other than a probe plan that changes
+  anything under `internal/` runs `just DURATION=1d sim-fidelity` once before its post-plan review
+  ([`CONVENTIONS.md`](CONVENTIONS.md) "Sim harness gates").
 - **Diagnostic:** `just test-changed` runs only the packages the working tree could affect;
   `just LIST=1 test-changed` prints the selection without running it.
 
@@ -445,8 +450,10 @@ writes" and "Storage non-negotiables".
 
 ## Third Party Acknowledgments
 
-| Package | Author / Org | License |
-|---|---|---|
-| `github.com/BurntSushi/toml` | BurntSushi | MIT |
-| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause |
-| `github.com/spf13/cobra` | Steve Francia | Apache 2.0 |
+| Package | Author / Org | License | Use |
+|---|---|---|---|
+| `github.com/BurntSushi/toml` | BurntSushi | MIT | reads `~/.config/mempro/config.toml` |
+| `modernc.org/sqlite` | The Sqlite Authors (modernc.org) | BSD-3-Clause | the memory store's SQLite backend |
+| `github.com/spf13/cobra` | Steve Francia | Apache 2.0 | the `mempro` subcommand tree |
+| `honnef.co/go/tools` (staticcheck) | Dominik Honnef | MIT | development only: `just deadcode` |
+| `effect` | Effectful Technologies | MIT | imported by the plugin; `just plugin-test` installs it for the plugin's tests |
