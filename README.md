@@ -44,9 +44,11 @@ Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev
   and most test and sim recipes depend on that recipe (`just py-test` refuses an older Python).
   Running mempro does not need Python.
 - Development only, by recipe: `bun` for `just plugin-test` (so `just test`); `shellcheck` for
-  `just lint-shell`; `git`, `curl`, GNU `timeout` and `python3` for `just stage-integration-test`
-  (the staging script checks for them); `tmux` for `just stage-tmux-up` and the `session-*`
-  recipes (nothing checks for it).
+  `just lint-shell`. A live-session stage (`just stage-integration-test`, then `just stage-tmux-up`
+  and the `session-*` recipes) runs on macOS only and needs, among others, `git`, `curl`, GNU
+  `timeout`, `python3`, `tmux`, the embed-route opencode build at `OPENCODE_MEMPRO_BIN`, and
+  reachable chat and embedding endpoints; staging or `stage-tmux-up` stops when one is missing. The
+  full list: [`tools/test/recall-session.md`](tools/test/recall-session.md) "Prerequisites".
 
 ## Quick Start Guide
 
@@ -354,8 +356,10 @@ The table is not exhaustive: `just` alone lists every recipe with its descriptio
 - **Diagnostic:** `just test-changed` runs only the packages the working tree could affect;
   `just LIST=1 test-changed` prints the selection without running it.
 
-`just stage-integration-test NAME` wipes and restages `../mempro-test/NAME/` (beside the repository) for a live,
-tmux-driven opencode session. Its variables, key files and tmux socket:
+`just stage-integration-test NAME` wipes and restages `../mempro-test/NAME/`, a directory beside the
+repository that the recipe creates and git does not track (`MEMPRO_STAGE_ROOT` overrides the
+location), for a live, tmux-driven opencode session; `just stage-tmux-down NAME` ends its tmux
+server and every process its panes started. Its variables, key files and tmux socket:
 [`tools/test/recall-session.md`](tools/test/recall-session.md).
 
 ### Sim Knobs
@@ -383,9 +387,10 @@ just sim-tokenceiling-rung                        # live inference, 1 sim-day
 | `B1X4_COMPLETENESS_DURATION` | same forms as `DURATION`; default `4d` | span of `sim-completeness-rung` |
 
 Knobs are `just` variables (`just DURATION=1d sim`; overrides go before the recipe name) or environment variables (`DURATION=1d just
-sim`). Both live toggles use the `reaper` endpoint from `internal/testsupport` (override with
-`MEMPRO_REAPER_URL`) and need a reachable `reaper.local` endpoint; a missing or unreachable endpoint is a
-hard failure, not a skip. On macOS, sim runs are wrapped in `caffeinate` and `taskpolicy` against
+sim`). Both live toggles use the endpoint the justfile's `LIVE_*` settings name (`MEMPRO_LIVE_URL`) and
+need it reachable; a missing or unreachable endpoint is a hard failure, not a skip. The embedding
+model is the justfile's `LIVE_EMBEDDING_MODEL` (override with `MEMPRO_LIVE_EMBEDDING_MODEL`); live
+inference needs `MEMPRO_LIVE_CHAT_MODEL`, which has no default. On macOS, sim runs are wrapped in `caffeinate` and `taskpolicy` against
 idle sleep and background-QoS demotion.
 
 The mock runs (`just sim` and the other mock `sim*` recipes) run without the embedder, so
