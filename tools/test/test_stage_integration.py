@@ -49,14 +49,36 @@ ABSENT = """{
 """
 
 
-class DeclareEmbeddingProviderTest(unittest.TestCase):
+class ScratchTest(unittest.TestCase):
     def setUp(self) -> None:
         SCRATCH.mkdir(exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
-        self.fixture = Path(self.tmp.name) / "opencode.jsonc"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+
+class StageTreeTest(ScratchTest):
+    def test_directory_without_env_sh_is_refused_and_left_in_place(self) -> None:
+        # Fails on an unguarded rm -rf.
+        stage = Path(self.tmp.name) / "not-a-stage"
+        stage.mkdir()
+        kept = stage / "kept.txt"
+        kept.write_text("kept\n", encoding="utf-8")
+        # HOME under scratch: an unguarded stage_tree would copy HOME's opencode config.
+        result = subprocess.run(
+            ["bash", "-c", '. "$1"; stage_tree "$2"', "bash", str(SCRIPT), str(stage)],
+            env={**os.environ, "HOME": self.tmp.name},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(stage), result.stderr)
+        self.assertEqual(kept.read_text(encoding="utf-8"), "kept\n")
+
+
+class DeclareEmbeddingProviderTest(ScratchTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.fixture = Path(self.tmp.name) / "opencode.jsonc"
 
     def declare(self, text: str) -> subprocess.CompletedProcess:
         self.fixture.write_text(text, encoding="utf-8")

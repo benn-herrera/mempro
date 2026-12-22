@@ -434,8 +434,13 @@ SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "
 # The live endpoint's settings, each overridable from the environment. There
 # is no default chat model: a live test that needs one fails naming
 # MEMPRO_LIVE_CHAT_MODEL until it is set. LIVE_ENV is the environment
-# prefix every live-test command line carries; the API key is read from its
-# file when the command runs, so the echoed line shows the file, not the key.
+# prefix every live-test command line carries.
+#
+# A provider's API key is the file ~/.api_keys/<provider>.key, read when the
+# command runs, so the echoed line shows the file, not the key. Each read is a
+# standalone assignment, which takes cat's exit status: a missing file stops
+# the line, cat naming the file, before its command runs. A key read goes
+# first on a line: an assignment after LIVE_ENV's would leave those unexported.
 LIVE_URL := env("MEMPRO_LIVE_URL", "http://reaper.local:4000/v1")
 LIVE_PROVIDER := env("MEMPRO_LIVE_PROVIDER", "reaper")
 LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-Embedding-8B")
@@ -444,7 +449,11 @@ LIVE_CHAT_MODEL := env("MEMPRO_LIVE_CHAT_MODEL", "")
 # behind chat generation; only stage-integration-test passes these.
 LIVE_EMBEDDING_PROVIDER := env("MEMPRO_LIVE_EMBEDDING_PROVIDER", "imp")
 LIVE_EMBEDDING_URL := env("MEMPRO_LIVE_EMBEDDING_URL", "http://imp.local:4000/v1")
-LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat $HOME/.api_keys/reaper.key)"' \
+API_KEY_DIR := '"${HOME}/.api_keys/"'
+LIVE_EMBEDDING_KEY_READ := 'MEMPRO_LIVE_EMBEDDING_API_KEY="$(cat ' + API_KEY_DIR + quote(LIVE_EMBEDDING_PROVIDER + ".key") + ')"' \
+    + ' && export MEMPRO_LIVE_EMBEDDING_API_KEY &&'
+LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat ' + API_KEY_DIR + quote(LIVE_PROVIDER + ".key") + ')"' \
+    + ' && export MEMPRO_LIVE_API_KEY &&' \
     + ' MEMPRO_LIVE_URL=' + quote(LIVE_URL) \
     + ' MEMPRO_LIVE_PROVIDER=' + quote(LIVE_PROVIDER) \
     + ' MEMPRO_LIVE_EMBEDDING_MODEL=' + quote(LIVE_EMBEDDING_MODEL) \
@@ -567,8 +576,7 @@ recall-returns-evicted-thread: build
 # Not part of `just test`.
 [doc("Stage a contained opencode + mempro environment under .devpro-temp/NAME/ for a tmux-driven live session")]
 stage-integration-test NAME: build
-    {{ LIVE_ENV }} \
-      {{ 'MEMPRO_LIVE_EMBEDDING_API_KEY="$(cat "$HOME/.api_keys/"' + quote(LIVE_EMBEDDING_PROVIDER + ".key") + ')"' }} \
+    {{ LIVE_EMBEDDING_KEY_READ }} {{ LIVE_ENV }} \
       MEMPRO_LIVE_EMBEDDING_PROVIDER={{ quote(LIVE_EMBEDDING_PROVIDER) }} \
       MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
       tools/test/stage-integration-test.sh {{ quote(NAME) }}
@@ -582,6 +590,10 @@ stage-tmux-up NAME:
     set -euo pipefail
     stage={{ quote(justfile_directory() / ".devpro-temp" / NAME) }}
     name={{ quote(NAME) }}
+    if [[ "$(uname -s)" != Darwin ]]; then
+      printf 'stage-tmux-up: macOS only: it launches tmux through Terminal (open, osascript) for its Local Network permission\n' >&2
+      exit 1
+    fi
     if [[ ! -x "${stage}/tmux-up.command" ]]; then
       printf 'stage-tmux-up: %s/tmux-up.command missing; run just stage-integration-test %s\n' "${stage}" "${name}" >&2
       exit 1
@@ -654,7 +666,7 @@ session-wait-turn NAME *ARGS:
 session-wait-ready NAME *ARGS:
     @{{ STAGED_SESSION }} wait-ready "$@"
 
-# Wait for THREAD's vectors to be written after the newest turn's close; exit 1 on an index error.
+# Wait for a recall.indexed line for THREAD after the newest turn's close; exit 1 on an index error.
 [positional-arguments]
 session-wait-embedded NAME *ARGS:
     @{{ STAGED_SESSION }} wait-embedded "$@"
@@ -684,6 +696,20 @@ session-recall-prompt ID:
 session-recall-begin-turn NAME ID:
     @{{ RECALL_SESSION }} begin-turn "$@"
 
+# The tui window is checked before the ledger entry is recorded, so a missing window
+# leaves no entry for a prompt never sent. The text goes literally; Enter is a separate key.
+[doc("Record a recall-session prompt's ledger entry and send its exact text, then Enter, to stage NAME's tui window")]
+session-recall-send NAME ID:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name={{ quote(NAME) }}
+    # Exact-match target: display-message would fall back to the current pane, list-panes fails.
+    tui="=${name}:=tui"
+    tmux -L "${name}" list-panes -t "${tui}" < /dev/null > /dev/null
+    text="$({{ RECALL_SESSION }} begin-turn "${name}" {{ quote(ID) }})"
+    tmux -L "${name}" send-keys -t "${tui}" -l -- "${text}"
+    tmux -L "${name}" send-keys -t "${tui}" Enter
+
 # Whether a problem's files moved from project/<dir> to retired/<slug>/; exit 1 if not.
 [positional-arguments]
 session-recall-retire-check NAME PROBLEM:
@@ -697,6 +723,10 @@ session-grade-recall NAME:
 # The Python tests for the scripts under tools/test/ (stdlib unittest).
 py-test python="python3":
     PYTHONPATH=. {{ python }} -m unittest discover -s tools/test -p 'test_*.py'
+
+# Lint the shell scripts under tools/test/ with shellcheck.
+lint-shell:
+    shellcheck tools/test/*.sh
 
 # Remove the compiled binary.
 clean:
