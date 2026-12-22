@@ -2,8 +2,10 @@ package measure
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -225,6 +227,84 @@ func TestProcessJob_MissingPriorFallsBack(t *testing.T) {
 	// the builder directly).
 	if got := s.priorChunkVectors("thr_absent"); len(got) != 0 {
 		t.Errorf("absent prior should yield no reuse, got %d entries", len(got))
+	}
+}
+
+// logRecorder captures the event-log lines a Service writes, in order.
+type logRecorder struct {
+	memops.MemoryOps
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *logRecorder) Log(ctx context.Context, category, action, details string) error {
+	r.mu.Lock()
+	r.lines = append(r.lines, category+"."+action+" "+details)
+	r.mu.Unlock()
+	return r.MemoryOps.Log(ctx, category, action, details)
+}
+
+func (r *logRecorder) count(event string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, l := range r.lines {
+		if strings.HasPrefix(l, event+" ") {
+			n++
+		}
+	}
+	return n
+}
+
+// writeProbeCache notes, at the cache write, how many recall.indexed lines
+// were already logged. Only Write is reached by processJob.
+type writeProbeCache struct {
+	vectorCache
+	log           *logRecorder
+	indexedBefore int
+}
+
+func (c *writeProbeCache) Write(context.Context, cacheEntry) error {
+	c.indexedBefore = c.log.count("recall.indexed")
+	return nil
+}
+
+type failingEmbedder struct{}
+
+func (failingEmbedder) Embed(context.Context, []string) ([][]float64, error) {
+	return nil, errors.New("embedding unavailable")
+}
+
+// TestFlushLogsIndexed: a completed flush logs one recall.indexed line for
+// its thread, after the cache write; a failed embed logs none.
+func TestFlushLogsIndexed(t *testing.T) {
+	tests := []struct {
+		name string
+		emb  model.Embedder
+		want int
+	}{
+		{"completed flush", model.NewMockEmbedder(), 1},
+		{"failed embed", failingEmbedder{}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, ops := flushHome(t, tt.emb, map[int]string{1: "quasar redshift"})
+			rec := &logRecorder{MemoryOps: ops}
+			cache := &writeProbeCache{log: rec}
+			s.ops, s.cache = rec, cache
+
+			s.processJob(context.Background(), indexJob{threadID: "thr_1", dispatchTurncount: 1})
+
+			if got := rec.count("recall.indexed"); got != tt.want {
+				t.Fatalf("recall.indexed lines = %d, want %d; log: %q", got, tt.want, rec.lines)
+			}
+			if tt.want > 0 && !slices.Contains(rec.lines, "recall.indexed thr=thr_1") {
+				t.Errorf("recall.indexed does not name thr=thr_1; log: %q", rec.lines)
+			}
+			if cache.indexedBefore != 0 {
+				t.Errorf("recall.indexed was logged before the cache write")
+			}
+		})
 	}
 }
 

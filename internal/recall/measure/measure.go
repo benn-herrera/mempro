@@ -849,8 +849,10 @@ func (s *Service) processJob(ctx context.Context, job indexJob) {
 			chunkHashes: chunkHashes,
 		}); err != nil {
 			_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", fmt.Sprintf("cache %s: %v", job.threadID, err))
+			return
 		}
 	}
+	_ = s.ops.Log(ctx, memops.LogCategoryRecall, "indexed", "thr="+job.threadID)
 }
 
 // chunkReusePartition is the shared reuse/re-embed projection for a thread's
