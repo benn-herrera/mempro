@@ -60,9 +60,9 @@ Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
 
 1. Run `MEMPRO_LIVE_CHAT_MODEL=Ornith-1.5-122B just stage-integration-test recall-test < /dev/null > .devpro-temp/recall-session-stage.log 2>&1`.
    If it exits non-zero, quote the log's error line (a `stage-integration-test:` line, or `cat`
-   naming a missing key file) and stop.
+   naming a missing key file) and go to section 7.
 2. Run `just stage-tmux-up recall-test`. If it exits non-zero, quote its `stage-tmux-up:` line and
-   stop. It starts a tmux server on its own socket, `recall-test`. Every tmux tool call takes
+   go to section 7. It starts a tmux server on its own socket, `recall-test`. Every tmux tool call takes
    socket name `recall-test` (the shell form is `tmux -L recall-test`); the default socket is a
    different server. Confirm that tmux session `recall-test` exists on that socket.
 3. Name the session's first window `relay`. Run `. ../env.sh`, then `capture-relay`, and wait for
@@ -73,7 +73,7 @@ Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
    backgrounded `mempro-serve` leaves `bin/mempro serve` running.
 5. Create a window `tui` in `project/`. Run `. ../env.sh`, then `opencode-mempro`.
 6. Run `just session-wait-ready recall-test --run 1` backgrounded. A non-zero exit is a **setup**
-   failure: quote its output and stop.
+   failure: quote its output and go to section 7.
 
 ### 2. Problems and rollover
 

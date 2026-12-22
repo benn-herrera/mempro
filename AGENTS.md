@@ -184,18 +184,18 @@ changes cannot be seen at its source or corrected there.
 
  <!-- ^^^-devpro do not edit at or between marker lines. devpro-^^^ -->
 
+Must-see:
+
+- Each PROJECT_DOCS/ subtree entry point has a "Must-see:" section for critical content before any H2 or 'Contents:'
+- It is a bullet list with at most 1 level of nesting. Each (sub)bullet is one line with a max of 120 characters
+- It is aggressively curated with a cap at 20 lines – over-limit entries are re-homed or removed. It may be empty
+
 ## Live-session stages
 
 The one exception to *Scratch space*: a live-session stage and the project it stages go in
 `../mempro-test/`, the directory beside the repository (the justfile's `STAGE_ROOT`), so that no
 instruction or opencode configuration file of the repository's lies above a stage. All other
 scratch stays in `.devpro-temp/`.
-
-Must-see:
-
-- Each PROJECT_DOCS/ subtree entry point has a "Must-see:" section for critical content before any H2 or 'Contents:'
-- It is a bullet list with at most 1 level of nesting. Each (sub)bullet is one line with a max of 120 characters
-- It is aggressively curated with a cap at 20 lines – over-limit entries are re-homed or removed. It may be empty
 
 ## Contents lists
 

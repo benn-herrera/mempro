@@ -194,7 +194,7 @@ function write_env_sh() {
     printf 'export XDG_CACHE_HOME=%q\n' "${uh}/.cache"
     printf 'export OPENCODE_CONFIG_DIR=%q\n' "${uh}/.config/opencode"
     printf 'export OPENCODE_CONFIG=%q\n' "${uh}/opencode-overlay.json"
-    printf '# No walk up from project/ into the enclosing repo, and no .claude / CLAUDE.md pickup.\n'
+    printf '# No walk up from project/ into a parent directory, and no .claude / CLAUDE.md pickup.\n'
     printf 'export OPENCODE_DISABLE_PROJECT_CONFIG=1\n'
     printf 'export OPENCODE_DISABLE_CLAUDE_CODE=1\n'
     printf 'export MEMPRO_HOME=%q\n' "${stage}/mempro-home"

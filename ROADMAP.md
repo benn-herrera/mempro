@@ -481,11 +481,9 @@ With embedding available, each composition waits up to 2 seconds for its query v
 (`internal/memservice/hostchannel.go` `queryTimeout`) while holding the service lock that every
 plugin call takes. Candidate: embed the query off the critical path
 and compose with a vector one step behind, which may need SPEC §3.4 wording. With chat and
-embedding on separate hosts, query embeds made while a chat exchange was in flight stayed within the
-2-second bound (10 embeds, median 379 ms, max 527 ms, none failed); outside a chat exchange, 14 of
-33 failed at the bound (median 582 ms, max 2002 ms), the query competing with the service's own
-background index batches on the embedding host. (SPEC §3.4; ARCHITECTURE "Model access and
-inference telemetry".)
+embedding on separate hosts, 14 of 43 query embeds still failed at the 2-second bound (the rest took
+305-1120 ms), nine of them in one 50-second span, with no index batch running; the cause is not yet
+known. (SPEC §3.4; ARCHITECTURE "Model access and inference telemetry".)
 
 ### B22. Turn close and the day rollover run inside the next prompt's hook RPC.
 Closing the previous turn (its commit and the working-set save) and the day rollover
@@ -547,6 +545,43 @@ upstream. Embedding requests are recorded in full; responses are recorded as sta
 vector dimension, token usage and timing, with an optional short hash per vector instead of the
 vectors. Taken up after "The capture relay falls through to IPv6 upstream addresses.", which
 changes the same file.
+
+### The embedding query-instruction file is not validated.
+`internal/prompt/embedding-query-instructions.json` is read without checking its entries: an entry
+whose `match` is missing or misspelled reads as empty and matches every model, and a `match` with
+an uppercase letter matches none, both silently. Its two entries repeat one prefix, and
+`tools/test/embed_corpus.py` reimplements the Go matching rule with nothing checking that the two
+agree. Parsing rejects unknown fields and empty or uppercase `match` and empty `prefix`; `match`
+takes a list, so one prefix is written once; a test runs both readers over the file's entries.
+
+### Recall's cosine bars are not per-model calibration data.
+The embedding floor and the auto-fetch and clearly-related bars are constants in
+`internal/recall/scoring` and `internal/turn`, calibrated for one model, so an in-loop simulation on
+a smaller, faster embedding model runs against bars that are not its own. The bars become
+calibration data keyed by embedding model, in the form of the query-instruction file, written from
+`just recall-corpus-test`'s metrics, with the calibration figures kept there rather than in code
+comments.
+
+### The query-embed latency verb misclasses and never refuses.
+`just session-query-embed-latency` (`tools/test/staged_session.py`) classes each
+`recall.query-embed` line by the instant it finished, so an embed slowed by an overlapping chat
+exchange that ends after it counts as outside chat. With no chat captures or no
+`recall.query-embed` lines it still exits 0 and writes a result. It classes by the span
+`[finish - ms, finish]`, and exits 2 when the stage holds nothing to measure.
+
+### Live-run recipe defaults.
+`just recall-embed-data` does not pass `--model`, so `MEMPRO_LIVE_EMBEDDING_MODEL` is ignored there
+and the model name lives in the justfile and in `tools/test/embed_corpus.py`. `just
+recall-corpus-test`'s `-run 'Corpus|Embed'` over `./internal/scenarios/...` also selects sim tests,
+under Go's 10-minute default timeout. `LIVE_CHAT_MODEL` defaults to empty, so a live run that needs
+chat fails late rather than at start.
+
+### `stage-tmux-down` relies on SIGHUP alone.
+The recipe ends a stage's tmux server and waits, so a pane process that ignores SIGHUP or runs in
+its own session survives and the recipe fails, leaving the user to kill it. It sends TERM to the
+pids it collected after ending the server. Separately, `STAGE_ROOT` is the directory beside the
+checkout: a worktree nested inside the repository stages inside it, and sibling worktrees share one
+stage root.
 
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
