@@ -314,7 +314,7 @@ CREATE TABLE days (
     seq INTEGER NOT NULL
 );
 
--- Life events the seals read from the event log.
+-- Life events the seals derive from the history rows they write.
 CREATE TABLE lifecycle_events (
     kind  TEXT NOT NULL,
     id    TEXT NOT NULL,

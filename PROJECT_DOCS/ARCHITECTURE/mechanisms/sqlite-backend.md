@@ -127,12 +127,14 @@ A store created under one clock and used under another seals by the clock of its
    - clear the removals table;
    - insert the bytes of each directive file that differs from its latest history row, and a
      tombstone for each directive whose file is gone;
-5. record the day's lifecycle events in a table keyed by kind, id and event, read from the event
-   log by `eventlog.LifecycleEvents`: `thread.created` as a thread created, `retire.complete` as a
-   thread retired and `project.created` as a project created, each on the sealed day, and
-   `archive.archived` as a thread archived, on any day. The seal's own `archive.archived` lines
-   are written after it commits, so they are recorded at the next seal. An unreadable log is
-   warned about and does not refuse the seal;
+5. record the life events of the history rows written since the last seal, under the sealed day,
+   in a table keyed by kind, id and event: each thread row as the thread created at its `created`,
+   and, in a retired state, as the thread retired at its `state_changed`; each project row as the
+   project created at its `created`; each archive entry as the thread archived at its
+   `archived_at`. The event log is not read, so a turn that never commits records nothing, the
+   events of every day the seal folds are recorded with it, and the seal's own archivals are
+   recorded under it. An event already recorded keeps its first instant; one whose instant does
+   not parse is warned about and does not refuse the seal;
 6. run the record checks `Verify` runs (registry and project records);
 7. insert the day row with the sequence number reached; its uniqueness seals each day at most once.
 

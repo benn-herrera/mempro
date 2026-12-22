@@ -17,7 +17,6 @@ import (
 	"mempro/internal/crashpoint"
 	"mempro/internal/dedup"
 	"mempro/internal/directive"
-	"mempro/internal/eventlog"
 	"mempro/internal/index"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
@@ -196,17 +195,8 @@ func (a *Adapter) sealHistory(ctx context.Context, q querier, day int) error {
 	if err := a.sealDirectives(ctx, q, day); err != nil {
 		return err
 	}
-	// Life events are forensic: an unreadable log is reported, never a
-	// reason to refuse the seal.
-	events, errs := eventlog.LifecycleEvents(a.logsDir(), day, today())
-	for _, err := range errs {
-		pnlog.Warn("sqliteadapter: day seal %d: life events: %v", day, err)
-	}
-	for _, ev := range events {
-		if _, err := q.ExecContext(ctx, "INSERT OR IGNORE INTO lifecycle_events (kind, id, event, at, day) VALUES (?, ?, ?, ?, ?)",
-			ev.Kind, ev.ID, ev.Event, ev.At.UTC().Format(time.RFC3339), day); err != nil {
-			return fmt.Errorf("life events: %w", err)
-		}
+	if err := recordLifeEvents(ctx, q, day); err != nil {
+		return fmt.Errorf("life events: %w", err)
 	}
 	if err := a.refuseUnsoundRecords(ctx, q, "day seal "+strconv.Itoa(day)); err != nil {
 		return err
@@ -214,6 +204,60 @@ func (a *Adapter) sealHistory(ctx context.Context, q querier, day int) error {
 	_, err = q.ExecContext(ctx, "INSERT INTO days (day, seq) SELECT ?, seq FROM store_state", day)
 	if err != nil {
 		return fmt.Errorf("day row: %w", err)
+	}
+	return nil
+}
+
+// sinceLastSeal selects the history rows written since the last seal: the
+// seal's own copies and the captures of archivals since it, which are
+// dated on the day they ran.
+const sinceLastSeal = " WHERE day > (SELECT coalesce(max(day), -1) FROM days) AND tombstone = 0 ORDER BY hid"
+
+// recordLifeEvents records, under day, the life events of the history
+// rows written since the last seal: each thread's creation and, in a
+// retired state, its closing; each project's creation; each archive
+// entry's archival. An event already recorded keeps its first instant. An
+// event whose instant does not parse is warned about and skipped, never a
+// reason to refuse the seal.
+func recordLifeEvents(ctx context.Context, q querier, day int) error {
+	var events []memops.LifecycleEvent
+	add := func(kind, id, event, at string) {
+		events = append(events, memops.LifecycleEvent{Kind: kind, ID: id, Event: event, At: at})
+	}
+	threads, err := queryRecords[memops.SpineRecord](ctx, q, "SELECT record FROM threads_history"+sinceLastSeal)
+	if err != nil {
+		return err
+	}
+	for _, r := range threads {
+		add(memops.LifecycleThread, r.ID, memops.LifecycleCreated, r.Created)
+		if memops.IsRetiredState(r.State) {
+			add(memops.LifecycleThread, r.ID, memops.LifecycleRetired, r.StateChanged)
+		}
+	}
+	projects, err := queryRecords[memops.ProjectMeta](ctx, q, "SELECT record FROM projects_history"+sinceLastSeal)
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		add(memops.LifecycleProject, p.ID, memops.LifecycleCreated, p.Created)
+	}
+	entries, err := queryRecords[memops.ArchiveEntry](ctx, q, "SELECT record FROM archive_entries_history"+sinceLastSeal)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		add(memops.LifecycleThread, e.ThrID, memops.LifecycleArchived, e.ArchivedAt)
+	}
+	for _, ev := range events {
+		at, err := time.Parse(time.RFC3339, ev.At)
+		if err != nil {
+			pnlog.Warn("sqliteadapter: day seal %d: life event %s %s %s: %v", day, ev.Kind, ev.ID, ev.Event, err)
+			continue
+		}
+		if _, err := q.ExecContext(ctx, "INSERT OR IGNORE INTO lifecycle_events (kind, id, event, at, day) VALUES (?, ?, ?, ?, ?)",
+			ev.Kind, ev.ID, ev.Event, at.UTC().Format(time.RFC3339), day); err != nil {
+			return err
+		}
 	}
 	return nil
 }

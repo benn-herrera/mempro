@@ -53,6 +53,8 @@ func Run(t *testing.T, b Backend) {
 	t.Run("DaySeal", func(t *testing.T) { daySeal(t, b) })
 	t.Run("SealAnchoredOnCommittedTurns", func(t *testing.T) { sealAnchoredOnCommittedTurns(t, b) })
 	t.Run("SealedDaysAndDump", func(t *testing.T) { sealedDaysAndDump(t, b) })
+	t.Run("LifeEventsOnlyForCommittedState", func(t *testing.T) { lifeEventsOnlyForCommittedState(t, b) })
+	t.Run("LifeEventsOnFoldedGapDays", func(t *testing.T) { lifeEventsOnFoldedGapDays(t, b) })
 	t.Run("TornLogTail", func(t *testing.T) { tornLogTail(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
@@ -738,8 +740,8 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 // sealedDaysAndDump: two threads and the user directive file created on day
 // 1, sealed; one thread engaged, the other archived and the directive file
 // deleted on day 2, sealed; the engaged one engaged again on day 3,
-// unsealed. The sealed days list ascending with the life events the log
-// recorded on each; a day's dump holds each record as written before its
+// unsealed. The sealed days list ascending with the life events of each;
+// a day's dump holds each record as written before its
 // seal, the archived thread only before the seal after its archival, the
 // directive only on day 1, and the day-3 write only in the current dump;
 // day 3 is refused as unsealed. Fails on a dump that reads current rows for
@@ -763,11 +765,6 @@ func sealedDaysAndDump(t *testing.T, b Backend) {
 	a := SeedThread(t, ops, project, "a, turn one")
 	gone := SeedThread(t, ops, project, "archived, turn one")
 	aID, goneID := a.Spine.ID, gone.Spine.ID
-	for _, id := range []string{aID, goneID} {
-		if err := ops.Log(ctx, memops.LogCategoryThread, "created", id+" project="+project); err != nil {
-			t.Fatalf("Log thread.created %s: %v", id, err)
-		}
-	}
 	day1 := memops.DayIndexOf(pinnedAt)
 	*now = nextMorning
 	sealOnce(t, ops, day1)
@@ -868,6 +865,83 @@ func sealedDaysAndDump(t *testing.T, b Backend) {
 	}
 	if yielded != 0 {
 		t.Errorf("DumpRecords of unsealed day %d yielded %d records, want none", day3, yielded)
+	}
+}
+
+// lifeEventsOnlyForCommittedState: a thread created inside a turn that
+// never commits, with the thread.created line the turn writes, is rolled
+// back at the next open; the seal records no created event for it. Fails
+// on any life event sourced from the event log.
+func lifeEventsOnlyForCommittedState(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	ops := openReady(t, b.Name, dir)
+	_, _, id := turnWrite(t, ops, "uncommitted-turn")
+	if err := ops.Log(ctx, memops.LogCategoryThread, "created", id+" project="+projects[0]); err != nil {
+		t.Fatalf("Log thread.created %s: %v", id, err)
+	}
+	if err := ops.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	reopened := Reopen(t, b.Name, dir)
+	if _, err := reopened.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	*now = nextMorning
+	sealOnce(t, reopened, memops.DayIndexOf(pinnedAt))
+	days, err := reopened.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays: %v", err)
+	}
+	for _, d := range days {
+		for _, ev := range d.Events {
+			if ev.ID == id {
+				t.Errorf("day %d records %+v for the uncommitted turn's thread", d.Day, ev)
+			}
+		}
+	}
+}
+
+// lifeEventsOnFoldedGapDays: a thread created on day 1 and closed on day
+// 2, with the first seal on the morning of day 4, has its created and
+// retired events recorded under that seal, the one that folds days 1 and
+// 2. Fails on a seal that records only events dated on the day it seals.
+func lifeEventsOnFoldedGapDays(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	w := SeedThread(t, ops, projects[0], "the day's work")
+
+	*now = pinnedAt.AddDate(0, 0, 1)
+	closed := w.Spine
+	closed.State = memops.ThreadResolved
+	closed.StateChanged = now.Format(time.RFC3339)
+	const turnID = "closing-turn"
+	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte("prompt "+turnID)); err != nil {
+		t.Fatalf("JournalTurn: %v", err)
+	}
+	if err := ops.EngageThread(ctx, SpineWrite(closed, "")); err != nil {
+		t.Fatalf("EngageThread: %v", err)
+	}
+	if err := ops.CommitTurn(ctx, turnID, "contract"); err != nil {
+		t.Fatalf("CommitTurn: %v", err)
+	}
+
+	*now = nextMorning.AddDate(0, 0, 2)
+	day3 := memops.DayIndexOf(pinnedAt) + 2
+	sealOnce(t, ops, day3)
+	days, err := ops.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays: %v", err)
+	}
+	want := []memops.SealedDay{{Day: day3, Events: []memops.LifecycleEvent{
+		{Kind: memops.LifecycleThread, ID: closed.ID, Event: memops.LifecycleCreated, At: closed.Created},
+		{Kind: memops.LifecycleThread, ID: closed.ID, Event: memops.LifecycleRetired, At: closed.StateChanged},
+	}}}
+	if !reflect.DeepEqual(days, want) {
+		t.Errorf("ListSealedDays\n got %+v\nwant %+v", days, want)
 	}
 }
 
