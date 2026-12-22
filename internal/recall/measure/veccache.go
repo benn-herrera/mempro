@@ -69,8 +69,7 @@ type vecCache struct {
 }
 
 // newVecCache constructs the cache rooted at dir (the adapter's cache
-// directory). It does no I/O — directories are created lazily on first
-// Write, so a read-only run that never indexes leaves no cache dir.
+// directory). It does no I/O; the first Reconcile creates the directory and its manifest.
 func newVecCache(ops memops.MemoryOps, embedder model.Embedder, key embeddingKey, dir string) *vecCache {
 	return &vecCache{ops: ops, embedder: embedder, key: key, dir: dir}
 }
@@ -153,6 +152,24 @@ func (c *vecCache) loadManifest() (manifest, error) {
 		m.Threads = map[string]manifestEntry{}
 	}
 	return m, nil
+}
+
+// checkKey refuses a manifest written under another embedding key, or one
+// recording no key while holding entries: only Reconcile may replace such a
+// cache, so Write and Sweep must not stamp the configured key over vectors
+// another model produced. A fresh manifest (no key, no entries) passes.
+func (c *vecCache) checkKey(m manifest) error {
+	if m.Embedding == nil && len(m.Threads) == 0 {
+		return nil
+	}
+	if m.Embedding != nil && *m.Embedding == c.key {
+		return nil
+	}
+	recorded := "none"
+	if m.Embedding != nil {
+		recorded = fmt.Sprintf("%+v", *m.Embedding)
+	}
+	return fmt.Errorf("recall cache %s: manifest records embedding %s, cache is keyed %+v", c.dir, recorded, c.key)
 }
 
 // saveManifest writes the manifest, recording the cache's embedding key and
@@ -377,6 +394,19 @@ func (c *vecCache) Write(ctx context.Context, e cacheEntry) error {
 	if len(e.chunkHashes) != len(e.chunks) {
 		return fmt.Errorf("cache write %s: %d chunk hashes for %d chunks", e.threadID, len(e.chunkHashes), len(e.chunks))
 	}
+
+	// The whole manifest RMW, with the .vec write inside it, holds the lock so
+	// a concurrent Sweep cannot lose this entry; the key check precedes every
+	// write so a refused cache is left untouched.
+	c.manifestMu.Lock()
+	defer c.manifestMu.Unlock()
+	m, err := c.loadManifest()
+	if err != nil {
+		return err
+	}
+	if err := c.checkKey(m); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(c.threadsDir(), 0o755); err != nil {
 		return fmt.Errorf("mkdir cache threads: %w", err)
 	}
@@ -397,15 +427,6 @@ func (c *vecCache) Write(ctx context.Context, e cacheEntry) error {
 	}
 	if err := atomicfile.Write(c.vecPath(e.threadID), b); err != nil {
 		return fmt.Errorf("write vec %s: %w", e.threadID, err)
-	}
-
-	// Manifest RMW under the lock so a concurrent Sweep cannot lose this entry
-	// (the .vec write above is per-thread atomic and needs no lock).
-	c.manifestMu.Lock()
-	defer c.manifestMu.Unlock()
-	m, err := c.loadManifest()
-	if err != nil {
-		return err
 	}
 	m.Threads[e.threadID] = manifestEntry{
 		Watermark:  e.watermark,
@@ -432,6 +453,9 @@ func (c *vecCache) Sweep(ctx context.Context, liveIDs []string) error {
 	defer c.manifestMu.Unlock()
 	m, err := c.loadManifest()
 	if err != nil {
+		return err
+	}
+	if err := c.checkKey(m); err != nil {
 		return err
 	}
 	live := make(map[string]struct{}, len(liveIDs))

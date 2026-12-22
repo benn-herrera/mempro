@@ -102,6 +102,9 @@ func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 // in storeDir.
 func newEmbeddingHarnessOn(t *testing.T, embedding Embedding, ops memops.MemoryOps, storeDir string) *harness {
 	t.Helper()
+	if _, ok := ops.(interface{ RecallCacheDir() string }); !ok {
+		t.Fatalf("%T has no RecallCacheDir() string; recordingOps forwards it", ops)
+	}
 	rec := &recordingOps{MemoryOps: ops}
 	svc := New(rec, embedding, DefaultAddr)
 	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, storeDir: storeDir, dir: t.TempDir(), load: "load-1"}

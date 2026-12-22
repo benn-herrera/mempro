@@ -13,6 +13,7 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/eventlog"
+	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
 )
@@ -432,5 +433,26 @@ func TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt(t *testing.T) {
 	}
 	if n := svc.CatchUp(context.Background()); n != 0 {
 		t.Errorf("CatchUp enqueued %d threads with the index complete; want 0", n)
+	}
+}
+
+// TestPrepare_NoCacheDirRecallsWithoutCache: a port that exposes no recall
+// cache directory still gets an embedding index, and no cache is written.
+func TestPrepare_NoCacheDirRecallsWithoutCache(t *testing.T) {
+	ops, _ := newRecallHome(t)
+	const text = "trefoil knot topology invariant chirality"
+	seedThread(t, ops, "thr_1", []string{"thr_1"}, text+"\n")
+	bare := struct{ memops.MemoryOps }{ops}
+
+	svc := measure.NewService(bare, newCountingEmbedder(), "test/mock", 0)
+	if err := svc.Prepare(context.Background()); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	if !embeddingHit(t, svc, "thr_1", text) {
+		t.Error("thr_1 not in the embedding index")
+	}
+	if _, err := os.Stat(recallCacheDir(t, ops)); !os.IsNotExist(err) {
+		t.Errorf("recall cache dir exists without a cache: stat err = %v", err)
 	}
 }

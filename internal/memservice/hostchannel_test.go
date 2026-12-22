@@ -407,6 +407,14 @@ func TestEmbeddingModelChange_Reembeds(t *testing.T) {
 
 	ops1, close1 := memopstest.OpenInClosable(t, dir)
 	h1, url1 := newChannelHarnessOn(t, "lab/embed-a", ops1, dir)
+	h1Stopped := false
+	t.Cleanup(func() {
+		if !h1Stopped {
+			if err := h1.svc.Stop(ctx); err != nil {
+				t.Errorf("Stop 1: %v", err)
+			}
+		}
+	})
 	h1.turn(1, "why does the parser drop the trailing token")
 	p1 := attachPlugin(t, url1, "i1", embedReady, vectors)
 	h1.waitPrepared()
@@ -415,6 +423,7 @@ func TestEmbeddingModelChange_Reembeds(t *testing.T) {
 	h1.svc.mu.Unlock()
 	waitFor(t, "the thread indexed", func() bool { return r.CatchUp(ctx) == 0 })
 	p1.detach()
+	h1Stopped = true
 	if err := h1.svc.Stop(ctx); err != nil {
 		t.Fatalf("Stop 1: %v", err)
 	}

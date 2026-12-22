@@ -97,7 +97,7 @@ func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
 			}
 
 			// The descent is live: the engaged intra-pass still recalls the
-			// probed early content (divergence from the flat scan is 0 by W1).
+			// probed early content (divergence from the flat scan is 0).
 			if d, _ := svc2.IntraThreadDivergence(context.Background(), probe, "thr_big"); d != 0 {
 				t.Errorf("session 2 descent diverged from flat: %d, want 0", d)
 			}
@@ -105,7 +105,7 @@ func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
 	}
 }
 
-// TestTreeCache_Service_DeleteRebuilds is W5/WA4: deleting the entire
+// TestTreeCache_Service_DeleteRebuilds: deleting the entire
 // .recall-cache (incl every .tree) costs only CPU — the next consolidation
 // rebuilds an equivalent tree from the canonical leaves, and the intra-pass
 // recall (the leaves descent returns) is unchanged before and after.
@@ -149,7 +149,7 @@ func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
 	}
 
 	// Identical recall after the rebuild: the rebuilt tree descends to the same
-	// best turn, and the W1 divergence-from-flat is 0 just as before.
+	// best turn, and the divergence from the flat scan is 0 just as before.
 	r2, ok := findResult(recallEngaged(t, svc2, probe, "thr_big"), "thr_big")
 	if !ok || r2.IntraThread == nil {
 		t.Fatalf("session 2 intra-thread hit missing after rebuild")
@@ -159,7 +159,7 @@ func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
 	}
 	div2, _ := svc2.IntraThreadDivergence(context.Background(), probe, "thr_big")
 	if div1 != 0 || div2 != 0 {
-		t.Errorf("descent diverged from flat: session1=%d session2=%d, want 0/0 (W1)", div1, div2)
+		t.Errorf("descent diverged from flat: session1=%d session2=%d, want 0/0", div1, div2)
 	}
 }
 
