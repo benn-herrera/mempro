@@ -15,4 +15,4 @@
 | R11 | landed | expert | transient | ae4e223d8e8223e04 |  |
 | R12 | landed | expert | transient | a46a0510a0085bc32 |  |
 | R13 | landed | expert | transient | ac2ec638196ef7c5a |  |
-| D1 | drafted | expert | persistent |  | awaiting the user's review of ACTIVE_PLAN_REVIEW.md |
+| D1 | in progress | expert | persistent |  |  |

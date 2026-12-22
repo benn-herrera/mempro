@@ -77,8 +77,8 @@ The machinery behind both is standard, and listed above. SPEC defines them.
 A model is not deterministic. mempro is deterministic wherever it can be; where a model acts, the
 goal is the best odds of desired behavior, not an impossible guarantee. Those odds are best when
 the model's role is shaped to its tendencies: actions in the form it naturally takes. A role that
-cuts against those tendencies costs on every turn and still fails. mempro gives it tools shaped
-like its hands.
+cuts against those tendencies costs on every turn and still fails. Metaphorically, mempro gives it
+tools shaped like its hands.
 
 ## Three kinds of memory
 
