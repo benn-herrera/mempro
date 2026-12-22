@@ -60,6 +60,8 @@ func (p *fakePlugin) run(t *testing.T, ctx context.Context) {
 			t.Errorf("poll request: %v", err)
 			return
 		}
+		req.Host = DefaultAddr
+		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return // detached or the server closed
@@ -84,7 +86,14 @@ func (p *fakePlugin) run(t *testing.T, ctx context.Context) {
 			t.Errorf("marshal result: %v", err)
 			return
 		}
-		post, err := http.Post(p.url+"/host/result", "application/json", bytes.NewReader(out))
+		postReq, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, p.url+"/host/result", bytes.NewReader(out))
+		if err != nil {
+			t.Errorf("result request: %v", err)
+			return
+		}
+		postReq.Host = DefaultAddr
+		postReq.Header.Set("Content-Type", "application/json")
+		post, err := http.DefaultClient.Do(postReq)
 		if err != nil {
 			t.Errorf("post result: %v", err)
 			return
@@ -194,6 +203,61 @@ func (h *harness) logLines(substr string) []string {
 		}
 	}
 	return out
+}
+
+// TestHostChannelRefusesForeignRequest fails when either host-channel
+// route answers a request that is not the plugin's: a foreign Host or a
+// body not declared application/json.
+func TestHostChannelRefusesForeignRequest(t *testing.T) {
+	cases := []struct {
+		name, route, host, contentType string
+		want                           int
+	}{
+		{"poll, foreign host", "/host/poll", "evil.example:47820", "application/json", http.StatusForbidden},
+		{"poll, text/plain", "/host/poll", DefaultAddr, "text/plain", http.StatusUnsupportedMediaType},
+		{"result, foreign host", "/host/result", "evil.example:47820", "application/json", http.StatusForbidden},
+		{"result, text/plain", "/host/result", DefaultAddr, "text/plain", http.StatusUnsupportedMediaType},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, url := newChannelHarness(t, "lab/embed-small")
+			c := h.svc.host
+			pending := &hostRequest{ID: "h1", reply: make(chan hostResult, 1)}
+			c.mu.Lock()
+			c.waiting[pending.ID] = pending
+			c.mu.Unlock()
+
+			body := `{"instance":"i1","embed":"` + embedReady + `"}`
+			if tc.route == "/host/result" {
+				body = `{"id":"h1","instance":"i1","embeddings":[[1,0,0]]}`
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+tc.route, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = tc.host
+			req.Header.Set("Content-Type", tc.contentType)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s: %v; want a refusal %d", tc.route, err, tc.want)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Errorf("%s status = %d; want %d", tc.route, resp.StatusCode, tc.want)
+			}
+			c.mu.Lock()
+			instance, left := c.instance, c.waiting[pending.ID]
+			c.mu.Unlock()
+			if instance != "" {
+				t.Errorf("a refused request attached instance %q", instance)
+			}
+			if left != pending || len(pending.reply) != 0 {
+				t.Errorf("a refused result settled the pending request")
+			}
+		})
+	}
 }
 
 // TestQueryEmbeddingWithoutPluginFailsAtOnce fails when composition waits
