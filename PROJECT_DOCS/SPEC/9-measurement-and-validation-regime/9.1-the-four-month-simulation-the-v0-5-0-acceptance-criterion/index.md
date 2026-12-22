@@ -9,7 +9,7 @@ The acceptance criterion (memory service v0.5.0, Version lines):
   recall hit rate, engagement accuracy, closing timing, round-trip information-preservation
   through close→archive→restore.
 - **Zero out-of-context-space events.** The normative criterion is the whole-request token ceiling
-  (`context.token-budget`): the fully-assembled request (every [§3.1](../../3-core-algorithms/3.1-working-set-composition/index.md) slot, including tool definitions
+  ([§3.1](../../3-core-algorithms/3.1-working-set-composition/index.md)): the fully-assembled request (every [§3.1](../../3-core-algorithms/3.1-working-set-composition/index.md) slot, including tool definitions
   and this turn's tool results, plus injected fetches) never exceeds it, checked against the token count
   reported for the request. Any overflow is a fail. On mock run configurations a secondary check asserts each
   rendered slot stayed within its derived byte allocation ([§3.1](../../3-core-algorithms/3.1-working-set-composition/index.md)). Turn-time budget enforcement is

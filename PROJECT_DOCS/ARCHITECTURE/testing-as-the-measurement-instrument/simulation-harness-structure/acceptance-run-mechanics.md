@@ -50,6 +50,6 @@
   and drives `Reconcile` against the on-disk result. The matrix covers every registered crashpoint
   (`crashScenarioCoverage` is the table): the turn orderings and the points "SQLite backend"
   names. Each fixture asserts the full invariant suite plus `VerifyThreadMetaMatchesSpine`, at most
-  one turn of loss against a pre-crash baseline, exact journal bytes, exactly one sealed day per
-  day, and an idempotent second `Reconcile`. The matrix is unit-grade (synthetic store
+  one turn of loss against a pre-crash baseline, exact journal bytes, no day sealed twice, and an
+  idempotent second `Reconcile`. The matrix is unit-grade (synthetic store
   directories; it runs in `just test`).

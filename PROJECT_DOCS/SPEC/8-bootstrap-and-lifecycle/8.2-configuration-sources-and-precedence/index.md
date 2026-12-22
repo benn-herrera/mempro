@@ -1,8 +1,8 @@
 ### 8.2 Configuration sources and precedence
 
 mempro reads three kinds of configuration: its own settings ([§8.2.2](8.2.2-mempro-settings-config-mempro-config-toml.md)), directives ([§8.2.4](8.2.4-directive-precedence.md)) and
-the environment ([§8.2.3](8.2.3-environment-variables.md)). opencode's configuration is read by opencode as it is; mempro writes
-only the entries named in [§8.1](../8.1-first-run-scaffolding-mempro-init/index.md).
+the environment ([§8.2.3](8.2.3-environment-variables.md)). opencode's configuration is read by opencode as it is; mempro writes nothing into
+opencode's configuration files, and installs only its plugin ([§8.1](../8.1-first-run-scaffolding-mempro-init/opencode-settings.md)).
 
 Contents:
 

@@ -2,8 +2,10 @@
 
 The **working set** — the memory content of the composed request — is rendered into the system
 prompt as five memory slots, each truncated to a byte
-budget derived from `context.token-budget` and `layer.budget.percentages` ([§2.6.1](../../2-data-model/2.6-directive-file-format-directives-md/2.6.1-recognized-parameters.md)). The token
-ceiling is the authoritative whole-request check; each slot's byte budget is derived from it
+budget derived from the token ceiling and `layer.budget.percentages` ([§2.6.1](../../2-data-model/2.6-directive-file-format-directives-md/2.6.1-recognized-parameters.md)). The **token
+ceiling** is the smaller of `context.token-budget` and the model's context window less its output
+reserve; the **output reserve**, the most tokens the model's response may take, is the smaller of a
+fixed default and the model's output limit ([§1.9](../../1-operating-model/1.9-the-host-boundary.md)). The token ceiling is the authoritative whole-request check; each slot's byte budget is derived from it
 conservatively, so the memory slots stay within their share of the ceiling. The live-turn reserve
 (`live_turn`, 15%) is carved from the byte total first; the five memory slots partition the
 remainder (directives 12, registry and other-projects together 18, active-threads 55, dormant-threads 15; the 18 is split between the registry (fixed, 10) and other-projects (the residue)). The whole request — system prompt + replayed

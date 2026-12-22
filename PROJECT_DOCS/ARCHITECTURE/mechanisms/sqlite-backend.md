@@ -5,7 +5,7 @@ Standard pattern: THESIS "The building blocks", row "Durability and crash recove
 `internal/memops/sqliteadapter` implements `MemoryOps` over one SQLite database, `mempro.db` in
 the store directory, through `modernc.org/sqlite`. It meets SPEC §3.11 and §4.5.8 with
 transactions: ≤1-turn durability, recovery of the turn journal's bytes, day-grain permanent
-history sealed once per day, cold storage restorable against an integrity hash, and recovery that
+history with no day sealed twice, cold storage restorable against an integrity hash, and recovery that
 needs no clean shutdown. The memory service can be hard-killed at any instant, so recovery is a
 deterministic cold-start reconciliation: no signal handler, no model and no user
 acknowledgement; the on-disk state alone decides its outcome. Under opencode the ≤1-turn bar is
@@ -90,6 +90,9 @@ no crash leaves an archive entry to repair. A corrupted entry is refused at rest
 by `Verify`.
 
 Derived tables are rebuilt when a commit has landed since the last rebuild.
+
+Not built: refusing to open on missing or corrupt permanent history (SPEC §4.5.8 (7)). `Reconcile`
+reads no history table, and `PRAGMA integrity_check` runs only in `Verify`.
 
 **Day rollover** (SPEC §4.5.8 (5)). Each poll, `MaybeDayBarrier` seals the day before the current clock day if it is
 unsealed, and writes one `store.day-sealed` line per sealed day.

@@ -66,11 +66,13 @@ The Plugin route index's "what is not built yet says so (see "Tense")" restates 
 SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once a decision is made,
 the tagged clauses get a follow-up pass. Each entry states when it must be decided.
 
-### U3 Model-supplied anchors
-Under **A13**, the model sets thread boundaries through memory tools and the topic tag
-goes. Open: whether the model still contributes per-turn anchors (`source = model`) through a
-tool, or not at all; and whether a recall tool the model calls replaces the §5.5 fetch trigger.
-Tagged at SPEC §3.0.1, §3.1, §5.1, §5.5, §9.1. **Decide in A13.**
+### U3 The in-band topic tag
+SPEC's question: whether the in-band topic tag stays in the response, which needs a stream
+abort-and-re-issue for the §5.5 fetch and the plugin stripping the tag from the text opencode
+stores and shows, or goes, as **A13** proposes, with the model setting thread boundaries through
+memory tools. If it goes: whether the model still contributes per-turn anchors (`source = model`)
+through a tool, or not at all; and whether a recall tool the model calls replaces the §5.5 fetch
+trigger. Tagged at SPEC §3.0.1, §3.1, §3.3, §5.1, §5.5, §9.1. **Decide in A13.**
 
 ### U7 Plugin failure policy
 Fail open (leave the hook input unmodified; opencode's own
