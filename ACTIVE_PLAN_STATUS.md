@@ -17,11 +17,11 @@
 | R13 | landed | expert | transient | ac2ec638196ef7c5a |  |
 | D1 | landed | expert | persistent | a6b476bc8e168fb90 |  |
 | B1 | landed | expert | persistent | a1919270f6f4a319b |  |
-| B2 | dispatchable | expert | persistent |  |  |
-| B3 | dispatchable | expert | persistent |  |  |
+| B2 | landed | expert | persistent | aac0a13e5c3aaa3c2 |  |
+| B3 | in progress | expert | persistent |  |  |
 | B4 | dispatchable | expert | persistent |  |  |
-| B5 | dispatchable | expert | shipped |  |  |
-| B6 | dispatchable | expert | shipped |  |  |
+| B5 | landed | expert | shipped | ad20c464a4416e6ff |  |
+| B6 | in progress | expert | shipped |  |  |
 | B7 | dispatchable | expert | shipped |  |  |
 | B8 | dispatchable | expert | shipped |  |  |
 | B9 | dispatchable | mechanical | shipped |  |  |
