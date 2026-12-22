@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"mempro/internal/curator"
-	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
 	"mempro/internal/model"
@@ -268,9 +267,9 @@ func TestClosureBoundsSummary(t *testing.T) {
 		t.Fatalf("spine state = %q, want resolved", rec.State)
 	}
 	got := rec.Summary
-	if len(got) > directive.DefaultEntryMaxChars || !utf8.ValidString(got) || !strings.HasPrefix(draft, got) || got == "" {
+	if len(got) > memops.DefaultEntryMaxChars || !utf8.ValidString(got) || !strings.HasPrefix(draft, got) || got == "" {
 		t.Errorf("summary = %d bytes %q; want a non-empty valid UTF-8 prefix of the draft of at most %d bytes",
-			len(got), got, directive.DefaultEntryMaxChars)
+			len(got), got, memops.DefaultEntryMaxChars)
 	}
 }
 

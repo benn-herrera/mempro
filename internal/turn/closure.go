@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/directive"
 	"mempro/internal/memops"
 )
 
@@ -254,7 +253,7 @@ func closeThreadResolved(ctx context.Context, state *State, threadID string, sum
 	}
 
 	now := clock.Timeline().Format(time.RFC3339)
-	summary = truncateRunes(summary, directive.DefaultEntryMaxChars)
+	summary = truncateRunes(summary, memops.DefaultEntryMaxChars)
 
 	// Mirror the spine and metadata so they stay in sync (the
 	// updateExistingThread pattern). Closure records no new turn — it is

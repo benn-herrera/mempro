@@ -16,7 +16,6 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/dedup"
-	"mempro/internal/directive"
 	"mempro/internal/index"
 	pnlog "mempro/internal/log"
 	"mempro/internal/memops"
@@ -198,7 +197,7 @@ func (a *Adapter) sealHistory(ctx context.Context, q querier, day int) error {
 	if err := recordLifeEvents(ctx, q, day); err != nil {
 		return fmt.Errorf("life events: %w", err)
 	}
-	if err := a.refuseUnsoundRecords(ctx, q, "day seal "+strconv.Itoa(day)); err != nil {
+	if err := refuseUnsoundRecords(ctx, q); err != nil {
 		return err
 	}
 	_, err = q.ExecContext(ctx, "INSERT INTO days (day, seq) SELECT ?, seq FROM store_state", day)
@@ -264,14 +263,9 @@ func recordLifeEvents(ctx context.Context, q querier, day int) error {
 
 // refuseUnsoundRecords runs checkRecords over the current rows before a
 // write to permanent history and refuses on any error, naming the first.
-// The directive fallback finding is warned about under op.
-func (a *Adapter) refuseUnsoundRecords(ctx context.Context, q querier, op string) error {
-	entryMax, warn := directive.EntryMaxChars(directive.Dir(a.dir))
-	if warn != nil {
-		pnlog.Warn("sqliteadapter: %s: %s: %s", op, warn.Path, warn.Message)
-	}
+func refuseUnsoundRecords(ctx context.Context, q querier) error {
 	var rep memops.VerifyReport
-	if err := checkRecords(ctx, q, &rep, entryMax); err != nil {
+	if err := checkRecords(ctx, q, &rep); err != nil {
 		return err
 	}
 	if len(rep.Errors) > 0 {
@@ -284,7 +278,7 @@ func (a *Adapter) refuseUnsoundRecords(ctx context.Context, q querier, op string
 // checkRecords runs the shared record checks over the current rows into
 // rep: each stored project record, then the registry against the known
 // projects.
-func checkRecords(ctx context.Context, q querier, rep *memops.VerifyReport, entryMax int) error {
+func checkRecords(ctx context.Context, q querier, rep *memops.VerifyReport) error {
 	recs, err := listThreads(ctx, q)
 	if err != nil {
 		return err
@@ -298,7 +292,7 @@ func checkRecords(ctx context.Context, q querier, rep *memops.VerifyReport, entr
 		known[m.ID] = true
 		verify.CheckProjectMeta(rep, "projects["+m.ID+"]", m.ID, m)
 	}
-	verify.CheckSpine(rep, recs, entryMax, known)
+	verify.CheckSpine(rep, recs, memops.DefaultEntryMaxChars, known)
 	return nil
 }
 
@@ -489,7 +483,7 @@ func (a *Adapter) ArchiveThreads(ctx context.Context, threadIDs []string) (memop
 		if archived, result.Outcomes, err = archiveIn(ctx, q, threadIDs, today()); err != nil {
 			return err
 		}
-		return a.refuseUnsoundRecords(ctx, q, "archive")
+		return refuseUnsoundRecords(ctx, q)
 	})
 	if err != nil {
 		return memops.ArchiveResult{}, fmt.Errorf("sqliteadapter: archive: %w", err)
@@ -951,10 +945,6 @@ func keyedRecords(ctx context.Context, q querier, query string) (map[string]stri
 // integrity-hash check of every archive entry and the derived check.
 func (a *Adapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 	var report memops.VerifyReport
-	entryMax, warn := directive.EntryMaxChars(directive.Dir(a.dir))
-	if warn != nil {
-		report.Warnings = append(report.Warnings, *warn)
-	}
 	err := a.read(ctx, func(q querier) error {
 		rows, err := q.QueryContext(ctx, "PRAGMA integrity_check")
 		if err != nil {
@@ -977,7 +967,7 @@ func (a *Adapter) Verify(ctx context.Context) (memops.VerifyReport, error) {
 			report.Errors = append(report.Errors, memops.VerifyFinding{Path: DBFile, Message: "integrity_check: " + p})
 		}
 
-		if err := checkRecords(ctx, q, &report, entryMax); err != nil {
+		if err := checkRecords(ctx, q, &report); err != nil {
 			return err
 		}
 

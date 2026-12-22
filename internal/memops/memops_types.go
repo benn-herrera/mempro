@@ -387,6 +387,10 @@ const (
 	// DefaultPerProjectDigestBytes is the
 	// cross-project.digest-per-project-bytes directive default.
 	DefaultPerProjectDigestBytes = 150
+
+	// DefaultEntryMaxChars is spine.entry-max-chars: the byte bound on a
+	// thread registry record's summary.
+	DefaultEntryMaxChars = 200
 )
 
 // DefaultBudget returns a Budget computed from DefaultTokenCeiling. The

@@ -38,43 +38,21 @@ func Seed(dir string) ([]string, error) {
 	return append(written, user), nil
 }
 
-// DefaultsTemplate is the defaults file's content.
+// DefaultsTemplate is the defaults file's content. Its body is empty, with
+// nothing after the closing delimiter's newline: any body, a blank line
+// included, would add a section to the directives slot of every composed
+// request.
 const DefaultsTemplate = `---
 scope: defaults
 project: null
-parameters:
-  engagement.decay-turns: 8
-  engagement.decay-time: 7d
-  recall.symbolic-threshold: 0.4
-  recall.cross-project-threshold: 0.5
-  layer.b-top-k: 3
-  layer.budget.percentages:
-    E: 8
-    A1: 8
-    B: 50
-    C: 15
-    current_turn: 15
-  anchors.cap-per-thread: 6
-  history.cap-per-thread: 40
-  spine.entry-max-chars: 200
-  cross-project.digest-per-project-bytes: 150
-  dissect.pressure-threshold: 0.90
+parameters: {}
 last_modified: 2026-05-09T04:08:00-07:00
 modification_source: install
 ---
-
-# System defaults
-
-These are the baked-in default parameter values for the mempro runtime.
-Per spec §2.6, user.md and project-scoped overrides take precedence in that
-order; this file is the floor.
-
-This file is install-shipped and rewritten on every ` + "`mempro init`" + `
-to match the binary. Hand-editing is unsupported here — set overrides in
-` + "`user.md`" + ` or project directives instead (see spec §2.6).
 `
 
-// UserTemplate is the user file's content when a store is created.
+// UserTemplate is the user file's content when a store is created; its
+// body is empty for the same reason as DefaultsTemplate's.
 const UserTemplate = `---
 scope: user
 project: null
@@ -82,8 +60,4 @@ parameters: {}
 last_modified: 2026-05-09T04:08:00-07:00
 modification_source: install
 ---
-
-# User directives
-
-This file holds user-wide overrides. See spec §2.6 for precedence rules.
 `
