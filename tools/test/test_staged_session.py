@@ -247,31 +247,61 @@ class QueryEmbedLatencyTest(TempStage):
         (self.stage.mempro_home / "logs").mkdir(parents=True)
         self.stage.capture.mkdir()
 
-    def write_capture(self, stem: str, *, path: str, time: str, duration_ms: int) -> None:
+    def write_capture(self, stem: str, *, path: str, time: str, duration_ms: int, meta: bool = True) -> None:
         request = {"seq": int(stem), "time": time, "method": "POST", "path": path, "body": {"messages": []}}
         (self.stage.capture / f"{stem}.request.json").write_text(json.dumps(request), encoding="utf-8")
-        meta = {"status": 200, "headers": {}, "duration_ms": duration_ms}
-        (self.stage.capture / f"{stem}.response.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        if meta:
+            body = {"status": 200, "headers": {}, "duration_ms": duration_ms}
+            (self.stage.capture / f"{stem}.response.meta.json").write_text(json.dumps(body), encoding="utf-8")
 
-    def test_classes_lines_by_chat_exchange_in_flight(self) -> None:
-        # Chat window 18:00:04Z-18:00:07Z; the first line, at 10:00:05-08:00, falls inside it only
-        # when its offset is applied and the response's duration counts.
+    def run_verb(self) -> int:
+        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": str(self.stage.root.parent)}), \
+                patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", new_callable=io.StringIO):
+            return ss.main(["query-embed-latency", self.stage.root.name])
+
+    def test_classes_lines_by_chat_exchange_overlapped(self) -> None:
+        # Chat window 18:00:04Z-18:00:07Z. The line stamped 10:00:05-08:00 ran 18:00:04.1-18:00:05 and
+        # the one stamped 10:00:08 ran 18:00:05.9-18:00:08 at latest; each overlaps the window, the
+        # second finishing after it. Capture 0002 has no response.
         self.write_capture("0001", path="/v1/chat/completions", time="2026-12-19T18:00:04.000000Z", duration_ms=3000)
+        self.write_capture("0002", path="/v1/chat/completions", time="2026-12-19T18:01:00.000000Z", duration_ms=0,
+                           meta=False)
         (self.stage.mempro_home / "logs" / "2026-12-19.log").write_text(
             "2026-12-19T10:00:05-08:00 recall.query-embed ms=900 outcome=ok\n"
             "2026-12-19T10:00:06-08:00 context.modified source=model.response bytes=1\n"
+            "2026-12-19T10:00:08-08:00 recall.query-embed ms=2100 outcome=ok\n"
             "2026-12-19T10:00:20-08:00 recall.query-embed ms=1500 outcome=ok\n"
             "2026-12-19T10:00:30-08:00 recall.query-embed ms=2000 outcome=failed\n",
             encoding="utf-8",
         )
-        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": str(self.stage.root.parent)}), \
-                patch("sys.stdout", new_callable=io.StringIO):
-            self.assertEqual(ss.main(["query-embed-latency", self.stage.root.name]), 0)
+        self.assertEqual(self.run_verb(), 0)
         written = json.loads((self.stage.evidence / "query-embed-latency.json").read_text(encoding="utf-8"))
         self.assertEqual(written, {
-            "during_chat": {"count": 1, "median_ms": 900, "max_ms": 900, "failed": 0},
+            "during_chat": {"count": 2, "median_ms": 1500, "max_ms": 2100, "failed": 0},
             "outside_chat": {"count": 2, "median_ms": 1750, "max_ms": 2000, "failed": 1},
+            "chat_exchanges_without_response": 1,
         })
+
+    def test_refuses_a_stage_with_nothing_to_measure(self) -> None:
+        log = self.stage.mempro_home / "logs" / "2026-12-19.log"
+        embed = "2026-12-19T10:00:05-08:00 recall.query-embed ms=900 outcome=ok\n"
+        other = "2026-12-19T10:00:06-08:00 context.modified source=model.response bytes=1\n"
+        cases = {
+            "no chat capture": (embed, False, "no chat exchange with a recorded response"),
+            "no query-embed line": (other, True, "no recall.query-embed line"),
+        }
+        for label, (log_text, with_chat, expected) in cases.items():
+            with self.subTest(label):
+                log.write_text(log_text, encoding="utf-8")
+                if with_chat:
+                    self.write_capture("0001", path="/v1/chat/completions", time="2026-12-19T18:00:04.000000Z",
+                                       duration_ms=3000)
+                err = io.StringIO()
+                with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": str(self.stage.root.parent)}), \
+                        patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", err):
+                    self.assertEqual(ss.main(["query-embed-latency", self.stage.root.name]), 2)
+                self.assertIn(expected, err.getvalue())
+                self.assertFalse((self.stage.evidence / "query-embed-latency.json").exists())
 
 
 if __name__ == "__main__":

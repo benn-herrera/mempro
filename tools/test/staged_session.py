@@ -17,8 +17,9 @@ The driver keeps a turn ledger, `ledger.jsonl`, one line per prompt sent:
 before the prompt is sent. A turn's records are those between its mark and the next entry's.
 `wait-turn` waits for the newest entry's turn to close and writes the active set at that
 moment to `evidence/turn-<k>.close.json`. `query-embed-latency` writes its summary to
-`evidence/query-embed-latency.json`; it reads each capture's NNNN.response.meta.json
-`duration_ms` beside the request's `time`.
+`evidence/query-embed-latency.json`, classing each embed by whether a chat exchange overlapped it; it
+reads each capture's NNNN.response.meta.json `duration_ms` beside the request's `time`, and refuses
+a stage with no chat exchange recorded a response or no `recall.query-embed` line.
 
 Stdlib only; Python 3.12 floor.
 """
@@ -621,23 +622,27 @@ def wait_turn(stage: Stage, *, timeout_s: float, settle_s: float) -> dict:
 # ---- query-embed latency ----
 
 
-def chat_windows(stage: Stage) -> list[tuple[datetime, datetime]]:
-    """Each chat exchange's span: its request `time` to that plus its response's `duration_ms`.
-    An exchange the relay recorded no response for has no span."""
+def chat_windows(stage: Stage) -> tuple[list[tuple[datetime, datetime]], int]:
+    """Each chat exchange's span, its request `time` to that plus its response's `duration_ms`,
+    and the count of chat exchanges skipped for having no recorded response."""
     windows = []
+    skipped = 0
     for path in sorted(stage.capture.glob("*.request.json"), key=capture_number):
         record = json.loads(path.read_text(encoding="utf-8"))
+        if not Capture(capture_number(path), record.get("path", ""), record.get("body")).is_chat:
+            continue
         meta = path.with_name(path.name.removesuffix(".request.json") + ".response.meta.json")
-        if not Capture(capture_number(path), record.get("path", ""), record.get("body")).is_chat or not meta.is_file():
+        if not meta.is_file():
+            skipped += 1
             continue
         start = datetime.fromisoformat(record["time"])
         duration_ms = json.loads(meta.read_text(encoding="utf-8"))["duration_ms"]
         windows.append((start, start + timedelta(milliseconds=duration_ms)))
-    return windows
+    return windows, skipped
 
 
-def chat_in_flight(at: datetime, windows: list[tuple[datetime, datetime]]) -> bool:
-    return any(start <= at <= end for start, end in windows)
+def chat_overlaps(embed_start: datetime, embed_end: datetime, windows: list[tuple[datetime, datetime]]) -> bool:
+    return any(start <= embed_end and embed_start <= end for start, end in windows)
 
 
 def latency_summary(samples: list[tuple[int, str]]) -> dict:
@@ -651,16 +656,18 @@ def latency_summary(samples: list[tuple[int, str]]) -> dict:
 
 
 def query_embed_latency(lines: list[str], windows: list[tuple[datetime, datetime]]) -> dict:
-    """The log's `recall.query-embed` lines, classed by whether a chat exchange was in flight at
-    the line's timestamp, as count, median and maximum `ms` and `outcome=failed` count per class."""
+    """The log's `recall.query-embed` lines, classed by whether a chat exchange overlapped the
+    embed, as count, median and maximum `ms` and `outcome=failed` count per class. The line is
+    stamped in whole seconds when the embed returns, so the embed spans `at - ms` to `at + 1 s`."""
     classes: dict[str, list[tuple[int, str]]] = {"during_chat": [], "outside_chat": []}
     for line in lines:
         if line_event(line) != "recall.query-embed":
             continue
         fields = dict(re.findall(r"(\w+)=(\S+)", line))
         at = datetime.fromisoformat(line.split(" ", 1)[0])
-        key = "during_chat" if chat_in_flight(at, windows) else "outside_chat"
-        classes[key].append((int(fields["ms"]), fields.get("outcome", "")))
+        ms = int(fields["ms"])
+        overlapped = chat_overlaps(at - timedelta(milliseconds=ms), at + timedelta(seconds=1), windows)
+        classes[("during_chat" if overlapped else "outside_chat")].append((ms, fields.get("outcome", "")))
     return {name: latency_summary(samples) for name, samples in classes.items()}
 
 
@@ -764,7 +771,13 @@ def cmd_history(args: argparse.Namespace) -> int:
 
 def cmd_query_embed_latency(args: argparse.Namespace) -> int:
     stage = stage_for(args.name)
-    result = query_embed_latency(read_log(stage), chat_windows(stage))
+    lines = read_log(stage)
+    windows, skipped = chat_windows(stage)
+    if not windows:
+        raise StageError(f"no chat exchange with a recorded response under {stage.capture}")
+    if not any(line_event(line) == "recall.query-embed" for line in lines):
+        raise StageError(f"no recall.query-embed line in {stage.mempro_home / 'logs'}")
+    result = query_embed_latency(lines, windows) | {"chat_exchanges_without_response": skipped}
     stage.evidence.mkdir(exist_ok=True)
     (stage.evidence / "query-embed-latency.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     emit(result)
@@ -806,8 +819,8 @@ def build_parser() -> argparse.ArgumentParser:
     with_entry(p)
     with_entry(command("history", cmd_history, "HISTORY(turn): the history slot of the turn's first composed request."))
     command("query-embed-latency", cmd_query_embed_latency,
-            "Write recall.query-embed latency, classed by whether a chat exchange was in flight, "
-            "to evidence/query-embed-latency.json.")
+            "Write recall.query-embed latency, classed by whether a chat exchange overlapped the embed, "
+            "to evidence/query-embed-latency.json; refuse a stage with no chat response or no embed line.")
     return parser
 
 

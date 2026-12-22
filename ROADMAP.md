@@ -554,13 +554,6 @@ calibration data keyed by embedding model, in the form of the query-instruction 
 `just recall-corpus-test`'s metrics, with the calibration figures kept there rather than in code
 comments.
 
-### The query-embed latency verb misclasses and never refuses.
-`just session-query-embed-latency` (`tools/test/staged_session.py`) classes each
-`recall.query-embed` line by the instant it finished, so an embed slowed by an overlapping chat
-exchange that ends after it counts as outside chat. With no chat captures or no
-`recall.query-embed` lines it still exits 0 and writes a result. It classes by the span
-`[finish - ms, finish]`, and exits 2 when the stage holds nothing to measure.
-
 ### Live-run recipe defaults.
 `just recall-embed-data` does not pass `--model`, so `MEMPRO_LIVE_EMBEDDING_MODEL` is ignored there
 and the model name lives in the justfile and in `tools/test/embed_corpus.py`. `just
