@@ -18,5 +18,5 @@
 | P12 | landed | mechanical | shipped | a5b5e2c7d148bbf1e |  |
 | P13 | landed | mechanical | persistent | aeacfd77e60d0e72b |  |
 | P14 | landed | mechanical | persistent | a73698e62ec15c3ff |  |
-| P15 | dispatchable | mechanical | persistent |  |  |
+| P15 | landed | mechanical | persistent | a200efc079dcbcf81 |  |
 | P16 | dispatchable | mechanical | persistent |  |  |

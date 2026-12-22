@@ -554,13 +554,6 @@ calibration data keyed by embedding model, in the form of the query-instruction 
 `just recall-corpus-test`'s metrics, with the calibration figures kept there rather than in code
 comments.
 
-### Live-run recipe defaults.
-`just recall-embed-data` does not pass `--model`, so `MEMPRO_LIVE_EMBEDDING_MODEL` is ignored there
-and the model name lives in the justfile and in `tools/test/embed_corpus.py`. `just
-recall-corpus-test`'s `-run 'Corpus|Embed'` over `./internal/scenarios/...` also selects sim tests,
-under Go's 10-minute default timeout. `LIVE_CHAT_MODEL` defaults to empty, so a live run that needs
-chat fails late rather than at start.
-
 ### Storage cost has no benchmark or regression check.
 No benchmark exercises the `memops` port, so a rise in storage cost under SQLite goes unseen. Add
 storage-neutral benchmarks to `internal/memops/memopstest`, written once against the port and run

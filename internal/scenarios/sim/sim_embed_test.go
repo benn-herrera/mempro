@@ -8,9 +8,9 @@ package sim
 // MATH, NOT recall QUALITY: a feature-hashing vectorizer is not semantic,
 // so it cannot demonstrate embedding recall's drift-robustness. The REAL
 // gap-closure measurement is run by the user via
-// `just LIVE_EMBEDDING=true DURATION=… sim` against the live
-// Qwen3-VL-Embedding-8B embedder on reaper — this test cannot and does not
-// claim that result.
+// `just LIVE_EMBEDDING=true DURATION=… sim` against the live embedding model
+// (the justfile's LIVE_EMBEDDING_MODEL) — this test cannot and does not claim
+// that result.
 //
 // What it proves:
 //   - the Scenario.Recaller seam installs an embedding measure.Service and

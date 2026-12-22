@@ -169,7 +169,7 @@ recall-corpus-sweep-data:
 #
 # Embed the corpus texts and query strings. NETWORKED — needs `reaper` reachable.
 recall-embed-data: recall-corpus-sweep-data
-    python3 tools/test/embed_corpus.py
+    python3 tools/test/embed_corpus.py --model {{ quote(LIVE_EMBEDDING_MODEL) }}
 
 # The tests ALWAYS COMPILE (part of the normal `just test` compile);
 # EXECUTION is opt-in via MEMPRO_CORPUS_TESTS (without it they skip, so
@@ -178,7 +178,7 @@ recall-embed-data: recall-corpus-sweep-data
 #
 # Wikipedia corpus recall-fidelity measurement + C.6 calibration sweep (opt-in).
 recall-corpus-test: build recall-madlibs recall-corpus-sweep-data
-    MEMPRO_CORPUS_TESTS=1 go test -run 'Corpus|Embed' ./internal/scenarios/... --count=1
+    MEMPRO_CORPUS_TESTS=1 go test -run 'Corpus|Embed' ./internal/scenarios --count=1
 
 # HEAVYWEIGHT, NETWORKED mining operation — NOT part of `just test` and not
 # a pre-commit step. Fetches ~150 Wikipedia articles (minutes of wall-clock,
@@ -434,8 +434,8 @@ cover: build recall-madlibs
 SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "" }
 
 # The live endpoint's settings, each overridable from the environment. There
-# is no default chat model: a live test that needs one fails naming
-# MEMPRO_LIVE_CHAT_MODEL until it is set. LIVE_ENV is the environment
+# is no default chat model: a recipe that needs one fails at its start,
+# naming MEMPRO_LIVE_CHAT_MODEL. LIVE_ENV is the environment
 # prefix every live-test command line carries.
 #
 # A provider's API key is the file ~/.api_keys/<provider>.key, read when the
@@ -460,6 +460,10 @@ LIVE_ENV := 'MEMPRO_LIVE_API_KEY="$(cat ' + API_KEY_DIR + quote(LIVE_PROVIDER + 
     + ' MEMPRO_LIVE_PROVIDER=' + quote(LIVE_PROVIDER) \
     + ' MEMPRO_LIVE_EMBEDDING_MODEL=' + quote(LIVE_EMBEDDING_MODEL) \
     + ' MEMPRO_LIVE_CHAT_MODEL=' + quote(LIVE_CHAT_MODEL)
+[private]
+_require-chat-model needed="true":
+    @{{ if needed == "true" { if LIVE_CHAT_MODEL == "" { "echo 'MEMPRO_LIVE_CHAT_MODEL is unset; this recipe needs a chat model' >&2; exit 1" } else { "" } } else { "" } }}
+
 DURATION := env_var_or_default("DURATION", "1w")
 LIVE_EMBEDDING := env_var_or_default("LIVE_EMBEDDING", "false")
 LIVE_INFERENCE := env_var_or_default("LIVE_INFERENCE", "false")
@@ -486,7 +490,7 @@ SIM_BASELINE := justfile_directory() + "/internal/scenarios/testdata/baselines/s
 # against idle-sleep/QoS demotion; empty on other platforms.
 #
 # Acceptance simulation rung walk (mock by default; see Sim Knobs above).
-sim: build recall-madlibs
+sim: (_require-chat-model LIVE_INFERENCE) build recall-madlibs
     {{ if LIVE_EMBEDDING == "true" { LIVE_ENV } else if LIVE_INFERENCE == "true" { LIVE_ENV } else { "" } }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration={{ DURATION }} -sim.live-embedding={{ LIVE_EMBEDDING }} -sim.live-inference={{ LIVE_INFERENCE }}
 
@@ -548,7 +552,7 @@ sim-completeness-rung: build recall-madlibs
 # production bound is separate (#127) work. Not part of `just test`.
 #
 # X4/X4-PROD: whole-request token-ceiling rung (live inference, 1 sim-day cap).
-sim-tokenceiling-rung: build recall-madlibs
+sim-tokenceiling-rung: _require-chat-model build recall-madlibs
     {{ LIVE_ENV }} {{ SIM_WRAP }} go test ./internal/scenarios/sim/ -run TestSim -count=1 -v -timeout 0 \
       -sim.duration=1d -sim.live-embedding=false -sim.live-inference=true
 
@@ -559,7 +563,7 @@ sim-tokenceiling-rung: build recall-madlibs
 # unreachable/misconfigured endpoint is a FAILURE, not a skip.
 #
 # Live-endpoint tests (opt-in via MEMPRO_LIVE_TESTS).
-integration-test: build recall-madlibs
+integration-test: _require-chat-model build recall-madlibs
     {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test {{ GOPKGS }} --count=1 -timeout {{ GOTESTTIMEOUT }}
 
 # Drives the memory service through the plugin's calls with scripted model
