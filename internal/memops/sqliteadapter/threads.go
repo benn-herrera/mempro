@@ -8,7 +8,6 @@ import (
 	"math"
 	"time"
 
-	"mempro/internal/atomicfile"
 	"mempro/internal/clock"
 	"mempro/internal/dedup"
 	"mempro/internal/directive"
@@ -423,7 +422,7 @@ func (a *Adapter) SaveWorkingSet(ctx context.Context, activeThreads, dormantThre
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := opstate.SaveWorkingSet(opstate.WorkingSetPath(a.dir), atomicfile.Write, activeThreads, dormantThreads); err != nil {
+	if err := opstate.SaveWorkingSet(opstate.WorkingSetPath(a.dir), activeThreads, dormantThreads); err != nil {
 		return fmt.Errorf("sqliteadapter: %w", err)
 	}
 	return nil
@@ -526,9 +525,12 @@ func (a *Adapter) RecordFileEvents(ctx context.Context, threadID string, turn in
 		if err != nil {
 			return err
 		}
-		update := dedup.UpdateTracked(entries, events, turn, when, func(id string) ([]byte, error) {
+		update, err := dedup.UpdateTracked(entries, events, turn, when, func(id string) ([]byte, bool, error) {
 			return trackedContent(ctx, q, threadID, id)
 		})
+		if err != nil {
+			return fmt.Errorf("record file events %s: %w", threadID, err)
+		}
 		for _, w := range update.Writes {
 			if w.Blob != "" {
 				_, err = q.ExecContext(ctx, "INSERT OR IGNORE INTO tracked_content (thread_id, id, data) VALUES (?, ?, ?)",
@@ -571,20 +573,20 @@ func trackedFiles(ctx context.Context, q querier, threadID string) ([]memops.Tra
 		"SELECT record FROM tracked_files WHERE thread_id = ? ORDER BY path", threadID)
 }
 
-// trackedContent returns the content id's bytes, checked against the id.
-func trackedContent(ctx context.Context, q querier, threadID, id string) ([]byte, error) {
-	var data []byte
-	err := q.QueryRowContext(ctx, "SELECT data FROM tracked_content WHERE thread_id = ? AND id = ?", threadID, id).Scan(&data)
+// trackedContent returns the content id's bytes, checked against the id;
+// found is false when the id is not stored.
+func trackedContent(ctx context.Context, q querier, threadID, id string) (data []byte, found bool, err error) {
+	err = q.QueryRowContext(ctx, "SELECT data FROM tracked_content WHERE thread_id = ? AND id = ?", threadID, id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("tracked content %s of %s: not stored", id, threadID)
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if got := dedup.ContentID(data); got != id {
-		return nil, fmt.Errorf("tracked content %s of %s hashes to %s", id, threadID, got)
+		return nil, false, fmt.Errorf("tracked content %s of %s hashes to %s", id, threadID, got)
 	}
-	return data, nil
+	return data, true, nil
 }
 
 // LoadTrackedFiles returns the thread's tracked files by path.
@@ -605,8 +607,12 @@ func (a *Adapter) LoadTrackedFiles(ctx context.Context, threadID string) ([]memo
 func (a *Adapter) LoadTrackedContent(ctx context.Context, threadID, id string) ([]byte, error) {
 	var data []byte
 	err := a.read(ctx, func(q querier) error {
+		var found bool
 		var err error
-		data, err = trackedContent(ctx, q, threadID, id)
+		data, found, err = trackedContent(ctx, q, threadID, id)
+		if err == nil && !found {
+			err = fmt.Errorf("tracked content %s of %s: not stored", id, threadID)
+		}
 		return err
 	})
 	if err != nil {

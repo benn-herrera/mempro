@@ -21,12 +21,13 @@
   forwarded; a call answered with any HTTP status is not retried, and after the last attempt the
   plugin fails open. The service keeps, per `load`, the highest event `seq` it applied and answers
   an event call at or below it without applying it, so a retry whose first post did arrive
-  is not applied twice. A body with no `load` is refused (see "Failure handling").
+  is not applied twice. A `connect` of a newer `load` drops what the service keeps for every other
+  `load`. A body with no `load` is refused (see "Failure handling").
 - **Events correlate by message ID** (opencode's assistant message id, opaque to the service), not
   by "the current turn", so a resumed execution's late events cannot close another turn (resume
-  probe §5.3, item 3). A `response-text` or `usage` event whose `messageID` belongs to a closed turn
-  (one whose `compose` transcript or events carried it) is dropped; any other attaches to its
-  session's open turn.
+  probe §5.3, item 3). A `response-text` or `usage` event whose `messageID` belongs to its
+  session's most recently closed turn (one whose `compose` transcript or events carried it) is
+  dropped; any other attaches to its session's open turn.
 - **Model requests are counted at the provider side** (by the opencode-in-loop harness; not built, ROADMAP B17), never from `session.model.request`, which
   reports `title` and `compaction` kinds even when hooks answered them (probe results §6, lesson
   4).

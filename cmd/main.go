@@ -212,7 +212,7 @@ func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
 	}
 	rep, err := ops.Reconcile(context.Background())
 	if err != nil {
-		err = fmt.Errorf("substrate reconcile failed — refusing to operate on an unreconciled home (rerun retries recovery): %w", err)
+		err = fmt.Errorf("memory store reconcile failed — refusing to operate on an unreconciled home (rerun retries recovery): %w", err)
 		return nil, errors.Join(err, ops.Close(context.Background()))
 	}
 	if !rep.Quiet() {

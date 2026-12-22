@@ -78,7 +78,7 @@ func TestShortForm(t *testing.T) {
 func TestLongForm(t *testing.T) {
 	stamped := longForm(Build{Revision: "abc1234def", Dirty: true, Time: "2026-07-27T00:00:00Z"})
 	for _, want := range []string{
-		"substrate:", "home format:", "commit:", "built:", "go:",
+		"memory service:", "home format:", "commit:", "built:", "go:",
 		Substrate, "abc1234def", "(dirty)", "2026-07-27T00:00:00Z",
 	} {
 		if !strings.Contains(stamped, want) {
@@ -93,7 +93,7 @@ func TestLongForm(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("long form has %d lines, want 5:\n%s", len(lines), bare)
 	}
-	if !strings.Contains(bare, "commit:      "+Unknown) || !strings.Contains(bare, "built:       "+Unknown) {
+	if !strings.Contains(bare, Row("commit", Unknown)) || !strings.Contains(bare, Row("built", Unknown)) {
 		t.Errorf("unstamped long form does not degrade to %q:\n%s", Unknown, bare)
 	}
 	if strings.Contains(bare, "dirty") {

@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"mempro/internal/atomicfile"
 )
 
 // WriteRecoveredJournal writes the journal records of a rolled-back turn
-// as a human-readable artifact in dir, through write (which must replace
-// the file atomically), and returns the artifact's path. The bytes are
+// as a human-readable artifact in dir, replacing the file atomically, and
+// returns the artifact's path. The bytes are
 // preserved, never replayed into canonical: a turn is bytes plus
 // non-replayable derivation (symbol extraction, acks, owner selection),
 // so replaying the bytes alone would manufacture an internally
@@ -22,7 +24,7 @@ import (
 // The artifact name embeds a content hash, so a re-entered recovery pass
 // rewrites the same file byte-identically (idempotent) and distinct
 // crashes can never clobber each other's evidence.
-func WriteRecoveredJournal(dir, turnID string, records []JournalRecord, write func(path string, data []byte) error) (string, error) {
+func WriteRecoveredJournal(dir, turnID string, records []JournalRecord) (string, error) {
 	content := renderArtifact(turnID, records)
 	sum := sha256.Sum256([]byte(content))
 	name := fmt.Sprintf("recovered-turn-%s-%s.md", sanitizeName(turnID), hex.EncodeToString(sum[:4]))
@@ -31,19 +33,19 @@ func WriteRecoveredJournal(dir, turnID string, records []JournalRecord, write fu
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("mkdir artifact dir: %w", err)
 	}
-	if err := write(dst, []byte(content)); err != nil {
+	if err := atomicfile.Write(dst, []byte(content)); err != nil {
 		return "", fmt.Errorf("write artifact: %w", err)
 	}
 	return dst, nil
 }
 
 // PreserveTornJournal copies the raw bytes of a journal with no
-// well-formed record to dir as torn-journal-<sha8>.jsonl, through write
-// (which must replace the file atomically), and returns the copy's path.
+// well-formed record to dir as torn-journal-<sha8>.jsonl, replacing the
+// file atomically, and returns the copy's path.
 // The name is content-hashed, as WriteRecoveredJournal's is, so a
 // re-entered recovery pass rewrites the same file. An absent or empty
 // journal returns "".
-func PreserveTornJournal(dir, journalPath string, write func(path string, data []byte) error) (string, error) {
+func PreserveTornJournal(dir, journalPath string) (string, error) {
 	raw, err := os.ReadFile(journalPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -59,7 +61,7 @@ func PreserveTornJournal(dir, journalPath string, write func(path string, data [
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("mkdir artifact dir: %w", err)
 	}
-	if err := write(dst, raw); err != nil {
+	if err := atomicfile.Write(dst, raw); err != nil {
 		return "", fmt.Errorf("write torn journal: %w", err)
 	}
 	return dst, nil

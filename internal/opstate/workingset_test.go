@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"mempro/internal/atomicfile"
 )
 
 func workingSetPath(t *testing.T) string {
@@ -19,7 +17,7 @@ func TestSaveLoadWorkingSetRoundTrip(t *testing.T) {
 
 	active := []string{"thr_1", "thr_3"}
 	dormant := []string{"thr_2"}
-	if err := SaveWorkingSet(path, atomicfile.Write, active, dormant); err != nil {
+	if err := SaveWorkingSet(path, active, dormant); err != nil {
 		t.Fatalf("SaveWorkingSet: %v", err)
 	}
 
@@ -56,7 +54,7 @@ func TestLoadWorkingSetMalformed(t *testing.T) {
 }
 
 func TestSaveWorkingSetRejectsEmptyPath(t *testing.T) {
-	if err := SaveWorkingSet("", atomicfile.Write, nil, nil); err == nil {
+	if err := SaveWorkingSet("", nil, nil); err == nil {
 		t.Fatal("expected error for empty path, got nil")
 	}
 }

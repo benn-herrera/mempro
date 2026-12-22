@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"mempro/internal/atomicfile"
 	"mempro/internal/memops"
 	"mempro/internal/model"
 	"mempro/internal/recall/scoring"
@@ -152,7 +153,7 @@ func (c *vecCache) saveManifest(m manifest) error {
 	if err != nil {
 		return fmt.Errorf("marshal manifest: %w", err)
 	}
-	if err := writeFileAtomic(c.manifestPath(), b); err != nil {
+	if err := atomicfile.Write(c.manifestPath(), b); err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
 	return nil
@@ -356,7 +357,7 @@ func (c *vecCache) Write(ctx context.Context, e cacheEntry) error {
 	if err != nil {
 		return fmt.Errorf("marshal vec %s: %w", e.threadID, err)
 	}
-	if err := writeFileAtomic(c.vecPath(e.threadID), b); err != nil {
+	if err := atomicfile.Write(c.vecPath(e.threadID), b); err != nil {
 		return fmt.Errorf("write vec %s: %w", e.threadID, err)
 	}
 
@@ -419,33 +420,6 @@ func (c *vecCache) Sweep(ctx context.Context, liveIDs []string) error {
 	}
 	if changed {
 		return c.saveManifest(m)
-	}
-	return nil
-}
-
-// writeFileAtomic writes data to path via a temp file + rename, so a crash
-// mid-write never leaves a half-written .vec the next startup would fail to
-// parse. The temp file sits in the same directory so rename stays on one
-// filesystem.
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return err
 	}
 	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"mempro/internal/atomicfile"
 )
 
 // workingSetFile is the on-disk shape of the persisted session
@@ -16,11 +18,9 @@ type workingSetFile struct {
 	DormantThreads []string `json:"dormant_threads"`
 }
 
-// SaveWorkingSet persists Layer B/C membership to path through write,
-// which must replace the file atomically. The caller supplies write so a
-// backend's own atomic writer — its crash points and temp naming, which
-// its recovery sweeps — covers this file like the rest of its home.
-func SaveWorkingSet(path string, write func(path string, data []byte) error, activeThreads, dormantThreads []string) error {
+// SaveWorkingSet atomically replaces the working-set record at path with
+// Layer B/C membership.
+func SaveWorkingSet(path string, activeThreads, dormantThreads []string) error {
 	if path == "" {
 		return errors.New("save working set: path is empty")
 	}
@@ -33,7 +33,7 @@ func SaveWorkingSet(path string, write func(path string, data []byte) error, act
 	}); err != nil {
 		return fmt.Errorf("save working set: encode: %w", err)
 	}
-	if err := write(path, buf.Bytes()); err != nil {
+	if err := atomicfile.Write(path, buf.Bytes()); err != nil {
 		return fmt.Errorf("save working set: %w", err)
 	}
 	return nil

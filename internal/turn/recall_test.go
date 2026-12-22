@@ -428,11 +428,11 @@ func toolResultRecallTurn(t *testing.T) (testHome, *State, *Turn, string) {
 	}}); err != nil {
 		t.Fatalf("IngestToolResult: %v", err)
 	}
-	messages, err := ComposeRequest(ctx, tr)
+	system, _, err := ComposeRequest(ctx, tr)
 	if err != nil {
 		t.Fatalf("ComposeRequest: %v", err)
 	}
-	return home, state, tr, messages[0].Content
+	return home, state, tr, system
 }
 
 // TestComposeRequest_RecallsFromNewestToolResult: a thread whose symbols

@@ -593,13 +593,21 @@ func RunWithInfo(ctx context.Context, state *State, preEvents []Delta, userInput
 		return "", TurnInfo{}, err
 	}
 
-	messages, err := ComposeRequest(ctx, t)
-	if err != nil {
+	var messages []model.Message
+	compose := func() error {
+		sp, history, cerr := ComposeRequest(ctx, t)
+		if cerr != nil {
+			return cerr
+		}
+		messages = append([]model.Message{{Role: "system", Content: sp}}, history...)
+		messages = append(messages, model.Message{Role: "user", Content: userInput})
+		return nil
+	}
+	if err := compose(); err != nil {
 		return "", TurnInfo{}, fmt.Errorf("turn: compose working set: %w", err)
 	}
 	recompose := func() error {
-		var cerr error
-		if messages, cerr = ComposeRequest(ctx, t); cerr != nil {
+		if cerr := compose(); cerr != nil {
 			return fmt.Errorf("turn: recompose working set: %w", cerr)
 		}
 		return nil

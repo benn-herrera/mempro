@@ -90,7 +90,7 @@ type session struct {
 	directory string
 	prompts   map[string]*registeredPrompt // by user message id
 	opened    map[string]bool              // user message ids that opened a turn
-	closed    map[string]bool              // assistant message ids of closed turns
+	closed    map[string]bool              // assistant message ids of the latest closed turn
 	sinceMark int                          // turns closed since the last session-mark
 }
 
@@ -376,12 +376,12 @@ func (s *Service) composeTranscript(ctx context.Context, sessionID, directory st
 		return nil, err
 	}
 	s.open.t.AddModelText(assistantText(fresh))
-	composed, err := turn.ComposeRequest(ctx, s.open.t)
+	workingSet, history, err := turn.ComposeRequest(ctx, s.open.t)
 	if err != nil {
 		s.abort(ctx)
 		return nil, fmt.Errorf("compose: %w", err)
 	}
-	return &composition{workingSet: composed[0].Content, history: composed[1 : len(composed)-1], from: from, bounded: s.open.bounded, reserve: reserve}, nil
+	return &composition{workingSet: workingSet, history: history, from: from, bounded: s.open.bounded, reserve: reserve}, nil
 }
 
 // refusalIn returns the refusal of the first refused prompt in msgs, or
@@ -644,10 +644,10 @@ func (o *openTurn) heldInSeqOrder() []string {
 	return ids
 }
 
+// markClosed replaces the session's closed ids with the turn's assistant
+// ids: a late event can only belong to the turn that ended last.
 func (o *openTurn) markClosed() {
-	for id := range o.assistants {
-		o.session.closed[id] = true
-	}
+	o.session.closed = o.assistants
 }
 
 // retriedEvent reports whether an event at seq of load is a retried

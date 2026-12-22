@@ -136,7 +136,7 @@ func longForm(b Build) string {
 		built = Unknown
 	}
 	rows := [][2]string{
-		{"substrate", Substrate},
+		{"memory service", Substrate},
 		{"home format", fmt.Sprintf("%d", CurrentHomeFormat)},
 		{"commit", commit},
 		{"built", built},

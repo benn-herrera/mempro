@@ -27,7 +27,7 @@ var serveCmd = &cobra.Command{
 store directory (the format check, startup recovery, then the day rollover,
 refusing to open when a record check fails it), listen on MEMPRO_SERVICE_ADDR (default ` + memservice.DefaultAddr + `, loopback
 only) and serve the opencode plugin in the foreground. Start it before
-opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
+opencode. SIGINT or SIGTERM stops it cleanly at a commit point.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		addr := os.Getenv("MEMPRO_SERVICE_ADDR")
 		if addr == "" {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"mempro/internal/atomicfile"
 	"mempro/internal/recall/scoring"
 )
 
@@ -93,7 +94,7 @@ func (c *vecCache) WriteTree(ctx context.Context, threadID string, tree *scoring
 	if err != nil {
 		return fmt.Errorf("marshal tree %s: %w", threadID, err)
 	}
-	if err := writeFileAtomic(c.treePath(threadID), b); err != nil {
+	if err := atomicfile.Write(c.treePath(threadID), b); err != nil {
 		return fmt.Errorf("write tree %s: %w", threadID, err)
 	}
 	return nil

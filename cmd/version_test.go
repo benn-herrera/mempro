@@ -49,7 +49,7 @@ func TestVersionSubcommandOnAbsentHome(t *testing.T) {
 	if !strings.Contains(out, version.Long()) {
 		t.Errorf("version output missing the long form:\n%s", out)
 	}
-	if !strings.Contains(out, "home:        "+home) {
+	if !strings.Contains(out, version.Row("home", home)) {
 		t.Errorf("version output missing the resolved home path:\n%s", out)
 	}
 	if !strings.Contains(out, "absent") {

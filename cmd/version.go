@@ -14,7 +14,7 @@ import (
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "print version identity and the home's on-disk format",
-	Long: `Print this binary's identity — substrate version, the
+	Long: `Print this binary's identity — memory service version, the
 on-disk format it writes, the build stamp, the Go toolchain — plus the
 resolved $MEMPRO_HOME and the format revision recorded there.
 

@@ -157,6 +157,13 @@ func (s *Service) connectCall(ctx context.Context, head callHead, raw json.RawMe
 	if err := decodeCall("connect", raw, &in); err != nil {
 		return nil, err
 	}
+	// A newer load replaces the plugin loads before it.
+	for load := range s.connected {
+		if load != head.Load {
+			delete(s.connected, load)
+			delete(s.eventSeq, load)
+		}
+	}
 	s.connected[head.Load] = true
 	s.log(ctx, "plugin-connected", "host_version="+memops.SanitizeDetail(in.HostVersion))
 	return setupAnswer{Embedding: s.setupEmbedding()}, nil

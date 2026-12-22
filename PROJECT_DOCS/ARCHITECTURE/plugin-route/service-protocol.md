@@ -27,8 +27,8 @@ opencode hook input, event or message, and the service decodes nothing beyond th
 - **Order.** `connect` is the first call of a plugin load. The plugin makes no other call until a
   `connect` of its `load` is answered; a hook that fires before then fails open. The service
   refuses with HTTP 409 any other call whose `load` has no `connect` answered in this service
-  run, as after a service restart. The plugin fails that call open and calls `connect` again,
-  retrying until it is answered.
+  run, as after a service restart, or whose `connect` a newer `load`'s `connect` followed. The
+  plugin fails that call open and calls `connect` again, retrying until it is answered.
 - **`transcript`.** One entry per message of the request opencode built, in order: `id` (empty
   where the message has none), `role` (`user`, `assistant` or `other`), `text` (an assistant
   message's text parts joined in order; empty for other roles) and `toolCalls` (the ids of the

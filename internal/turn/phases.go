@@ -142,24 +142,16 @@ func BeginTurn(ctx context.Context, state *State, preEvents []Delta, userInput s
 }
 
 // ComposeRequest runs recall over the turn's content so far, fetching each
-// accepted thread into the active set, then composes the working set and
-// assembles the request's messages: the system prompt, the replayed
-// history tail, the user prompt. Once a tag or empty-response re-prompt
-// has fired this turn, every composition re-appends that cause's
-// reminder, tag before empty.
-func ComposeRequest(ctx context.Context, t *Turn) ([]model.Message, error) {
+// accepted thread into the active set, then composes what the request
+// carries ahead of the turn's own messages: the system prompt and the
+// replayed history tail. Once a tag or empty-response re-prompt has fired
+// this turn, every composition re-appends that cause's reminder, tag
+// before empty.
+func ComposeRequest(ctx context.Context, t *Turn) (systemPrompt string, history []model.Message, err error) {
 	modelText := strings.Join(t.newestModelText, "\n\n")
 	t.recallFired = append(t.recallFired, recallAtComposition(ctx, t.state, t.userInput, t.newest, modelText)...)
 	t.newest, t.newestModelText = nil, nil
-	sp, historyTail, err := ComposeContext(ctx, t.state)
-	if err != nil {
-		return nil, err
-	}
-	messages := make([]model.Message, 0, 2+len(historyTail))
-	messages = append(messages, model.Message{Role: "system", Content: sp})
-	messages = append(messages, historyTail...)
-	messages = append(messages, model.Message{Role: "user", Content: t.userInput})
-	return messages, nil
+	return ComposeContext(ctx, t.state)
 }
 
 // AddModelText hands the turn model text produced within it since the

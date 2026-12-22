@@ -564,7 +564,11 @@ func archiveIn(ctx context.Context, q querier, threadIDs []string, day int) ([]a
 				return nil, nil, fmt.Errorf("remove %s: %w", id, err)
 			}
 		}
-		archived = append(archived, archivedThread{id: id, project: rec.Project, bodyBytes: rows.bodyBytes()})
+		size, err := rows.bodyBytes()
+		if err != nil {
+			return nil, nil, fmt.Errorf("body of %s: %w", id, err)
+		}
+		archived = append(archived, archivedThread{id: id, project: rec.Project, bodyBytes: size})
 		outcomes = append(outcomes, memops.ArchiveOutcome{ThrID: id, Archived: true})
 	}
 	if len(archived) > 0 {
@@ -601,8 +605,8 @@ func (r threadRows) hash() string {
 }
 
 // bodyBytes is the size of the body the rows assemble.
-func (r threadRows) bodyBytes() int {
-	body, _ := memops.ThreadBody(func(yield func(memops.ThreadExcerpt) bool) error {
+func (r threadRows) bodyBytes() (int, error) {
+	body, err := memops.ThreadBody(func(yield func(memops.ThreadExcerpt) bool) error {
 		for i := len(r.excerpts) - 1; i >= max(0, len(r.excerpts)-memops.ThreadTurnWindow); i-- {
 			if !yield(r.excerpts[i]) {
 				return nil
@@ -610,7 +614,10 @@ func (r threadRows) bodyBytes() int {
 		}
 		return nil
 	}, 0)
-	return len(body)
+	if err != nil {
+		return 0, err
+	}
+	return len(body), nil
 }
 
 func currentRows(ctx context.Context, q querier, id string) (threadRows, error) {

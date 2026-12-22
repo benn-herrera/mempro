@@ -11,7 +11,7 @@ import (
 // drift apart.
 
 // rowLabelWidth is the aligned label column shared by all rendered rows.
-const rowLabelWidth = 12
+const rowLabelWidth = 15
 
 // Row renders one aligned "label: value" line, newline-terminated. The
 // caller passes the bare label; Row appends the colon and pads.

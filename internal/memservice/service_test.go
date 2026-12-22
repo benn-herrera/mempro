@@ -284,6 +284,28 @@ func TestLateTextOfClosedTurnDropped(t *testing.T) {
 	}
 }
 
+// TestClosedIDsPrunedAfterLaterClose fails when a session keeps the
+// assistant ids of every turn it closed, not only its latest turn's.
+func TestClosedIDsPrunedAfterLaterClose(t *testing.T) {
+	h := newHarness(t)
+	h.prompt("u1", "first prompt")
+	h.compose(user("u1"))
+	h.prompt("u2", "second prompt")
+	h.compose(user("u1"), assistant("a1", "first answer"), user("u2"))
+	h.text("a2", "second answer")
+	h.ended("completed")
+	h.prompt("u3", "third prompt")
+	h.compose(user("u1"), assistant("a1", "first answer"), user("u2"), assistant("a2", "second answer"), user("u3"))
+	h.text("a1", "late first answer")
+
+	if got, want := h.svc.sessions["ses_1"].closed, map[string]bool{"a2": true}; !maps.Equal(got, want) {
+		t.Errorf("closed ids = %v; want %v", got, want)
+	}
+	if h.svc.open == nil || !h.svc.open.assistants["a1"] {
+		t.Error("late event for turn 1's assistant message was dropped as closed")
+	}
+}
+
 // TestToolResultsApplyInToolCallOrder fails when arrival order decides
 // memory state, or when a compose whose transcript names no tool call
 // applies held results mid-turn rather than leaving them for the close.
@@ -516,13 +538,11 @@ func TestStalePromptRetiresWhenNewerOpens(t *testing.T) {
 // survives a newer prompt's turn and later opens one from its old message.
 func TestStalePromptRetiresAcrossPluginLoads(t *testing.T) {
 	h := newHarness(t)
-	h.postEnvelope("connect", map[string]any{"load": "load-2", "seq": 0, "hostVersion": "2.6.4"})
-	for _, p := range []struct {
-		id, load string
-		seq      int64
-	}{{"u1", h.load, 100}, {"u2", "load-2", 1}} {
-		h.postEnvelope("prompt", map[string]any{"load": p.load, "seq": p.seq, "session": "ses_1", "directory": h.dir, "messageID": p.id, "text": p.id + " prompt"})
-	}
+	h.seq = 99
+	h.prompt("u1", "u1 prompt")
+	h.load, h.seq = "load-2", 0
+	h.post("connect", map[string]any{"hostVersion": "2.6.4"})
+	h.prompt("u2", "u2 prompt")
 	h.compose(user("u2"))
 	h.compose(user("u1"), user("u2"))
 	if h.svc.open == nil || h.svc.open.userMsgID != "u2" {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"mempro/internal/atomicfile"
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	pnlog "mempro/internal/log"
@@ -171,7 +170,7 @@ func (a *Adapter) ReleaseTurn(ctx context.Context, turnID string) error {
 	a.mu.Unlock()
 	if wrote {
 		if err != nil {
-			return fmt.Errorf("sqliteadapter: CommitTurn %s: %w", turnID, err)
+			return fmt.Errorf("sqliteadapter: ReleaseTurn %s: %w", turnID, err)
 		}
 		return a.finishCommit(turnID)
 	}
@@ -265,7 +264,7 @@ func (a *Adapter) Reconcile(ctx context.Context) (memops.RecoveryReport, error) 
 func (a *Adapter) preserveJournal(ctx context.Context, rep *memops.RecoveryReport, turnID string, records []opstate.JournalRecord) error {
 	dir := opstate.RecoveryDir(a.dir)
 	if len(records) == 0 {
-		dst, err := opstate.PreserveTornJournal(dir, a.journal(), atomicfile.Write)
+		dst, err := opstate.PreserveTornJournal(dir, a.journal())
 		if err != nil || dst == "" {
 			return err
 		}
@@ -273,7 +272,7 @@ func (a *Adapter) preserveJournal(ctx context.Context, rep *memops.RecoveryRepor
 		return a.Log(ctx, memops.LogCategoryRecovery, memops.RecoveryJournalRecovered,
 			memops.JournalRecoveredDetails("-", 0, filepath.Base(dst)))
 	}
-	dst, err := opstate.WriteRecoveredJournal(dir, turnID, records, atomicfile.Write)
+	dst, err := opstate.WriteRecoveredJournal(dir, turnID, records)
 	if err != nil {
 		return err
 	}

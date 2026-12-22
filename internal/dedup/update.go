@@ -1,6 +1,7 @@
 package dedup
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -24,17 +25,18 @@ type TrackedUpdate struct {
 
 // UpdateTracked applies one turn's file events, in order, to a thread's
 // tracked-file entries. turn is the owner excerpt number and at its header
-// timestamp; prev reads the content of a content id the entries name.
-// entries is not modified.
+// timestamp; prev reads the content of a content id the entries name,
+// reporting found false for a content id not stored. entries is not
+// modified.
 //
 // A path's first event creates its entry with no change. A later event
 // whose content differs records a change from the previous content, with
 // its diff written when Diff keeps it, and trims the changes to the
 // LiveDiffWindow most recent. A previous content that no earlier event of
-// this update wrote and prev fails to read records the change with no
-// diff. Every event writes its content's blob
-// and sets the entry's current id, size, turn and at.
-func UpdateTracked(entries []memops.TrackedFileEntry, events []memops.FileEvent, turn int, at time.Time, prev func(id string) ([]byte, error)) TrackedUpdate {
+// this update wrote and prev does not find records the change with no
+// diff; an error from prev fails the update. Every event writes its
+// content's blob and sets the entry's current id, size, turn and at.
+func UpdateTracked(entries []memops.TrackedFileEntry, events []memops.FileEvent, turn int, at time.Time, prev func(id string) (data []byte, found bool, err error)) (TrackedUpdate, error) {
 	out := TrackedUpdate{Entries: slices.Clone(entries)}
 	byPath := make(map[string]int, len(out.Entries))
 	for i, e := range out.Entries {
@@ -57,8 +59,14 @@ func UpdateTracked(entries []memops.TrackedFileEntry, events []memops.FileEvent,
 			var kept bool
 			if old, ok := written[e.ID]; ok {
 				diff, kept = Diff(old, ev.Content)
-			} else if old, err := prev(e.ID); err == nil {
-				diff, kept = Diff(string(old), ev.Content)
+			} else {
+				old, found, err := prev(e.ID)
+				if err != nil {
+					return TrackedUpdate{}, fmt.Errorf("previous content of %s: %w", ev.Path, err)
+				}
+				if found {
+					diff, kept = Diff(string(old), ev.Content)
+				}
 			}
 			if kept {
 				out.Writes = append(out.Writes, TrackedWrite{Diff: DiffRef{e.ID, id}, Data: []byte(diff)})
@@ -71,5 +79,5 @@ func UpdateTracked(entries []memops.TrackedFileEntry, events []memops.FileEvent,
 		written[id] = ev.Content
 		e.ID, e.Size, e.Turn, e.At = id, len(ev.Content), turn, at
 	}
-	return out
+	return out, nil
 }

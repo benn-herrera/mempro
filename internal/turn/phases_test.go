@@ -25,12 +25,8 @@ func TestPhasesRunWithoutClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginTurn: %v", err)
 	}
-	messages, err := ComposeRequest(ctx, tr)
-	if err != nil {
+	if _, _, err := ComposeRequest(ctx, tr); err != nil {
 		t.Fatalf("ComposeRequest: %v", err)
-	}
-	if last := messages[len(messages)-1]; last.Role != "user" || last.Content != "test prompt" {
-		t.Errorf("last composed message = %+v; want the user prompt", last)
 	}
 	const content = "*topic: *new-topic* [foo, bar, baz, qux]*\nHello world."
 	if err := IngestModelResponse(ctx, tr, content, model.Usage{PromptTokens: 42}); err != nil {
@@ -50,7 +46,7 @@ func TestPhasesRunWithoutClient(t *testing.T) {
 
 // TestComposeContextMatchesComposeRequest: a request no open turn accounts
 // for is composed from ComposeContext, so it must carry exactly what
-// ComposeRequest puts ahead of the turn's user message.
+// ComposeRequest returns.
 func TestComposeContextMatchesComposeRequest(t *testing.T) {
 	home, meta := newTestHome(t)
 	state := NewState(home.ops, meta, nil)
@@ -72,7 +68,7 @@ func TestComposeContextMatchesComposeRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginTurn: %v", err)
 	}
-	messages, err := ComposeRequest(ctx, second)
+	gotSP, gotTail, err := ComposeRequest(ctx, second)
 	if err != nil {
 		t.Fatalf("ComposeRequest: %v", err)
 	}
@@ -83,10 +79,8 @@ func TestComposeContextMatchesComposeRequest(t *testing.T) {
 	if len(tail) == 0 {
 		t.Fatal("history tail is empty; the first turn should be replayed")
 	}
-	want := append([]model.Message{{Role: "system", Content: sp}}, tail...)
-	want = append(want, model.Message{Role: "user", Content: "second prompt"})
-	if !reflect.DeepEqual(messages, want) {
-		t.Errorf("ComposeRequest = %+v\nComposeContext + user = %+v", messages, want)
+	if gotSP != sp || !reflect.DeepEqual(gotTail, tail) {
+		t.Errorf("ComposeRequest = %q, %+v\nComposeContext = %q, %+v", gotSP, gotTail, sp, tail)
 	}
 }
 
