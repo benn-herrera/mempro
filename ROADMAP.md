@@ -265,6 +265,11 @@ and manual acceptance stays available as a policy. A consequence the user names 
 propose a behavior note; §1.8's rule that a behavior change comes only from patterns aggregated
 across projects holds for lessons the model infers.
 
+The review, and any other small judgment mempro needs, is a side question to the session's own
+model through the host, not a request to a second, smaller model. Under local inference two models
+often cannot both stay loaded, and unloading the main model to load a small one costs more than
+the small one saves.
+
 The kept text replaces the closing-summary prompt (SPEC §5.2) and provisional transient
 classification at delta time (SPEC §3.10.1). The other separate judgment prompts — fallback
 clustering, recognition context and the system-injected mid-turn fetch (SPEC §5.3–§5.5) — are
