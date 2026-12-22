@@ -3,9 +3,11 @@ package turn
 import (
 	"context"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
 
@@ -77,6 +79,32 @@ func TestLoadSessionFreshHome(t *testing.T) {
 	if len(state.ActiveThreads) != 0 || len(state.DormantThreads) != 0 {
 		t.Errorf("fresh home should yield empty working set; got active=%v dormant=%v",
 			state.ActiveThreads, state.DormantThreads)
+	}
+}
+
+// TestLoadSessionDropsUnregisteredIDs: a saved working set that names ids
+// with no registry record loads without them.
+func TestLoadSessionDropsUnregisteredIDs(t *testing.T) {
+	ctx := context.Background()
+	home, meta := newTestHome(t)
+	seeded := memopstest.SeedThread(t, home.ops, meta.ID, "excerpt").Spine.ID
+	if err := home.ops.SaveWorkingSet(ctx, []string{seeded, "thr_999"}, []string{"thr_998"}); err != nil {
+		t.Fatalf("SaveWorkingSet: %v", err)
+	}
+	active, dormant, err := home.ops.LoadWorkingSet(ctx)
+	if err != nil {
+		t.Fatalf("LoadWorkingSet: %v", err)
+	}
+	if !slices.Contains(active, "thr_999") || !slices.Contains(dormant, "thr_998") {
+		t.Fatalf("precondition: saved working set active=%v dormant=%v, want thr_999 and thr_998 named", active, dormant)
+	}
+
+	state, err := LoadSession(ctx, home.ops, meta, nil)
+	if err != nil {
+		t.Fatalf("LoadSession: %v", err)
+	}
+	if !equalStrs(state.ActiveThreads, []string{seeded}) || len(state.DormantThreads) != 0 {
+		t.Errorf("active=%v dormant=%v, want active=[%s] and no dormant", state.ActiveThreads, state.DormantThreads, seeded)
 	}
 }
 

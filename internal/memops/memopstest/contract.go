@@ -56,6 +56,8 @@ func Run(t *testing.T, b Backend) {
 	t.Run("SealedDaysAndDump", func(t *testing.T) { sealedDaysAndDump(t, b) })
 	t.Run("LifeEventsOnlyForCommittedState", func(t *testing.T) { lifeEventsOnlyForCommittedState(t, b) })
 	t.Run("LifeEventsOnFoldedGapDays", func(t *testing.T) { lifeEventsOnFoldedGapDays(t, b) })
+	t.Run("LifeEventsProjectCreated", func(t *testing.T) { lifeEventsProjectCreated(t, b) })
+	t.Run("LifeEventsCreatedAndArchivedBetweenSeals", func(t *testing.T) { lifeEventsCreatedAndArchivedBetweenSeals(t, b) })
 	t.Run("TornLogTail", func(t *testing.T) { tornLogTail(t, b) })
 	t.Run("StoreLines", func(t *testing.T) { storeLines(t, b) })
 }
@@ -961,6 +963,94 @@ func lifeEventsOnFoldedGapDays(t *testing.T, b Backend) {
 	want := []memops.SealedDay{{Day: day3, Events: []memops.LifecycleEvent{
 		{Kind: memops.LifecycleThread, ID: closed.ID, Event: memops.LifecycleCreated, At: closed.Created},
 		{Kind: memops.LifecycleThread, ID: closed.ID, Event: memops.LifecycleRetired, At: closed.StateChanged},
+	}}}
+	if !reflect.DeepEqual(days, want) {
+		t.Errorf("ListSealedDays\n got %+v\nwant %+v", days, want)
+	}
+}
+
+// lifeEventsProjectCreated: a project created and then sealed has a
+// project created event, at its record's Created, under that seal. Fails
+// on a seal that records thread events only.
+func lifeEventsProjectCreated(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("ResolveActiveProject: %v", err)
+	}
+	id := res.Project.ID
+	before, err := ops.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays before the seal: %v", err)
+	}
+	for _, d := range before {
+		for _, ev := range d.Events {
+			if ev.ID == id {
+				t.Fatalf("precondition: day %d holds %+v before any seal", d.Day, ev)
+			}
+		}
+	}
+
+	*now = nextMorning
+	day := memops.DayIndexOf(pinnedAt)
+	sealOnce(t, ops, day)
+	days, err := ops.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays: %v", err)
+	}
+	want := []memops.SealedDay{{Day: day, Events: []memops.LifecycleEvent{
+		{Kind: memops.LifecycleProject, ID: id, Event: memops.LifecycleCreated, At: res.Project.Created},
+	}}}
+	if !reflect.DeepEqual(days, want) {
+		t.Errorf("ListSealedDays\n got %+v\nwant %+v", days, want)
+	}
+}
+
+// lifeEventsCreatedAndArchivedBetweenSeals: a thread created on day 1 and
+// archived on day 2, with no seal between and the first seal on day 3,
+// has its created and archived events under that seal. Fails on a seal
+// that reads the thread's current rows, which archival deleted.
+func lifeEventsCreatedAndArchivedBetweenSeals(t *testing.T, b Backend) {
+	now := pinClock(t)
+	ops, _ := Open(t, b.Name)
+	ctx := context.Background()
+	w := SeedThread(t, ops, projects[0], "the day's work")
+	id := w.Spine.ID
+
+	*now = pinnedAt.AddDate(0, 0, 1)
+	res, err := ops.ArchiveThreads(ctx, []string{id})
+	if err != nil {
+		t.Fatalf("ArchiveThreads: %v", err)
+	}
+	if len(res.Outcomes) != 1 || res.Outcomes[0].ThrID != id || !res.Outcomes[0].Archived {
+		t.Fatalf("precondition: ArchiveThreads outcomes %+v, want %s archived", res.Outcomes, id)
+	}
+	live, err := ops.ListThreads(ctx, memops.ThreadFilter{})
+	if err != nil {
+		t.Fatalf("ListThreads: %v", err)
+	}
+	for _, rec := range live {
+		if rec.ID == id {
+			t.Fatalf("precondition: %s still listed after archival", id)
+		}
+	}
+	entry, found := archiveEntry(t, ops, id)
+	if !found {
+		t.Fatalf("precondition: %s has no archive entry", id)
+	}
+
+	*now = nextMorning.AddDate(0, 0, 2)
+	day3 := memops.DayIndexOf(pinnedAt) + 2
+	sealOnce(t, ops, day3)
+	days, err := ops.ListSealedDays(ctx)
+	if err != nil {
+		t.Fatalf("ListSealedDays: %v", err)
+	}
+	want := []memops.SealedDay{{Day: day3, Events: []memops.LifecycleEvent{
+		{Kind: memops.LifecycleThread, ID: id, Event: memops.LifecycleCreated, At: w.Spine.Created},
+		{Kind: memops.LifecycleThread, ID: id, Event: memops.LifecycleArchived, At: entry.ArchivedAt},
 	}}}
 	if !reflect.DeepEqual(days, want) {
 		t.Errorf("ListSealedDays\n got %+v\nwant %+v", days, want)

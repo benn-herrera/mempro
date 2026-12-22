@@ -231,7 +231,7 @@ type WorksetLayers struct {
 	// LayerA1 is the current project's spine entries in display
 	// form.
 	LayerA1 string
-	// LayerA2 is other projects' compressed digests.
+	// LayerA2 is other projects' digests.
 	LayerA2 string
 	// LayerB is actively engaged threads' full content.
 	LayerB string

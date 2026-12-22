@@ -41,7 +41,7 @@ Symbolic (Jaccard) is never a pre-filter for the embedding scan (under realistic
 would discard most genuine matches).
 
 Embedding recall (signal 2) is **opt-in**: enabled when `config.toml` pins an `[embedding]`
-provider/model ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)). With no embedding model configured, recall runs symbolic-only — never a
+model ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)). With no embedding model configured, recall runs symbolic-only — never a
 hard failure. Likewise, a recall query whose embedding opencode cannot supply in time (no embedding route or a failed or slow request,
 [§8.2.1](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.1-model-access-through-the-host.md);
 an unknown model,
