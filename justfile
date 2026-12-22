@@ -106,8 +106,9 @@ update-dependencies:
 #   just add-dependency example.com/mod/v2@v2.1.2
 # update-dependencies is the wrong tool here — its `go get -u ./...` upgrades
 # the whole graph, unrelated churn on a commit whose subject is one import.
-# The CONVENTIONS.md vetting checklist (release date, importers, deprecation
-# status, transitive dep count, license) is a PRECONDITION of running this,
+# The vetting checklist in the devpro:go-coder definition (release date, importers,
+# deprecation status, transitive dep count, license; CONVENTIONS "Dependencies"
+# says where the record goes) is a PRECONDITION of running this,
 # not something it can check. Run it once the module's first import is in the
 # tree: its `go mod tidy` drops a module nothing imports yet.
 #
@@ -215,8 +216,9 @@ _test-body count=GOTESTCOUNT: build fmt-check recall-madlibs
 # — Go's test cache scopes the run, so unchanged packages return instantly.
 # CHECKPOINT GATE: run once before a commit, not between edits.
 #
-# CHECKPOINT GATE: fmt-check + go vet + go test over every package but the sim (cached).
-test: _test-body
+# CHECKPOINT GATE: fmt-check + go vet + go test over every package but the sim (cached),
+# then the plugin and Python suites.
+test: _test-body plugin-test py-test
 
 # Run when a cached PASS is itself under suspicion, or after a toolchain/dependency change.
 #
@@ -722,6 +724,7 @@ session-grade-recall NAME:
 
 # The Python tests for the scripts under tools/test/ (stdlib unittest).
 py-test python="python3":
+    {{ python }} -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "py-test needs Python 3.12 or newer, found " + sys.version.split()[0])'
     PYTHONPATH=. {{ python }} -m unittest discover -s tools/test -p 'test_*.py'
 
 # Lint the shell scripts under tools/test/ with shellcheck.

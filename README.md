@@ -301,7 +301,7 @@ The demo path ends above. Build Targets and its subsections serve people changin
 ```sh
 just build                # compile every package, then bin/mempro (edit gate, step 1)
 just test-run <pkg> [re]  # run only the touched test(s) (edit gate, step 2)
-just test                 # checkpoint gate: fmt-check + go vet (all packages) + go test, cache-scoped; skips internal/scenarios/sim
+just test                 # checkpoint gate: fmt-check + go vet (all packages) + go test, cache-scoped; skips internal/scenarios/sim; then the plugin and Python suites
 just test-changed         # diagnostic: only the packages the working tree could affect
 just test-nocache         # `test` with the test cache defeated
 just test-race            # diagnostic: -race over the packages with concurrent code
@@ -340,8 +340,8 @@ The table is not exhaustive: `just` alone lists every recipe with its descriptio
 **Gates** ([`CONVENTIONS.md`](CONVENTIONS.md) "Two gates"):
 
 - **Edit gate:** `just build` plus `just test-run <pkg> <regexp>` for the touched tests.
-- **Checkpoint gate:** `just test`: every package except `internal/scenarios/sim`, scoped by Go's
-  test cache; `go vet` still covers the sim package. The simulation runs through the `sim*`
+- **Checkpoint gate:** `just test`: every Go package except `internal/scenarios/sim`, scoped by Go's
+  test cache; `go vet` still covers the sim package. It then runs the plugin and Python suites. The simulation runs through the `sim*`
   recipes or `just test-run ./internal/scenarios/sim`. A plan that changes anything under
   `internal/` runs `just DURATION=1d sim-fidelity` once before its post-plan review (CONVENTIONS
   "Sim harness gates").
