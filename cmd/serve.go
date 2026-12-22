@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -81,7 +80,8 @@ opencode. SIGINT or SIGTERM stops it cleanly with a checkpoint.`,
 	},
 }
 
-// embedding reads and validates the [embedding] table. A missing file or
+// embedding reads the [embedding] table. The model reference is passed to
+// the plugin as written: its form is the host's to judge. A missing file or
 // table names no model, and recall runs symbolic-only.
 func (s settings) embedding() (memservice.Embedding, error) {
 	var table struct {
@@ -92,9 +92,6 @@ func (s settings) embedding() (memservice.Embedding, error) {
 		return memservice.Embedding{}, fmt.Errorf("serve: %w", err)
 	}
 	e := memservice.Embedding{Model: table.Model, VectorLength: table.VectorLength}
-	if provider, id, _ := strings.Cut(e.Model, "/"); e.Model != "" && (provider == "" || id == "") {
-		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] model %q is not \"provider/model\"", s.path, e.Model)
-	}
 	if e.VectorLength < 0 {
 		return memservice.Embedding{}, fmt.Errorf("serve: %s: [embedding] vectorLength %d is negative", s.path, e.VectorLength)
 	}

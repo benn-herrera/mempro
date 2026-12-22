@@ -42,7 +42,7 @@ const reasonNoPlugin = "no-plugin"
 // Embedding is the embedding model the service requests vectors from.
 // A zero Model means none: recall runs symbolic-only.
 type Embedding struct {
-	Model        string // "provider/model"; the plugin splits it on its first "/"
+	Model        string // the host's model reference, passed to the plugin unchanged
 	VectorLength int    // requested vector length; 0 means the model's own
 }
 

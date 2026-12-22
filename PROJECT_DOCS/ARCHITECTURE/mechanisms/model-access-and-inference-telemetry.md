@@ -28,8 +28,11 @@ Embeddings are the channel's first request kind. The service's embedder is a `mo
 over the channel, installed in the recall service (`measure.NewService`) when `[embedding] model`
 is set (SPEC §8.2.2), so the recall service's indexing and query embedding run as SPEC §3.4
 states. The service names the embedding reference, and `[embedding] vectorLength` where set, in
-its answer to the plugin's `connect` call; the plugin calls `experimental.generate.embed` with that
-reference split on its first `/` into provider and model, the request's texts, its purpose
+its answer to the plugin's `connect` call, as written: the service does not parse it. opencode's
+model reference is `provider/model`, split on the **first** `/` (the model portion may itself
+contain slashes, e.g. `openrouter/google/gemma-4-31b-it`); the plugin applies that grammar, and
+reports a reference with no provider portion as `unknown-model`. The plugin calls
+`experimental.generate.embed` with the provider and model, the request's texts, its purpose
 (`query` or `document`), and `dimensions` where a vector length was named. The OpenAI-compatible
 embeddings protocol drops the purpose, so a query to a model that wants a query instruction
 (Qwen3-Embedding) carries mempro's instruction in its text; the instruction lives with the memory

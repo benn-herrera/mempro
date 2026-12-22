@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,5 +69,34 @@ func TestServeRefusesNonLoopbackAddr(t *testing.T) {
 				t.Errorf("serve on %s: err = %v; want a loopback refusal", addr, err)
 			}
 		})
+	}
+}
+
+// TestEmbeddingModelPassesThroughUnchanged: an [embedding] model reference
+// reaches the plugin as written; its form is the host's to judge
+// (SPEC §8.2.2). Fails on a provider/model check in the memory service.
+func TestEmbeddingModelPassesThroughUnchanged(t *testing.T) {
+	const ref = "nomic-embed-text"
+	userHome := t.TempDir()
+	configDir := filepath.Join(userHome, ".config", "mempro")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", configDir, err)
+	}
+	config := "[embedding]\nmodel = \"" + ref + "\"\n"
+	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(config), 0o644); err != nil {
+		t.Fatalf("write config.toml: %v", err)
+	}
+	t.Setenv("HOME", userHome)
+
+	s, err := readSettings()
+	if err != nil {
+		t.Fatalf("readSettings: %v", err)
+	}
+	e, err := s.embedding()
+	if err != nil {
+		t.Fatalf("embedding: %v", err)
+	}
+	if e.Model != ref {
+		t.Errorf("Embedding.Model = %q; want %q", e.Model, ref)
 	}
 }
