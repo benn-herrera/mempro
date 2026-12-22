@@ -9,7 +9,7 @@ package sim
 // so it cannot demonstrate embedding recall's drift-robustness. The REAL
 // gap-closure measurement is run by the user via
 // `just LIVE_EMBEDDING=true DURATION=… sim` against the live
-// Qwen3-Embedding-8B embedder on reaper — this test cannot and does not
+// Qwen3-VL-Embedding-8B embedder on reaper — this test cannot and does not
 // claim that result.
 //
 // What it proves:

@@ -52,16 +52,13 @@ const (
 //     one step above the highest measured point rather than on it: the
 //     sweep's top row is 0.6, and an unasked promotion should not be
 //     calibrated at the edge of the measured range.
-//   - COSINE. Precision by cosine cutoff: 0.58 at 0.55 (the surface
-//     floor, scoring.DefaultCosineThreshold), 0.76-0.82 at 0.60, 0.89-0.95
-//     at 0.65 — monotone and still climbing at the top of the swept range.
-//     0.75 is one further step, and it is corroborated independently: it
-//     is the cosine at which the live dense-cluster diagnosis found
-//     leaves "clearly related, not kidding" (scoring.ClearlyRelated).
-//     Deliberately NOT aliased to that constant — a within-thread
-//     relevance-net knob and the auto-fetch bar must be free to move
-//     apart — but the agreement of two independent measurements at the
-//     same value is why this is the chosen bar.
+//   - COSINE. The lowest cutoff whose precision is at least 0.95 at each
+//     synonym depth 1-4 in the Qwen3-VL-Embedding-8B calibration sweep:
+//     0.965, 0.981, 0.981, 0.985 at 0.75, against 0.905-0.929 at 0.70
+//     (internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json).
+//     scoring.ClearlyRelated has the same value but is deliberately not
+//     aliased: a within-thread relevance-net knob and the auto-fetch bar
+//     must be free to move apart.
 //
 // Embedding and intra-thread share ONE bar: they are the same cosine
 // against the same embedding space (a thread-body vector vs. a

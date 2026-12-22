@@ -178,7 +178,7 @@ recall-embed-data: recall-corpus-sweep-data
 #
 # Wikipedia corpus recall-fidelity measurement + C.6 calibration sweep (opt-in).
 recall-corpus-test: build recall-madlibs recall-corpus-sweep-data
-    MEMPRO_CORPUS_TESTS=1 go test -run Corpus ./internal/scenarios/... --count=1
+    MEMPRO_CORPUS_TESTS=1 go test -run 'Corpus|Embed' ./internal/scenarios/... --count=1
 
 # HEAVYWEIGHT, NETWORKED mining operation — NOT part of `just test` and not
 # a pre-commit step. Fetches ~150 Wikipedia articles (minutes of wall-clock,
@@ -445,7 +445,7 @@ SIM_WRAP := if os() == "macos" { "caffeinate -i taskpolicy -t 0 -l 0" } else { "
 # first on a line: an assignment after LIVE_ENV's would leave those unexported.
 LIVE_URL := env("MEMPRO_LIVE_URL", "http://reaper.local:4000/v1")
 LIVE_PROVIDER := env("MEMPRO_LIVE_PROVIDER", "reaper")
-LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-Embedding-8B")
+LIVE_EMBEDDING_MODEL := env("MEMPRO_LIVE_EMBEDDING_MODEL", "Qwen3-VL-Embedding-8B")
 LIVE_CHAT_MODEL := env("MEMPRO_LIVE_CHAT_MODEL", "")
 # The staged session embeds on its own provider, so query embeds do not queue
 # behind chat generation; only stage-integration-test passes these.
@@ -559,8 +559,8 @@ sim-tokenceiling-rung: build recall-madlibs
 # unreachable/misconfigured endpoint is a FAILURE, not a skip.
 #
 # Live-endpoint tests (opt-in via MEMPRO_LIVE_TESTS).
-integration-test: build
-    {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test {{ GOPKGS }} --count=1
+integration-test: build recall-madlibs
+    {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test {{ GOPKGS }} --count=1 -timeout {{ GOTESTTIMEOUT }}
 
 # Drives the memory service through the plugin's calls with scripted model
 # replies until a thread leaves the active set, then shows a prompt only it

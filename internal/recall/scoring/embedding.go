@@ -6,12 +6,12 @@ import (
 )
 
 // DefaultCosineThreshold is the minimum cosine similarity for an
-// embedding-recall candidate to be surfaced (recall layer 2). The
-// embedding calibration sweep over the Wikipedia corpus put a
-// balanced operating point around 0.55 for nomic-style embeddings;
-// this is the provisional default until directive-driven calibration
-// tunes it per deployment.
-const DefaultCosineThreshold = 0.55
+// embedding-recall candidate to be surfaced (recall layer 2). It is the
+// cutoff with the highest F1 averaged over synonym depths 1-4 in the
+// Qwen3-VL-Embedding-8B calibration sweep (mean F1 0.729 at 0.65, against
+// 0.676 at 0.60 and 0.629 at 0.70), recorded in
+// internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json.
+const DefaultCosineThreshold = 0.65
 
 // ThreadVector pairs a thread ID with its content embedding — one
 // entry of the in-memory embedding index.

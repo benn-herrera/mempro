@@ -30,9 +30,8 @@ import (
 var embeddingsPath = filepath.Join("testdata", "recall_madlibs", "embeddings.json")
 
 // embedThresholds are the cosine cutoffs swept for the embedding
-// matrix. nomic cosines sit on a ~0.4 floor with related text well
-// above; the sweep brackets that band.
-var embedThresholds = []float64{0.45, 0.50, 0.55, 0.60, 0.65}
+// matrix. The range brackets every cosine bar the sweep sets.
+var embedThresholds = []float64{0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90}
 
 type embeddingsDoc struct {
 	Model   string               `json:"model"`

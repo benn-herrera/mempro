@@ -52,17 +52,14 @@ const (
 	// ClearlyRelated is the "clearly related, not kidding" cosine: the bar
 	// above which a candidate must NOT be dropped to satisfy a fixed-count
 	// cut. It is the relevance-net knob distinct from
-	// DefaultCosineThreshold (0.55, the relevance FLOOR — the bar a candidate
-	// must clear to be considered AT ALL). Set DISTINCTLY above the floor at
-	// 0.75: the live diagnosis showed a dense intra-thread cluster where ALL
-	// leaves scored 0.80–0.83 and the fixed BeamWidth cut pruned the branch
-	// holding the two HIGHEST-cosine leaves — they were clearly related yet
-	// lost to an arbitrary slot count. 0.75 sits below that observed cluster
-	// (so it captures it) and well above the 0.55 floor (so it does not
-	// degrade to "keep everything above the floor", which would re-introduce
-	// the O(n) scan this whole feature removes). A calibration window:
-	// raise toward the floor only if the net proves too narrow; the
-	// recall-preservation gate (W1) and the cosine-ops bend are the signals.
+	// DefaultCosineThreshold, the relevance FLOOR a candidate must clear to
+	// be considered at all; it must stay above that floor, or the net
+	// degrades to "keep everything above the floor" and re-introduces the
+	// O(n) scan this feature removes. It takes the auto-fetch bar's value:
+	// the lowest cutoff whose precision is at least 0.95 at each synonym
+	// depth 1-4 in the Qwen3-VL-Embedding-8B calibration sweep (0.965,
+	// 0.981, 0.981, 0.985 at 0.75; 0.905 at depth 1 at 0.70), recorded in
+	// internal/scenarios/testdata/recall_calibration/qwen3-vl-embedding-8b.metrics.json.
 	ClearlyRelated = 0.75
 
 	// NetCap bounds the relevance-sized net at BOTH the beam frontier and

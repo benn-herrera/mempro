@@ -1,6 +1,6 @@
 {
   "name": "el-ni-o-corpus",
-  "topic": "wiki-el-ni-o",
+  "topic": "wiki-el-nino",
   "mode": "measure-only",
   "source_article": "El Niño",
   "description": "Tests recall of ENSO dynamics including Walker circulation, trade wind changes, sea surface temperature anomalies, and the Southern Oscillation index.",

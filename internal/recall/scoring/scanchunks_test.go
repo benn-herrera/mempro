@@ -1,6 +1,9 @@
 package scoring
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // highCosineVecs builds n chunk vectors all closely aligned to axis 0 with a
 // tiny, index-graded off-axis perturbation — so every cosine with an axis-0
@@ -24,12 +27,13 @@ func highCosineVecs(n int) []ChunkVector {
 // strictly decreasing with index and lands in (DefaultCosineThreshold,
 // ClearlyRelated) — the band where the relevance-net does NOT widen past its
 // Limit floor, so ProposeChunks collapses to a top-Limit prefix of the full
-// ScanChunks set. The on-axis weight varies only slightly around a base
-// chosen with a fixed off-axis magnitude so the whole ladder stays inside the
-// band; intended for small n.
+// ScanChunks set. The fixed off-axis magnitude puts the base cosine at the
+// band's midpoint, and the on-axis weight varies only slightly around it so
+// the whole ladder stays inside the band; intended for small n.
 func gradedBandVecs(n int) []ChunkVector {
 	const dim = 8
-	const off = 1.2 // fixed off-axis magnitude: base cosine ~0.64, inside (0.55, 0.75)
+	mid := (DefaultCosineThreshold + ClearlyRelated) / 2
+	off := math.Sqrt(1/(mid*mid) - 1) // cosine of (1, off) with axis 0 is 1/sqrt(1+off²) = mid
 	out := make([]ChunkVector, n)
 	for i := 0; i < n; i++ {
 		v := make([]float64, dim)

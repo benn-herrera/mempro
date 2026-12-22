@@ -1,6 +1,7 @@
 package measure
 
 import (
+	"math"
 	"testing"
 
 	"mempro/internal/recall/scoring"
@@ -19,19 +20,21 @@ import (
 // gradedVecs builds n vectors whose query-axis component decreases with
 // index over a large fixed off-axis magnitude, so a query along axis 0 has a
 // strictly decreasing, all-positive cosine with each — a clean monotone
-// score ladder. The off-axis magnitude is sized so every cosine lands in
-// the band (threshold, ClearlyRelated): above the floor so all clear the
-// scan threshold, BELOW scoring.ClearlyRelated (0.75) so the relevance-net
-// does NOT widen the truncated path past its top-Kf floor — which is what
-// makes "exhaustive returns strictly more than truncated" a real assertion
-// rather than an artifact of the cast-net union.
+// score ladder. The off-axis magnitude is sized from scoring.ClearlyRelated
+// so the highest cosine lands just below it: every cosine is then BELOW
+// the clearly-related bar, so the relevance-net does NOT widen the
+// truncated path past its top-Kf floor — which is what makes "exhaustive
+// returns strictly more than truncated" a real assertion rather than an
+// artifact of the cast-net union.
 func gradedVecs(n int) [][]float64 {
 	const dim = 8
+	top := 0.95 * scoring.ClearlyRelated
+	off := float64(n) * math.Sqrt(1/(top*top)-1) // cosine of (n, off) with axis 0 is top
 	out := make([][]float64, n)
 	for i := 0; i < n; i++ {
 		v := make([]float64, dim)
-		v[0] = float64(n - i) // decreasing on-axis weight (1..n)
-		v[1] = float64(n)     // fixed off-axis magnitude pulls cosines into (threshold, ClearlyRelated)
+		v[0] = float64(n - i) // decreasing on-axis weight (n..1)
+		v[1] = off
 		out[i] = v
 	}
 	return out
@@ -178,7 +181,7 @@ func TestExhaustiveIntraScan_NoFineVectors(t *testing.T) {
 func TestExhaustiveIntraScan_DefaultThreshold(t *testing.T) {
 	fine := chunksFromVectors([][]float64{
 		{1, 0, 0, 0},    // cosine 1.0 with the query — clears the default
-		{0.05, 1, 0, 0}, // cosine ~0.05 — below DefaultCosineThreshold (0.55)
+		{0.05, 1, 0, 0}, // cosine ~0.05 — below DefaultCosineThreshold
 	})
 	snap := snapWithFine("thr_eng", fine, nil)
 	q := []float64{1, 0, 0, 0}

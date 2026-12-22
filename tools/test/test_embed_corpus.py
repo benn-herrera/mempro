@@ -20,5 +20,10 @@ class QueryTextTest(unittest.TestCase):
         self.assertEqual(embed_corpus.query_text("nomic-embed-text", QUERY), QUERY)
 
 
+class SlugTest(unittest.TestCase):
+    def test_accented_title_slugs_to_its_ascii_topic_name(self) -> None:
+        self.assertEqual(embed_corpus.slug("Schrödinger equation"), "schrodinger-equation")
+
+
 if __name__ == "__main__":
     unittest.main()

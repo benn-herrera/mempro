@@ -24,6 +24,7 @@ import (
 	"mempro/internal/log"
 	"mempro/internal/memops"
 	"mempro/internal/model"
+	"mempro/internal/prompt"
 	"mempro/internal/recall/measure"
 	"mempro/internal/scenarios"
 	"mempro/internal/testsupport"
@@ -82,7 +83,8 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 		log.Info("sim-live: installing live §3.4 embedder — url=%s model=%s dims=native (embedding-in-loop)",
 			url, embeddingModel)
 		recaller = func(ops memops.MemoryOps) measure.Recaller {
-			return measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel, 0)
+			embedder := instructedQueryEmbedder{model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel}
+			return measure.NewService(ops, embedder, embeddingModel, 0)
 		}
 	}
 
@@ -101,6 +103,21 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 	}
 
 	return recaller, liveClient, liveModel, oracleBlind
+}
+
+// instructedQueryEmbedder embeds queries as the memory service does, behind
+// prompt.EmbeddingQuery's prefix for the model, and documents bare.
+type instructedQueryEmbedder struct {
+	model.Embedder
+	modelRef string
+}
+
+func (e instructedQueryEmbedder) EmbedQuery(ctx context.Context, texts []string) ([][]float64, error) {
+	input := make([]string, len(texts))
+	for i, t := range texts {
+		input[i] = prompt.EmbeddingQuery(e.modelRef, t)
+	}
+	return e.Embed(ctx, input)
 }
 
 // liveInferenceMaxDuration is the T2-1 short-run cap on inference-in-loop. A

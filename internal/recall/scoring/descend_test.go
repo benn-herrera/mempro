@@ -463,13 +463,14 @@ func TestDescendChunks_Net_SparseUnchanged(t *testing.T) {
 
 	// "Sparse" means thin RELEVANCE density above ClearlyRelated, not few
 	// leaves: a handful of leaves score in (DefaultCosineThreshold,
-	// ClearlyRelated) = (0.55, 0.75) — above the floor (so they are candidates)
-	// but below the clearly-related bar (so the net does NOT widen past the
-	// min-k floor). The rest are orthogonal (cosine ~0, below the floor).
+	// ClearlyRelated) — above the floor (so they are candidates) but below
+	// the clearly-related bar (so the net does NOT widen past the min-k
+	// floor). The rest are orthogonal (cosine ~0, below the floor).
 	var leaves []ChunkVector
 	turn := 0
-	for i := 0; i < 10; i++ { // 10 weakly-related leaves, all in (0.55, 0.75)
-		leaves = append(leaves, mkLeaf(turn, 0.62, 1+i))
+	mid := (DefaultCosineThreshold + ClearlyRelated) / 2
+	for i := 0; i < 10; i++ { // 10 weakly-related leaves, at the band's midpoint
+		leaves = append(leaves, mkLeaf(turn, mid, 1+i))
 		turn++
 	}
 	for i := 0; i < 200; i++ { // many orthogonal leaves (below the floor)

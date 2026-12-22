@@ -18,9 +18,25 @@ import (
 	"testing"
 
 	"mempro/internal/model"
+	"mempro/internal/prompt"
 	"mempro/internal/recall/measure"
 	"mempro/internal/testsupport"
 )
+
+// instructedQueryEmbedder embeds queries as the memory service does, behind
+// prompt.EmbeddingQuery's prefix for the model, and documents bare.
+type instructedQueryEmbedder struct {
+	model.Embedder
+	modelRef string
+}
+
+func (e instructedQueryEmbedder) EmbedQuery(ctx context.Context, texts []string) ([][]float64, error) {
+	input := make([]string, len(texts))
+	for i, t := range texts {
+		input[i] = prompt.EmbeddingQuery(e.modelRef, t)
+	}
+	return e.Embed(ctx, input)
+}
 
 // TestEmbeddingRecall_Live builds the Recaller's embedding index over
 // two disjoint-topic threads with the real embedder, then checks that
@@ -52,7 +68,8 @@ func TestEmbeddingRecall_Live(t *testing.T) {
 		"Neutrino oscillation is the quantum phenomenon in which a neutrino "+
 			"changes lepton flavor as it propagates, implying nonzero neutrino mass.")
 
-	svc := measure.NewService(home.ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel, 0)
+	embedder := instructedQueryEmbedder{model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel}
+	svc := measure.NewService(home.ops, embedder, embeddingModel, 0)
 	err := svc.Prepare(context.Background())
 	testsupport.FailOnErr(t, "embedding recall prepare", err)
 
