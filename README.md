@@ -44,8 +44,9 @@ Author identity proof (Keyoxide): <https://keyoxide.org/wkd/benn@bennherrera.dev
   and most test and sim recipes depend on that recipe (`just py-test` refuses an older Python).
   Running mempro does not need Python.
 - Development only, by recipe: `bun` for `just plugin-test` (so `just test`); `shellcheck` for
-  `just lint-shell`; `curl`, GNU `timeout` and `tmux` for `just stage-integration-test` and the
-  `session-*` recipes (the staging script checks for them).
+  `just lint-shell`; `git`, `curl`, GNU `timeout` and `python3` for `just stage-integration-test`
+  (the staging script checks for them); `tmux` for `just stage-tmux-up` and the `session-*`
+  recipes (nothing checks for it).
 
 ## Quick Start Guide
 
