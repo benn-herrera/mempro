@@ -546,14 +546,6 @@ vector dimension, token usage and timing, with an optional short hash per vector
 vectors. Taken up after "The capture relay falls through to IPv6 upstream addresses.", which
 changes the same file.
 
-### The embedding query-instruction file is not validated.
-`internal/prompt/embedding-query-instructions.json` is read without checking its entries: an entry
-whose `match` is missing or misspelled reads as empty and matches every model, and a `match` with
-an uppercase letter matches none, both silently. Its two entries repeat one prefix, and
-`tools/test/embed_corpus.py` reimplements the Go matching rule with nothing checking that the two
-agree. Parsing rejects unknown fields and empty or uppercase `match` and empty `prefix`; `match`
-takes a list, so one prefix is written once; a test runs both readers over the file's entries.
-
 ### Recall's cosine bars are not per-model calibration data.
 The embedding floor and the auto-fetch and clearly-related bars are constants in
 `internal/recall/scoring` and `internal/turn`, calibrated for one model, so an in-loop simulation on

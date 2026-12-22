@@ -1,0 +1,4 @@
+{"name": "qwen3 embedding, mixed case", "model": "Lab/QWEN3-Embedding-8B", "match": "qwen3-embedding"}
+{"name": "qwen3 vl embedding", "model": "lab/Qwen3-VL-Embedding-8B", "match": "qwen3-vl-embedding"}
+{"name": "nomic", "model": "nomic-embed-text", "match": null}
+{"name": "openai", "model": "text-embedding-3-small", "match": null}

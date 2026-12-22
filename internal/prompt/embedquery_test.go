@@ -1,34 +1,75 @@
 package prompt
 
 import (
-	"strings"
+	"encoding/json"
+	"os"
+	"slices"
 	"testing"
 )
 
-func TestEmbeddingQuery(t *testing.T) {
-	const query = "why does the reconcile skip archived threads"
+func TestParseEmbeddingQueryInstructions_RejectsMalformed(t *testing.T) {
 	tests := []struct {
-		name     string
-		modelRef string
-		prefixed bool
+		name string
+		data string
 	}{
-		{"qwen3 embedding, mixed case", "Lab/QWEN3-Embedding-8B", true},
-		{"qwen3 vl embedding", "lab/Qwen3-VL-Embedding-8B", true},
-		{"nomic", "nomic-embed-text", false},
-		{"openai", "text-embedding-3-small", false},
+		{"unknown field", `[{"mach": ["qwen3"], "match": ["qwen3"], "prefix": "p"}]`},
+		{"missing match", `[{"prefix": "p"}]`},
+		{"empty text", `[{"match": [""], "prefix": "p"}]`},
+		{"uppercase text", `[{"match": ["Qwen3"], "prefix": "p"}]`},
+		{"empty prefix", `[{"match": ["qwen3"], "prefix": ""}]`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := EmbeddingQuery(tt.modelRef, query)
-			if !tt.prefixed {
-				if got != query {
-					t.Errorf("EmbeddingQuery(%q) = %q, want the query unchanged", tt.modelRef, got)
+			defer func() {
+				if recover() == nil {
+					t.Errorf("parseEmbeddingQueryInstructions(%s) did not panic", tt.data)
 				}
-				return
+			}()
+			parseEmbeddingQueryInstructions([]byte(tt.data))
+		})
+	}
+}
+
+func TestEmbeddingQuery(t *testing.T) {
+	const query = "why does the reconcile skip archived threads"
+	f, err := os.Open("testdata/embedding-query-cases.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	covered := map[string]bool{}
+	dec := json.NewDecoder(f)
+	for dec.More() {
+		var c struct {
+			Name  string  `json:"name"`
+			Model string  `json:"model"`
+			Match *string `json:"match"`
+		}
+		if err := dec.Decode(&c); err != nil {
+			t.Fatalf("decode case: %v", err)
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			want := query
+			if c.Match != nil {
+				covered[*c.Match] = true
+				i := slices.IndexFunc(embeddingQueryInstructions, func(e embeddingQueryInstruction) bool {
+					return slices.Contains(e.Match, *c.Match)
+				})
+				if i < 0 {
+					t.Fatalf("case match %q is in no instruction entry", *c.Match)
+				}
+				want = embeddingQueryInstructions[i].Prefix + query
 			}
-			if got == query || !strings.HasSuffix(got, query) {
-				t.Errorf("EmbeddingQuery(%q) = %q, want a prefix before the query", tt.modelRef, got)
+			if got := EmbeddingQuery(c.Model, query); got != want {
+				t.Errorf("EmbeddingQuery(%q) = %q, want %q", c.Model, got, want)
 			}
 		})
+	}
+	for _, e := range embeddingQueryInstructions {
+		for _, m := range e.Match {
+			if !covered[m] {
+				t.Errorf("match text %q in the instruction file is no case's match", m)
+			}
+		}
 	}
 }
