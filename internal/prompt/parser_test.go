@@ -1,9 +1,12 @@
 package prompt
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,27 +35,44 @@ func TestParseHappyPath(t *testing.T) {
 	}
 }
 
-func TestParseMultipleThreads(t *testing.T) {
-	in := "*topic: thr_42, thr_88 [a, b, c, d]*\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	want := []string{"thr_42", "thr_88"}
-	if !reflect.DeepEqual(got.Tag.Threads, want) {
-		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
-	}
+// topicTagCase is one record of testdata/topic-tag-cases.jsonl, a file the
+// Python grader's tests also read. Null threads means the text holds no
+// valid tag.
+type topicTagCase struct {
+	Name    string   `json:"name"`
+	Text    string   `json:"text"`
+	Threads []string `json:"threads"`
+	Anchors []string `json:"anchors"`
 }
 
-func TestParseNewTopicLiteral(t *testing.T) {
-	in := "*topic: *new-topic* [a, b, c, d]*\nbody"
-	got, err := Parse(in)
+func TestParseTopicTagCases(t *testing.T) {
+	f, err := os.Open("testdata/topic-tag-cases.jsonl")
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatal(err)
 	}
-	want := []string{"*new-topic*"}
-	if !reflect.DeepEqual(got.Tag.Threads, want) {
-		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	for dec.More() {
+		var c topicTagCase
+		if err := dec.Decode(&c); err != nil {
+			t.Fatalf("decode case: %v", err)
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := Parse(c.Text)
+			if c.Threads == nil {
+				if !errors.Is(err, ErrNoTopicTag) {
+					t.Fatalf("Parse(%q): err = %v, want ErrNoTopicTag", c.Text, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", c.Text, err)
+			}
+			if !slices.Equal(got.Tag.Threads, c.Threads) || !slices.Equal(got.Tag.Anchors, c.Anchors) {
+				t.Errorf("Parse(%q) = threads %q anchors %q, want %q %q",
+					c.Text, got.Tag.Threads, got.Tag.Anchors, c.Threads, c.Anchors)
+			}
+		})
 	}
 }
 
@@ -75,46 +95,6 @@ func TestParseUnclosedInnerNewTopic(t *testing.T) {
 	}
 	if got.Body != "body" {
 		t.Errorf("Body: got %q, want %q (tag line must strip)", got.Body, "body")
-	}
-}
-
-// TestParseUnclosedInnerNewTopicMixed: the tolerance is per-entry, so a
-// mixed thread list follows the same rule as the strict form's mixed list.
-func TestParseUnclosedInnerNewTopicMixed(t *testing.T) {
-	in := "*topic: thr_3, *new-topic [a, b]*\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if want := []string{"thr_3", NewTopicLiteral}; !reflect.DeepEqual(got.Tag.Threads, want) {
-		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
-	}
-}
-
-// TestParseUnclosedNewTopicStaysStrict: the tolerance requires the leading
-// asterisk and exactly one — `new-topic` (no asterisk) and `**new-topic`
-// remain invalid thread-list tokens (ErrNoTopicTag when they are the only
-// candidate).
-func TestParseUnclosedNewTopicStaysStrict(t *testing.T) {
-	for _, in := range []string{
-		"*topic: new-topic [a, b]*\nbody",
-		"*topic: **new-topic [a, b]*\nbody",
-	} {
-		if _, err := Parse(in); !errors.Is(err, ErrNoTopicTag) {
-			t.Errorf("Parse(%q): err = %v, want ErrNoTopicTag", in, err)
-		}
-	}
-}
-
-func TestParseMixedExplicitAndNewTopic(t *testing.T) {
-	in := "*topic: thr_42, *new-topic* [a, b, c, d]*\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	want := []string{"thr_42", "*new-topic*"}
-	if !reflect.DeepEqual(got.Tag.Threads, want) {
-		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
 	}
 }
 
@@ -220,14 +200,6 @@ func TestParseNoTagAtAll(t *testing.T) {
 	}
 }
 
-func TestParseEmptyThreadList(t *testing.T) {
-	in := "*topic:  [a, b, c, d]*\nbody"
-	_, err := Parse(in)
-	if !errors.Is(err, ErrNoTopicTag) {
-		t.Fatalf("expected ErrNoTopicTag for empty thread list, got %v", err)
-	}
-}
-
 // TestParseEmptyAnchorListIsValid — a
 // tag whose anchor list normalizes to empty is now a VALID tag, not
 // ErrNoTopicTag. The tag's job is thread binding (the valid thr_42 list
@@ -250,27 +222,6 @@ func TestParseEmptyAnchorListIsValid(t *testing.T) {
 	}
 }
 
-func TestParseMalformedThreadID(t *testing.T) {
-	in := "*topic: foo [a, b, c, d]*\nbody"
-	_, err := Parse(in)
-	if !errors.Is(err, ErrNoTopicTag) {
-		t.Fatalf("expected ErrNoTopicTag for bad thread id, got %v", err)
-	}
-}
-
-// A malformed tag should not gate a later valid tag from winning.
-func TestParseMalformedThreadIDFollowedByValid(t *testing.T) {
-	in := "*topic: foo [a, b, c, d]*\n" +
-		"*topic: thr_7 [w, x, y, z]*\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if got.Tag.Threads[0] != "thr_7" {
-		t.Errorf("Threads: got %v, want [thr_7]", got.Tag.Threads)
-	}
-}
-
 func TestParseTrailingCommaInAnchors(t *testing.T) {
 	in := "*topic: thr_1 [a, b, c, d,]*\nbody"
 	got, err := Parse(in)
@@ -284,38 +235,6 @@ func TestParseTrailingCommaInAnchors(t *testing.T) {
 	// Four anchors → no out-of-range warning.
 	if len(got.Warnings) != 0 {
 		t.Errorf("expected no warnings, got %v", got.Warnings)
-	}
-}
-
-func TestParseWhitespaceInAnchorList(t *testing.T) {
-	in := "*topic: thr_1 [ a , b , c , d ]*\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	want := []string{"a", "b", "c", "d"}
-	if !reflect.DeepEqual(got.Tag.Anchors, want) {
-		t.Errorf("Anchors: got %v, want %v", got.Tag.Anchors, want)
-	}
-}
-
-func TestParseTrailingCommaInThreads(t *testing.T) {
-	// A trailing comma in the thread list yields an empty entry which fails
-	// the thread-list alternation. The whole tag is rejected.
-	in := "*topic: thr_1, [a, b, c, d]*\nbody"
-	_, err := Parse(in)
-	if !errors.Is(err, ErrNoTopicTag) {
-		t.Fatalf("expected ErrNoTopicTag, got %v", err)
-	}
-}
-
-func TestParseTagNotOnOwnLine(t *testing.T) {
-	// The topic-tag regex anchors with ^...$ in multi-line mode; anything other
-	// than whitespace on the same line invalidates the match.
-	in := "prefix *topic: thr_1 [a, b, c, d]* suffix\n"
-	_, err := Parse(in)
-	if !errors.Is(err, ErrNoTopicTag) {
-		t.Fatalf("expected ErrNoTopicTag for embedded tag, got %v", err)
 	}
 }
 
@@ -411,49 +330,6 @@ func TestParseBareNewTopicAlias(t *testing.T) {
 	}
 	if len(got.Warnings) != 0 {
 		t.Errorf("expected no warnings, got %v", got.Warnings)
-	}
-}
-
-func TestParseBareNewTopicAliasEmptyAnchorList(t *testing.T) {
-	// Grammar parity with the canonical form: an empty-in-brackets anchor
-	// list is a valid 0-anchor (vague-start) emission.
-	in := "*new-topic* []\nbody"
-	got, err := Parse(in)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if want := []string{NewTopicLiteral}; !reflect.DeepEqual(got.Tag.Threads, want) {
-		t.Errorf("Threads: got %v, want %v", got.Tag.Threads, want)
-	}
-	if len(got.Tag.Anchors) != 0 {
-		t.Errorf("Anchors: got %v, want empty", got.Tag.Anchors)
-	}
-}
-
-func TestParseBareNewTopicWithoutAnchorListInvalid(t *testing.T) {
-	// The alias is NOT a general loosening: without the `[...]` bracket
-	// pair, a bare *new-topic* line stays invalid.
-	for _, in := range []string{
-		"*new-topic*\nbody",
-		"*new-topic* trefoil, unknot\nbody",
-		"*new-topic* [trefoil\nbody", // unclosed bracket
-	} {
-		if _, err := Parse(in); !errors.Is(err, ErrNoTopicTag) {
-			t.Errorf("Parse(%q): expected ErrNoTopicTag, got %v", in, err)
-		}
-	}
-}
-
-func TestParseBareNewTopicMidLineInvalid(t *testing.T) {
-	// Line-anchored: any non-whitespace before or after the alias on the
-	// same line invalidates it (same discipline as the canonical form).
-	for _, in := range []string{
-		"see *new-topic* [trefoil]\nbody",
-		"*new-topic* [trefoil] and more\nbody",
-	} {
-		if _, err := Parse(in); !errors.Is(err, ErrNoTopicTag) {
-			t.Errorf("Parse(%q): expected ErrNoTopicTag, got %v", in, err)
-		}
 	}
 }
 

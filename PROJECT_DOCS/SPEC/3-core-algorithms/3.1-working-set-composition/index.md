@@ -10,8 +10,7 @@ conservatively, so the memory slots stay within their share of the ceiling. The 
 (`live_turn`, 15%) is carved from the byte total first; the five memory slots partition the
 remainder (directives 12, registry and other-projects together 18, active-threads 55, dormant-threads 15; the 18 is split between the registry (fixed, 10) and other-projects (the residue)). The whole request — system prompt + replayed
 transcript tail + current user input + this turn's tool results + tool definitions — is bounded
-against the token ceiling. Static prompt scaffolding (the orientation
-preamble that opens the system prompt, the [§5.1.3](../../5-model-interaction/5.1-topic-tag-emission-format/5.1.3-prompt-template.md) topic-tag directive, the [§3.3](../3.3-symbol-extraction-two-passes/index.md) fallback re-prompt reminders, section headers) is charged to no slot.
+against the token ceiling. Static prompt scaffolding (the [§5.1.3](../../5-model-interaction/5.1-topic-tag-emission-format/5.1.3-prompt-template.md) topic-tag directive, the [§3.3](../3.3-symbol-extraction-two-passes/index.md) fallback re-prompt reminders, section headers) is charged to no slot.
 
 **Slot order and contents**:
 

@@ -1,9 +1,18 @@
 package prompt
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 )
+
+//go:embed topic-tag-marker.txt
+var topicTagMarkerFile string
+
+// topicTagMarker is the first line of TopicTagDirective, which opens every
+// composed system part. Test tooling outside Go reads the same file to tell a
+// composed request from any other.
+var topicTagMarker = strings.TrimSpace(topicTagMarkerFile)
 
 // SystemPromptElements carries the inputs needed to assemble the system
 // prompt. Layer fields are pre-rendered strings produced by the
@@ -16,17 +25,10 @@ import (
 type SystemPromptElements struct {
 	LayerE  string // directive files + project conventions
 	LayerA1 string // current project's spine entries (display form)
-	LayerA2 string // other projects' compressed digests
+	LayerA2 string // other projects' digests
 	LayerB  string // actively engaged threads, full content
 	LayerC  string // recently engaged dormant threads, summaries
 }
-
-// systemPromptPreamble is the orientation block that opens every prompt.
-// Kept short — the substantive instruction is the topic-tag directive that
-// follows it.
-const systemPromptPreamble = `You are mempro — a research-assistant runtime with persistent working
-memory across projects. The information below is your working context for
-the current turn.`
 
 // TopicTagDirective is the load-bearing instruction to the model about the
 // topic tag emitted at response start. Exposed so tests can
@@ -43,7 +45,7 @@ the current turn.`
 // work-switch turns dropping the tag specifically on
 // clarify-question-without-tag responses (miss signature (a)). Kept to two
 // sentences deliberately — every directive token is paid on every turn.
-var TopicTagDirective = fmt.Sprintf(`TOPIC TAG REQUIREMENT
+var TopicTagDirective = topicTagMarker + fmt.Sprintf(`
 
 Begin every response with a topic tag in this exact form, on its own line:
 
@@ -118,9 +120,8 @@ type layerSection struct {
 // BuildSystemPrompt assembles the system prompt for a turn. The structure
 // is:
 //
-//  1. Orientation preamble.
-//  2. Topic-tag directive.
-//  3. Layer sections E, A1, A2, B, C — each emitted only if non-empty.
+//  1. Topic-tag directive.
+//  2. Layer sections E, A1, A2, B, C — each emitted only if non-empty.
 //
 // Sections are separated by a blank line. The prompt is not terminated
 // with a trailing newline; callers can add framing as needed.
@@ -128,13 +129,12 @@ func BuildSystemPrompt(p SystemPromptElements) string {
 	sections := []layerSection{
 		{header: "PROJECT CONVENTIONS AND DIRECTIVES (Layer E)", content: p.LayerE},
 		{header: "CURRENT PROJECT SPINE (Layer A1)", content: p.LayerA1},
-		{header: "OTHER PROJECTS (Layer A2 — compressed digests)", content: p.LayerA2},
+		{header: "OTHER PROJECTS (Layer A2 — digests)", content: p.LayerA2},
 		{header: "ACTIVELY ENGAGED THREADS (Layer B)", content: p.LayerB},
 		{header: "RECENTLY DORMANT THREADS (Layer C — summaries)", content: p.LayerC},
 	}
 
-	parts := make([]string, 0, 2+len(sections))
-	parts = append(parts, systemPromptPreamble)
+	parts := make([]string, 0, 1+len(sections))
 	parts = append(parts, TopicTagDirective)
 
 	for _, s := range sections {

@@ -1,0 +1,20 @@
+{"name": "multiple threads", "text": "*topic: thr_42, thr_88 [a, b, c, d]*\nbody", "threads": ["thr_42", "thr_88"], "anchors": ["a", "b", "c", "d"]}
+{"name": "new-topic literal", "text": "*topic: *new-topic* [a, b, c, d]*\nbody", "threads": ["*new-topic*"], "anchors": ["a", "b", "c", "d"]}
+{"name": "explicit and new-topic", "text": "*topic: thr_42, *new-topic* [a, b, c, d]*\nbody", "threads": ["thr_42", "*new-topic*"], "anchors": ["a", "b", "c", "d"]}
+{"name": "unclosed new-topic in a mixed list", "text": "*topic: thr_3, *new-topic [a, b]*\nbody", "threads": ["thr_3", "*new-topic*"], "anchors": ["a", "b"]}
+{"name": "new-topic without asterisk", "text": "*topic: new-topic [a, b]*\nbody", "threads": null, "anchors": null}
+{"name": "new-topic with two leading asterisks", "text": "*topic: **new-topic [a, b]*\nbody", "threads": null, "anchors": null}
+{"name": "empty thread list", "text": "*topic:  [a, b, c, d]*\nbody", "threads": null, "anchors": null}
+{"name": "malformed thread id", "text": "*topic: foo [a, b, c, d]*\nbody", "threads": null, "anchors": null}
+{"name": "malformed tag before a valid one", "text": "*topic: foo [a, b, c, d]*\n*topic: thr_7 [w, x, y, z]*\nbody", "threads": ["thr_7"], "anchors": ["w", "x", "y", "z"]}
+{"name": "whitespace in anchor list", "text": "*topic: thr_1 [ a , b , c , d ]*\nbody", "threads": ["thr_1"], "anchors": ["a", "b", "c", "d"]}
+{"name": "trailing comma in thread list", "text": "*topic: thr_1, [a, b, c, d]*\nbody", "threads": null, "anchors": null}
+{"name": "tag not on its own line", "text": "prefix *topic: thr_1 [a, b, c, d]* suffix\n", "threads": null, "anchors": null}
+{"name": "space before closing asterisk", "text": "*topic: thr_1 [a] *", "threads": ["thr_1"], "anchors": ["a"]}
+{"name": "anchor list holding an open bracket", "text": "*topic: thr_1 [a, [b, c]*", "threads": ["thr_1"], "anchors": ["a", "b", "c"]}
+{"name": "bare new-topic with empty anchor list", "text": "*new-topic* []\nbody", "threads": ["*new-topic*"], "anchors": []}
+{"name": "bare new-topic without anchor list", "text": "*new-topic*\nbody", "threads": null, "anchors": null}
+{"name": "bare new-topic with unbracketed anchors", "text": "*new-topic* trefoil, unknot\nbody", "threads": null, "anchors": null}
+{"name": "bare new-topic with unclosed bracket", "text": "*new-topic* [trefoil\nbody", "threads": null, "anchors": null}
+{"name": "bare new-topic after text", "text": "see *new-topic* [trefoil]\nbody", "threads": null, "anchors": null}
+{"name": "bare new-topic before text", "text": "*new-topic* [trefoil] and more\nbody", "threads": null, "anchors": null}

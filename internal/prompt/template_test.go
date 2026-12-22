@@ -96,10 +96,12 @@ func TestBuildSystemPromptPartialLayers(t *testing.T) {
 	}
 }
 
-func TestBuildSystemPromptStartsWithPreamble(t *testing.T) {
+// The prompt's opening line is a contract: test tooling outside Go reads
+// topic-tag-marker.txt to recognize a composed request.
+func TestBuildSystemPromptOpensWithTopicTagMarker(t *testing.T) {
 	got := BuildSystemPrompt(SystemPromptElements{})
-	if !strings.HasPrefix(got, "You are mempro") {
-		t.Errorf("prompt should start with orientation preamble, got prefix: %q", firstN(got, 60))
+	if !strings.HasPrefix(got, topicTagMarker+"\n") {
+		t.Errorf("prompt should open with the topic-tag marker line %q, got prefix: %q", topicTagMarker, firstN(got, 60))
 	}
 }
 

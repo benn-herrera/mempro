@@ -46,8 +46,11 @@ the mechanism.
   admitted. Notes then become content while the share allows. A content id renders as full content
   once: the first taken wins. Only content that renders is read. `workset` renders it inside
   its excerpt, and `internal/compose` returns a structured report of what rendered.
-- **Scaffolding.** Static prompt scaffolding (about 1.7 KB: preamble, topic-tag directive, fallback
+- **Scaffolding.** Static prompt scaffolding (about 1.5 KB: topic-tag directive, fallback
   reminders, headers) is charged to no slot share and rides on top of the byte proxy.
+  The composed system part carries no identity or role text: it opens with the topic-tag
+  directive, whose first line is held in `internal/prompt/topic-tag-marker.txt`, embedded by
+  the service and read by test tooling to recognize a composed request.
   `TestA4PreflightAssembledBytesWithinBudget` caps it (`Total + measured scaffolding`); a fixed
   deduction would zero out the tiny ceilings the acceptance tests exercise.
 - **Prefix stability.** Fixed slots are composed first, so the request keeps a stable prefix across
