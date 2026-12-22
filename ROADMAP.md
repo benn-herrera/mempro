@@ -652,6 +652,17 @@ older revision (ARCHITECTURE "SQLite backend", "Maintenance"), and dev and sim s
 recreated instead until CONVENTIONS "Pre-production: no transition scaffolding" declares the
 project ready for migrations. Required before release.
 
+### Live-session stages sit inside the repository.
+`just stage-integration-test NAME` stages opencode and its project under `.devpro-temp/NAME/`
+(`tools/test/stage-integration-test.sh`, `tools/test/recall-session.md`), so the repository's own
+`.opencode/` sits above the stage. `preflight_opencode_config` fails the stage when opencode loads
+config from outside the stage's `user-home/`, and a live session today runs only after the
+repository's `.opencode/` is renamed aside. Stages and their projects move to `../mempro-test/`,
+beside the repository, and nothing is renamed to run a session. The `stage-tmux-up` recipe also
+names the stage path. AGENTS.md "Scratch space" puts all scratch in `.devpro-temp/`; it gains the
+stage location as its one exception in the same change. Taken up after the active plan's changes
+to the staging script and the recall-session guide land.
+
 ---
 
 ## Mid-term
