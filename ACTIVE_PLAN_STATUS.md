@@ -19,10 +19,10 @@
 | B1 | landed | expert | persistent | a1919270f6f4a319b |  |
 | B2 | landed | expert | persistent | aac0a13e5c3aaa3c2 |  |
 | B3 | landed | expert | persistent | a7dad4ffda63c5222 |  |
-| B4 | dispatchable | expert | persistent |  |  |
+| B4 | in progress | expert | persistent |  |  |
 | B5 | landed | expert | shipped | ad20c464a4416e6ff |  |
-| B6 | in progress | expert | shipped | a7f7a810c5c2d6905 | work committed (0bd0c34); two out-of-scope files await the user's ruling |
-| B7 | dispatchable | expert | shipped |  |  |
+| B6 | landed | expert | shipped | a7f7a810c5c2d6905 |  |
+| B7 | in progress | expert | shipped |  |  |
 | B8 | dispatchable | expert | shipped |  |  |
 | B9 | dispatchable | mechanical | shipped |  |  |
 | B10 | dispatchable | expert | shipped |  |  |
