@@ -6,7 +6,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
@@ -25,7 +24,7 @@ func (r *queryRecorder) EmbedQuery(ctx context.Context, texts []string) ([][]flo
 // TestQueryEmbedKeepsNewestText fails when an over-cap query loses its
 // newest text or is cut inside a rune.
 func TestQueryEmbedKeepsNewestText(t *testing.T) {
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	emb := &queryRecorder{MockEmbedder: *model.NewMockEmbedder()}
 	svc := NewService(ops, emb)
 

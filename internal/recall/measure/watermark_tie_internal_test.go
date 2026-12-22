@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"mempro/internal/clock"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
@@ -39,7 +38,7 @@ func TestIndexer_WatermarkTieSecondFlushPublishes(t *testing.T) {
 	const probeTurn = seedTurns + 1
 	const probeToken = "quasarwxyz"
 
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	texts := seedDeadZoneThread(t, ops, "thr_1", seedTurns, 0, "")
 	_ = texts
 

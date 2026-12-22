@@ -21,7 +21,6 @@ import (
 	"mempro/internal/directive"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/workset"
@@ -35,7 +34,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	ops, dir := memopstest.Open(t, backend.Default)
+	ops, dir := memopstest.Open(t)
 	return fixture{ops: ops, dir: dir}
 }
 

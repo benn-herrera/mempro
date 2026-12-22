@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 )
 
@@ -49,7 +48,7 @@ func TestRankTier(t *testing.T) {
 // outranked the scored symbolic candidates, bumping one of them out of the
 // fetch's top-3 cut.
 func TestRecall_LexicalFloorRanksAfterScored(t *testing.T) {
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	ts := "2026-04-01T00:00:00Z"
 	const probe = "quasarxyz"
 	// A multi-symbol query so the scored symbolic candidates clear any Jaccard

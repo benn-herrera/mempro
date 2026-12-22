@@ -13,7 +13,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 )
 
@@ -34,7 +33,7 @@ func seedTwoSealedDays(t *testing.T) (home, engagedID string) {
 	now := storeDay1
 	t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
 	ctx := context.Background()
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 
 	a := memopstest.SeedThread(t, ops, "prj_1", "a, turn one")
 	memopstest.SeedThread(t, ops, "prj_1", "other, turn one")
@@ -167,7 +166,7 @@ func TestStoreDaysListsSealedDays(t *testing.T) {
 // for an unsealed day.
 func TestStoreDumpUnsealedDay(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	memopstest.SeedThread(t, ops, "prj_1", "today's work")
 
 	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "store", "dump", "--day", storeDate1)

@@ -13,7 +13,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/model"
@@ -30,7 +29,7 @@ type testHome struct {
 // project, prj_1 named "alpha", as the directory resolution creates it.
 func newTestHome(t *testing.T) (testHome, memops.ProjectMeta) {
 	t.Helper()
-	ops, dir := memopstest.Open(t, backend.Default)
+	ops, dir := memopstest.Open(t)
 	meta := createProject(t, ops, filepath.Join(dir, "alpha"))
 	return testHome{ops: ops, dir: dir}, meta
 }

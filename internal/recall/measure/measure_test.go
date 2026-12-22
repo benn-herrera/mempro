@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -15,7 +14,7 @@ import (
 // directory.
 func newRecallHome(t *testing.T) (memops.MemoryOps, string) {
 	t.Helper()
-	return memopstest.Open(t, backend.Default)
+	return memopstest.Open(t)
 }
 
 // recallCacheDir returns the directory ops keeps the recall vector cache

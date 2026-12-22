@@ -28,7 +28,6 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/crashpoint"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/turn"
@@ -140,7 +139,7 @@ func buildThreeThreadHome(t *testing.T) *Harness {
 // test closes each store not already closed.
 func storeOpener(t *testing.T, dir string) StoreOpener {
 	return func() (memops.MemoryOps, func(context.Context) error) {
-		return memopstest.ReopenClosable(t, backend.Default, dir)
+		return memopstest.ReopenClosable(t, dir)
 	}
 }
 
@@ -267,7 +266,7 @@ func TestCrashMatrix_SQLiteTransactions(t *testing.T) {
 			now := seeded
 			t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
 			dir := t.TempDir()
-			ops, closeOps := memopstest.OpenInClosable(t, backend.Default, dir)
+			ops, closeOps := memopstest.OpenInClosable(t, dir)
 			id := memopstest.SeedThread(t, ops, memops.DefaultProjectID, "first", "second").Spine.ID
 			memopstest.SeedThread(t, ops, memops.DefaultProjectID, "other")
 			if c.archived {

@@ -38,8 +38,7 @@ const DBFile = "mempro.db"
 // Adapter is the SQLite implementation of memops.MemoryOps. Construct it
 // with New.
 type Adapter struct {
-	dir     string
-	backend string
+	dir string
 	// mode is the SQLite open mode for an existing database: "rw", or "ro"
 	// for an adapter from NewReadOnly.
 	mode string
@@ -58,16 +57,16 @@ type Adapter struct {
 
 var _ memops.MemoryOps = (*Adapter)(nil)
 
-// New returns the adapter over the store directory dir. backend is the name
-// its store.* event lines carry. Nothing is opened until first use.
-func New(dir, backend string) *Adapter {
-	return &Adapter{dir: dir, backend: backend, mode: "rw"}
+// New returns the adapter over the store directory dir. Nothing is opened
+// until first use.
+func New(dir string) *Adapter {
+	return &Adapter{dir: dir, mode: "rw"}
 }
 
 // NewReadOnly is New over a read-only connection: SQLite refuses every
 // write through it, so it can read beside a running memory service.
-func NewReadOnly(dir, backend string) *Adapter {
-	return &Adapter{dir: dir, backend: backend, mode: "ro"}
+func NewReadOnly(dir string) *Adapter {
+	return &Adapter{dir: dir, mode: "ro"}
 }
 
 // querier is what a read or write runs on: the open transaction or the
@@ -402,5 +401,5 @@ func queryRecord[T any](ctx context.Context, q querier, query string, args ...an
 
 // logStore writes one store.* event line.
 func (a *Adapter) logStore(action string, fields ...string) error {
-	return eventlog.Log(a.logsDir(), memops.LogCategoryStore, action, memops.StoreLogDetails(a.backend, fields...))
+	return eventlog.Log(a.logsDir(), memops.LogCategoryStore, action, memops.StoreLogDetails(fields...))
 }

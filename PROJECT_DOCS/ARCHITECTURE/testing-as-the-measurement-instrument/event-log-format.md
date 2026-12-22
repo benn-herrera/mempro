@@ -33,7 +33,7 @@ diagnostics; §9 measurement keys off the decision events. No event carries mult
 | `retire` | `prompt` (`thr=`, `inactivity=`), `complete` (`resolution=`), `curator-error`, `load-error`, `apply-error`, `error` |
 | `archive` | `archived`, `recovered`, `under-drain` (archival at a rollover could not reach the registry low-water mark) |
 | `recovery` | (startup recovery, see "SQLite backend"; forensic) `journal-recovered` (preserved in-flight bytes — `turn=`, `records=`, `path=` the artifact's file name) |
-| `store` | (the memory store's commit points, `backend=` last on the line, the configured backend's name) `reconciled` (once per `Reconcile` — `outcome=clean\|repaired`, `rolled-back=` the torn turn's id or `-`), `turn-committed` (`turn=`), `turn-released` (`turn=`), `day-sealed` (`day=`, `archived=`), `consolidated` (a `Consolidate` pass — `reason=`), `checkpoint` (a commit point outside a turn, SPEC §3.11 — `reason=`) |
+| `store` | (the memory store's commit points) `reconciled` (once per `Reconcile` — `outcome=clean\|repaired`, `rolled-back=` the torn turn's id or `-`), `turn-committed` (`turn=`), `turn-released` (`turn=`), `day-sealed` (`day=`, `archived=`), `consolidated` (a `Consolidate` pass — `reason=`), `checkpoint` (a commit point outside a turn, SPEC §3.11 — `reason=`) |
 | `dedup` | `pruned`, `error` |
 | `fs` | `edit-no-path`, `write-error` |
 | `staging` | `promoted` (`normalized=`, `staged_at=`, `cited_at=`, `turn_span=`), `evicted` (expiry at window close, SPEC §3.10) |

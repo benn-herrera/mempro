@@ -12,7 +12,6 @@ import (
 	"mempro/internal/dedup"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/metrics"
@@ -26,7 +25,7 @@ func invariantHarness(t *testing.T) *Harness {
 	t.Helper()
 	tmp := t.TempDir()
 	ctx := context.Background()
-	ops := memopstest.OpenIn(t, backend.Default, tmp)
+	ops := memopstest.OpenIn(t, tmp)
 	created, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(tmp, "alpha")})
 	if err != nil {
 		t.Fatalf("ResolveActiveProject: %v", err)

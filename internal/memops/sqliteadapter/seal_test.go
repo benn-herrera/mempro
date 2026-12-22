@@ -11,7 +11,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter"
 )
@@ -23,7 +22,7 @@ import (
 func invalidProjectStore(t *testing.T) (memops.MemoryOps, string, func()) {
 	t.Helper()
 	ctx := context.Background()
-	ops, dir := memopstest.Open(t, backend.SQLite)
+	ops, dir := memopstest.Open(t)
 	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(t.TempDir(), "proj")})
 	if err != nil {
 		t.Fatalf("ResolveActiveProject: %v", err)

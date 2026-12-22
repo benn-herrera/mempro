@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/scoring"
@@ -55,7 +54,7 @@ func (c *countingMock) count() int {
 // lives in.
 func flushHome(t *testing.T, emb model.Embedder, excerpts map[int]string) (*Service, memops.MemoryOps) {
 	t.Helper()
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	ts := "2026-04-01T00:00:00Z"
 	SeedThread(t, ops, memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",

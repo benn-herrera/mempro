@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/opstate"
@@ -21,7 +20,7 @@ import (
 // journal as it found it and preserves nothing under recovery/. Fails on a
 // verify that runs startup recovery.
 func TestVerifyLeavesLiveJournal(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("live prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
 	}
@@ -58,7 +57,7 @@ func TestVerifyLeavesLiveJournal(t *testing.T) {
 // overwrites the database.
 func TestVerbRefusesUnreconcilableHome(t *testing.T) {
 	home := t.TempDir()
-	_, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	_, closeOps := memopstest.OpenInClosable(t, home)
 	if err := closeOps(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

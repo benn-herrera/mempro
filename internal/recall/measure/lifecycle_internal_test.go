@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
@@ -15,7 +14,7 @@ import (
 // thread and a mock embedder (so Prepare starts the indexer goroutine).
 func newLifecycleService(t *testing.T) *Service {
 	t.Helper()
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	ts := "2026-04-01T00:00:00Z"
 	SeedThread(t, ops, memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",

@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/measure"
@@ -85,7 +84,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	const probeToken = "pulsarqrst"
 	dcap := turn.EmbeddingDebtCap
 
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 
 	slow := newSlowEmbedder(model.NewMockEmbedder())
 	s := measure.NewService(ops, slow)

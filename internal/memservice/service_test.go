@@ -17,7 +17,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
@@ -89,7 +88,7 @@ func newHarness(t *testing.T) *harness {
 
 func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	t.Helper()
-	ops, storeDir := memopstest.Open(t, backend.Default)
+	ops, storeDir := memopstest.Open(t)
 	rec := &recordingOps{MemoryOps: ops}
 	svc := New(rec, embedding, DefaultAddr)
 	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, storeDir: storeDir, dir: t.TempDir(), load: "load-1"}

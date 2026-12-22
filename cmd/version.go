@@ -35,7 +35,7 @@ exits 0.`,
 		}
 		fmt.Print(version.Row("home", home))
 
-		// The store is opened through openStore rather than openHome: openHome
+		// The store is opened through backend.Open rather than openHome: openHome
 		// runs the gate, and a gated `version` would refuse exactly when it is
 		// most needed. Nothing here writes or reconciles. A store that cannot
 		// be opened is reported as an unreadable format revision.
@@ -48,14 +48,7 @@ exits 0.`,
 // storeFormatLabel reads the format revision of the store in home through
 // the port and renders it for the version report.
 func storeFormatLabel(home string) string {
-	s, err := readSettings()
-	if err != nil {
-		return version.HomeFormatLabel(false, 0, err)
-	}
-	ops, err := openStore(home, s)
-	if err != nil {
-		return version.HomeFormatLabel(false, 0, err)
-	}
+	ops := backend.Open(home)
 	found, format, err := ops.HomeFormat(context.Background())
 	if cerr := ops.Close(context.Background()); cerr != nil {
 		err = errors.Join(err, cerr)

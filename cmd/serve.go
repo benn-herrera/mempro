@@ -44,7 +44,7 @@ opencode. SIGINT or SIGTERM stops it cleanly at a commit point.`,
 		if err != nil {
 			return err
 		}
-		ops, err := reconciledOpsWith(s)
+		ops, err := reconciledOps()
 		if err != nil {
 			return err
 		}

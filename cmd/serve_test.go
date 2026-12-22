@@ -11,7 +11,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 )
@@ -24,7 +23,7 @@ func TestServeRefusesOpenOnFailedRollover(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
 	ctx := context.Background()
 	home := t.TempDir()
-	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	ops, closeOps := memopstest.OpenInClosable(t, home)
 	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(t.TempDir(), "proj")})
 	if err != nil {
 		t.Fatalf("ResolveActiveProject: %v", err)

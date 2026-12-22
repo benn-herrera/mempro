@@ -1,7 +1,7 @@
 ### 2.1 Storage layout
 
 Memory lives under one store directory (default `~/.mempro`; the environment variable that
-overrides it is in [§8.2.3](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.3-environment-variables.md)), in the **SQLite** backend ([§8.2.2](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.2-mempro-settings-config-mempro-config-toml.md)), the storage format the memory store is kept in. The **memory
+overrides it is in [§8.2.3](../../8-bootstrap-and-lifecycle/8.2-configuration-sources-and-precedence/8.2.3-environment-variables.md)). The **memory
 store** is that directory with its **permanent history**, the day-grain record of every sealed
 day ([§3.11](../../3-core-algorithms/3.11-memory-store-commit-cadence/index.md)). The store holds the records
 ([§2.2](../2.2-thread-registry-record-schema/index.md)–[§2.5](../2.5-project-metadata-schema/index.md)), and every value reads back byte-identical to what was written.
@@ -14,8 +14,9 @@ turn journal, the working-set record), neither authoritative nor derived. Direct
 directory. Layout and formats: ARCHITECTURE "Storage and record formats" and "SQLite backend"; the
 storage commands are listed in [§4.1](../../4-user-surface/4.1-cli-command-surface.md).
 
-**Inspecting the store.** The store's records are in one database file, read with the `sqlite3`
-shell, whose `.schema` lists every table. `mempro store days` lists the sealed days of permanent
+**Inspecting the store.** The store's records are in one file under the store directory, which
+an ordinary tool for its format opens and reads, its record layout included, without mempro.
+`mempro store days` lists the sealed days of permanent
 history and the life events recorded with each (a thread created, closed or archived; a project
 created). `mempro store dump` prints the store's authoritative records and directive files, as
 they stand or as they stood after any sealed day, one per line in a stable order, so ordinary

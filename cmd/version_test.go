@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"mempro/internal/eventlog"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 	"mempro/internal/version"
@@ -115,7 +114,7 @@ func TestGateRefusesNewerHome(t *testing.T) {
 	}
 
 	// `init` refused BEFORE scaffolding, so it did not overwrite the stamp.
-	if _, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background()); err != nil || format != 99 {
+	if _, format, err := memopstest.Reopen(t, home).HomeFormat(context.Background()); err != nil || format != 99 {
 		t.Errorf("stamp after refused init = (%d, %v), want 99", format, err)
 	}
 }
@@ -137,7 +136,7 @@ func TestGateRefusesOlderHome(t *testing.T) {
 			t.Errorf("refusal does not name revision %s:\n%s", want, stderr)
 		}
 	}
-	if _, format, err := memopstest.Reopen(t, backend.Default, home).HomeFormat(context.Background()); err != nil || format != older {
+	if _, format, err := memopstest.Reopen(t, home).HomeFormat(context.Background()); err != nil || format != older {
 		t.Errorf("stored revision after refusal = (%d, %v), want %d", format, err, older)
 	}
 }

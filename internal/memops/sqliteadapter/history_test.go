@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter"
 )
@@ -15,10 +14,10 @@ import (
 // another connection commits mid-dump shows in none of its records.
 func TestDumpRecordsIsOneSnapshot(t *testing.T) {
 	ctx := context.Background()
-	ops, dir := memopstest.Open(t, backend.SQLite)
+	ops, dir := memopstest.Open(t)
 	thread := memopstest.SeedThread(t, ops, "prj_1", "excerpt").Spine.ID
 
-	other := sqliteadapter.New(dir, backend.SQLite)
+	other := sqliteadapter.New(dir)
 	t.Cleanup(func() {
 		if err := other.Close(ctx); err != nil {
 			t.Errorf("close second adapter: %v", err)

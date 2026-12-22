@@ -26,7 +26,7 @@ import (
 // only `serve` checks.
 func TestWritingVerbRefusedWhileServeRuns(t *testing.T) {
 	home := t.TempDir()
-	_, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	_, closeOps := memopstest.OpenInClosable(t, home)
 	if err := closeOps(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
 )
@@ -15,22 +14,21 @@ import (
 // the test support corrupted, verify must exit non-zero and name the
 // thread; on the intact store it must exit 0.
 func TestVerifyChecksArchivedThreads(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	id := memopstest.SeedThread(t, ops, "prj_1", "archived bytes").Spine.ID
 	if _, err := ops.ArchiveThreads(context.Background(), []string{id}); err != nil {
 		t.Fatalf("ArchiveThreads: %v", err)
 	}
 	userHome := t.TempDir()
-	config := backendConfig(backend.SQLite)
 
-	if stdout, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "verify"); err != nil {
+	if stdout, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "verify"); err != nil {
 		t.Fatalf("verify on the intact store: %v\n%s%s", err, stdout, stderr)
 	}
 
 	if err := sqliteadaptertest.CorruptArchivedBytes(home, id); err != nil {
 		t.Fatalf("corrupt archived bytes: %v", err)
 	}
-	stdout, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "verify")
+	stdout, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "verify")
 	if err == nil {
 		t.Fatalf("verify on the corrupted store exited 0\n%s%s", stdout, stderr)
 	}

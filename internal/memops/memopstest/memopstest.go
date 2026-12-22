@@ -14,58 +14,52 @@ import (
 	"mempro/internal/memops/backend"
 )
 
-// Open opens a fresh store of the backend named name in a new temporary
-// directory, ready as a process open leaves it (Init, then Reconcile), and
-// returns it with the directory. The store is closed when the test ends.
-func Open(t testing.TB, name string) (memops.MemoryOps, string) {
+// Open opens a fresh store in a new temporary directory, ready as a
+// process open leaves it (Init, then Reconcile), and returns it with the
+// directory. The store is closed when the test ends.
+func Open(t testing.TB) (memops.MemoryOps, string) {
 	t.Helper()
 	dir := t.TempDir()
-	return OpenIn(t, name, dir), dir
+	return OpenIn(t, dir), dir
 }
 
 // OpenIn is Open in the directory dir.
-func OpenIn(t testing.TB, name, dir string) memops.MemoryOps {
+func OpenIn(t testing.TB, dir string) memops.MemoryOps {
 	t.Helper()
-	ops, _ := OpenInClosable(t, name, dir)
+	ops, _ := OpenInClosable(t, dir)
 	return ops
 }
 
 // OpenInClosable is OpenIn that also returns the store's close function.
 // The end of the test closes the store only if that function has not been
 // called; each call of it reaches the store.
-func OpenInClosable(t testing.TB, name, dir string) (memops.MemoryOps, func(context.Context) error) {
+func OpenInClosable(t testing.TB, dir string) (memops.MemoryOps, func(context.Context) error) {
 	t.Helper()
-	ops := openReady(t, name, dir)
+	ops := openReady(t, dir)
 	return ops, closeAtEnd(t, ops)
 }
 
 // Reopen opens the existing store in dir again, as a new process would
 // before its Reconcile, and closes it when the test ends.
-func Reopen(t testing.TB, name, dir string) memops.MemoryOps {
+func Reopen(t testing.TB, dir string) memops.MemoryOps {
 	t.Helper()
-	ops, _ := ReopenClosable(t, name, dir)
+	ops, _ := ReopenClosable(t, dir)
 	return ops
 }
 
 // ReopenClosable is Reopen that also returns the store's close function,
 // as OpenInClosable does.
-func ReopenClosable(t testing.TB, name, dir string) (memops.MemoryOps, func(context.Context) error) {
+func ReopenClosable(t testing.TB, dir string) (memops.MemoryOps, func(context.Context) error) {
 	t.Helper()
-	ops, err := backend.Open(dir, name)
-	if err != nil {
-		t.Fatalf("reopen %s store in %s: %v", name, dir, err)
-	}
+	ops := backend.Open(dir)
 	return ops, closeAtEnd(t, ops)
 }
 
 // openReady is OpenIn without the close at the end of the test.
-func openReady(t testing.TB, name, dir string) memops.MemoryOps {
+func openReady(t testing.TB, dir string) memops.MemoryOps {
 	t.Helper()
 	ctx := context.Background()
-	ops, err := backend.Open(dir, name)
-	if err != nil {
-		t.Fatalf("open %s store in %s: %v", name, dir, err)
-	}
+	ops := backend.Open(dir)
 	if err := ops.Init(ctx, memops.InitOptions{Quiet: true}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}

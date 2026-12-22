@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/recall/exact"
 )
@@ -197,7 +196,7 @@ func TestGrepThreads_MetadataMatch(t *testing.T) {
 // excerptSource), proving the port wiring and that retained excerpts in the
 // store are scanned.
 func TestGrepThreads_RealSubstrate(t *testing.T) {
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	seedThreadWithTurns(t, ops, "thr_1", []string{
 		"early on we chose quaternion math",
 		"a later turn, no keyword",

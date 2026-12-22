@@ -12,7 +12,6 @@ import (
 
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
@@ -230,7 +229,7 @@ func TestDayBarrier_EvictsFromWorkingSet(t *testing.T) {
 
 	// The turn's own SaveWorkingSet already persisted the evicted lists;
 	// reload and assert the phantom does not resurface.
-	reloaded, err := LoadSession(context.Background(), memopstest.Reopen(t, backend.Default, home.dir), meta, model.NewScriptedMock(nil))
+	reloaded, err := LoadSession(context.Background(), memopstest.Reopen(t, home.dir), meta, model.NewScriptedMock(nil))
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}

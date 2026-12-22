@@ -4,14 +4,14 @@ Every reader and writer of memory store data outside a backend goes through `mem
 the conceptual operations port: the application code (`internal/turn`, `internal/recall/measure`,
 `internal/compose`, `internal/memservice`, `cmd/*`), the scenario harness and its invariants, and
 every test outside an adapter. One adapter implements it: `internal/memops/sqliteadapter`, the
-SQLite backend (see "SQLite backend"). `internal/memops/backend` opens it for the `[store]
-backend` setting (SPEC §8.2.2) and defines the setting's key, its one value and the default once.
-Outside the adapter, its test-support package and `internal/memops/backend`, no package imports an
-adapter or spells a backend name. The port and its contract suite are kept so that another backend
-can replace this one behind them.
+SQLite backend (see "SQLite backend"). `internal/memops/backend` opens it. The port and its
+contract suite are kept so that another backend can replace this one behind them.
 
-**The boundary is the compiler's.** The adapter keeps its storage code under its own `internal/`
-directory, so Go refuses an import of it from outside the adapter.
+**The import boundary is tested.** Outside the adapter, its test-support package and
+`internal/memops/backend`, no package imports the adapter; `TestStoreAdapterImports` fails on one
+that does. Only the schema is under the adapter's own `internal/`, where Go refuses an import of it
+from outside the adapter; the adapter package itself is importable, so the test, not the compiler,
+holds the rest of the boundary.
 
 **Durability is the adapter's.** The port says what the memory logic needs: a turn's writes commit
 together (`JournalTurn`, `CommitTurn`, `ReleaseTurn`), an open recovers to the last commit point

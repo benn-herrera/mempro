@@ -12,7 +12,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 )
 
@@ -26,7 +25,7 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 	})
 	t.Cleanup(restore)
 
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	ctx := context.Background()
 
 	const thrID = "thr_1"
@@ -85,7 +84,7 @@ func TestArchiveListRecoverRoundTrip(t *testing.T) {
 // the cmd translates it to a clean user message). Integrity-failure mapping is
 // covered at the adapter layer (I2 tests).
 func TestArchiveRecoverNotFound(t *testing.T) {
-	_, home := memopstest.Open(t, backend.Default)
+	_, home := memopstest.Open(t)
 	err := execCLI(home, "archive", "recover", "thr_404")
 	if err == nil {
 		t.Fatal("recover of unknown id returned nil error, want non-zero")
@@ -98,7 +97,7 @@ func TestArchiveRecoverNotFound(t *testing.T) {
 // TestArchiveListEmpty asserts an empty index prints a friendly line, not an
 // error.
 func TestArchiveListEmpty(t *testing.T) {
-	_, home := memopstest.Open(t, backend.Default)
+	_, home := memopstest.Open(t)
 	out := runCLI(t, home, "archive", "list")
 	if !strings.Contains(out, "no archived topics") {
 		t.Errorf("empty index did not print the friendly line:\n%s", out)
@@ -113,7 +112,7 @@ func TestArchiveRecoverSealsPendingDayFirst(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return storeDay1 }))
 	ctx := context.Background()
 	home := t.TempDir()
-	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, home)
+	ops, closeOps := memopstest.OpenInClosable(t, home)
 	const thrID = "thr_1"
 	seedThreadForCLI(t, ops, thrID, "prj_1")
 	if _, err := ops.ArchiveThreads(ctx, []string{thrID}); err != nil {

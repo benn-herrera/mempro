@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 )
@@ -104,7 +103,7 @@ func TestRecall_CompletenessContinuousAcrossInFlightFlush(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ops, _ := memopstest.Open(t, backend.Default)
+			ops, _ := memopstest.Open(t)
 			// debtCap scrolled-out excerpts (turns 1..debtCap) below a full
 			// assembly window — the state at the instant the cap-flush fires.
 			total := memops.ThreadTurnWindow + debtCap

@@ -11,7 +11,6 @@ import (
 	"mempro/internal/crashpoint"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 )
 
@@ -61,7 +60,7 @@ func TestWriteInCommitWindow(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC) }))
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops, closeOps := memopstest.OpenInClosable(t, backend.SQLite, dir)
+	ops, closeOps := memopstest.OpenInClosable(t, dir)
 	const turnID = "window-turn"
 	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte("prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
@@ -73,7 +72,7 @@ func TestWriteInCommitWindow(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := memopstest.Reopen(t, backend.SQLite, dir)
+	reopened := memopstest.Reopen(t, dir)
 	if _, err := reopened.Reconcile(ctx); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -93,7 +92,7 @@ func TestNoWriteTurnCommits(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops, closeOps := memopstest.OpenInClosable(t, backend.SQLite, dir)
+	ops, closeOps := memopstest.OpenInClosable(t, dir)
 	const turnID = "quiet-turn"
 	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte("prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
@@ -103,7 +102,7 @@ func TestNoWriteTurnCommits(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := memopstest.Reopen(t, backend.SQLite, dir)
+	reopened := memopstest.Reopen(t, dir)
 	rep, err := reopened.Reconcile(ctx)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)

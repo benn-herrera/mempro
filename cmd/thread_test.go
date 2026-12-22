@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 )
 
@@ -30,11 +29,11 @@ func decodeJSON(t *testing.T, what string, data []byte) any {
 // TestThreadShowPrintsRecord fails on a verb that reads another thread,
 // or prints a different shape or several lines.
 func TestThreadShowPrintsRecord(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	id := memopstest.SeedThread(t, ops, "prj_1", "first").Spine.ID
 	memopstest.SeedThread(t, ops, "prj_1", "second")
 
-	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "thread", "show", id)
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "thread", "show", id)
 	if err != nil {
 		t.Fatalf("thread show %s: %v\n%s", id, err, stderr)
 	}
@@ -60,11 +59,11 @@ func TestThreadShowPrintsRecord(t *testing.T) {
 // TestThreadShowUnknownID fails on a verb that prints an empty record and
 // exits 0, or that exits 1 like any other failure.
 func TestThreadShowUnknownID(t *testing.T) {
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	memopstest.SeedThread(t, ops, "prj_1", "only")
 	const unknown = "thr_999"
 
-	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "thread", "show", unknown)
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "thread", "show", unknown)
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != threadNotFoundExit {
 		t.Fatalf("thread show %s: err=%v, want exit status %d\n%s", unknown, err, threadNotFoundExit, stderr)
@@ -133,7 +132,7 @@ func TestThreadShowLeavesStoreUnchanged(t *testing.T) {
 		{name: "torn turn journal", torn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ops, home := memopstest.Open(t, backend.Default)
+			ops, home := memopstest.Open(t)
 			id := memopstest.SeedThread(t, ops, "prj_1", "kept").Spine.ID
 			if tc.torn {
 				if err := ops.JournalTurn(context.Background(), "t7", memops.TurnContentPrompt, []byte("orphaned prompt")); err != nil {

@@ -9,7 +9,6 @@ import (
 	"mempro/internal/clock"
 	"mempro/internal/eventlog"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/metrics"
 	"mempro/internal/turn"
@@ -35,7 +34,7 @@ func newHarness(t *testing.T, sc Scenario) *Harness {
 	}
 
 	tmp := runDataHome(t, sc.Name)
-	ops, closeOps := memopstest.OpenInClosable(t, backend.Default, tmp)
+	ops, closeOps := memopstest.OpenInClosable(t, tmp)
 
 	// The project is created as a session in <run home>/harness-default
 	// would create it, at the instant its record carries; the sim clock is

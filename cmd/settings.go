@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
-
-	"mempro/internal/memops/backend"
 )
 
 // settings is ~/.config/mempro/config.toml, decoded once. Each table is
@@ -50,22 +48,4 @@ func (s settings) decodeTable(table string, v any) error {
 		return fmt.Errorf("%s: [%s]: %w", s.path, table, err)
 	}
 	return nil
-}
-
-// storeBackend returns the [store] backend setting as written, or
-// backend.Default where the key is absent.
-func (s settings) storeBackend() (string, error) {
-	var table map[string]toml.Primitive
-	if err := s.decodeTable(backend.Table, &table); err != nil {
-		return "", err
-	}
-	p, ok := table[backend.Key]
-	if !ok {
-		return backend.Default, nil
-	}
-	var name string
-	if err := s.meta.PrimitiveDecode(p, &name); err != nil {
-		return "", fmt.Errorf("%s: [%s] %s: %w", s.path, backend.Table, backend.Key, err)
-	}
-	return name, nil
 }

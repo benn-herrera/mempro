@@ -3,12 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,34 +53,27 @@ func runBuiltMempro(t *testing.T, userHome, config string, args ...string) (stdo
 	return outBuf.String(), errBuf.String(), err
 }
 
-// backendConfig is a config.toml whose [store] backend setting is name.
-func backendConfig(name string) string {
-	return "[" + backend.Table + "]\n" + backend.Key + " = \"" + name + "\"\n"
-}
-
-// TestInitUnderSQLiteSettingCreatesSQLiteStore fails on a [store] backend
-// setting that init ignores.
-func TestInitUnderSQLiteSettingCreatesSQLiteStore(t *testing.T) {
+// TestInitCreatesSQLiteStore fails on an init that makes no SQLite
+// database, or one verify does not pass.
+func TestInitCreatesSQLiteStore(t *testing.T) {
 	userHome := t.TempDir()
 	home := filepath.Join(t.TempDir(), "store")
-	config := backendConfig(backend.SQLite)
-	if _, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "init", "--quiet"); err != nil {
+	if _, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "init", "--quiet"); err != nil {
 		t.Fatalf("init: %v\n%s", err, stderr)
 	}
 	if present, err := sqliteadaptertest.DBPresent(home); err != nil || !present {
-		t.Errorf("init under %q made no SQLite database at %s (err %v)", backend.SQLite, home, err)
+		t.Errorf("init made no SQLite database at %s (err %v)", home, err)
 	}
-	if stdout, stderr, err := runBuiltMempro(t, userHome, config, "--home", home, "verify"); err != nil {
+	if stdout, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "verify"); err != nil {
 		t.Errorf("verify: %v\n%s%s", err, stdout, stderr)
 	}
 }
 
-// TestVersionOnEmptyDirUnderSQLiteSetting fails on a version that exits
-// non-zero, or reads a store directory with no database as anything but
-// "no store yet".
-func TestVersionOnEmptyDirUnderSQLiteSetting(t *testing.T) {
+// TestVersionOnEmptyDir fails on a version that exits non-zero, or reads a
+// store directory with no database as anything but "no store yet".
+func TestVersionOnEmptyDir(t *testing.T) {
 	home := t.TempDir()
-	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), backendConfig(backend.SQLite), "--home", home, "version")
+	stdout, stderr, err := runBuiltMempro(t, t.TempDir(), "", "--home", home, "version")
 	if err != nil {
 		t.Fatalf("version: %v\n%s", err, stderr)
 	}
@@ -92,52 +82,5 @@ func TestVersionOnEmptyDirUnderSQLiteSetting(t *testing.T) {
 	}
 	if present, err := sqliteadaptertest.DBPresent(home); err != nil || present {
 		t.Errorf("version created a SQLite database (err %v); it must never write", err)
-	}
-}
-
-// TestInitWithoutBackendSettingCreatesSQLiteStore fails when an absent
-// [store] backend setting names no backend.
-func TestInitWithoutBackendSettingCreatesSQLiteStore(t *testing.T) {
-	userHome := t.TempDir()
-	home := filepath.Join(t.TempDir(), "store")
-	if _, stderr, err := runBuiltMempro(t, userHome, "", "--home", home, "init", "--quiet"); err != nil {
-		t.Fatalf("init: %v\n%s", err, stderr)
-	}
-	if present, err := sqliteadaptertest.DBPresent(home); err != nil || !present {
-		t.Errorf("init with no backend setting made no SQLite database at %s (err %v)", home, err)
-	}
-}
-
-// TestInitRefusesUnknownBackendSetting fails on a setting value other than
-// "sqlite" that opens a store, the retired "git" included, and on an init
-// that writes anything before refusing.
-func TestInitRefusesUnknownBackendSetting(t *testing.T) {
-	for _, value := range []string{"git", "postgres", ""} {
-		t.Run(value, func(t *testing.T) {
-			userHome := t.TempDir()
-			home := filepath.Join(t.TempDir(), "store")
-			_, stderr, err := runBuiltMempro(t, userHome, backendConfig(value), "--home", home, "init", "--quiet")
-			if err == nil {
-				t.Fatalf("init under backend = %q exited 0", value)
-			}
-			if !strings.Contains(stderr, strconv.Quote(value)) {
-				t.Errorf("stderr does not name the value %q:\n%s", value, stderr)
-			}
-			if _, err := os.Stat(home); !os.IsNotExist(err) {
-				t.Errorf("refused init created %s (stat err %v)", home, err)
-			}
-			var files []string
-			if err := filepath.WalkDir(userHome, func(path string, d fs.DirEntry, err error) error {
-				if err == nil && !d.IsDir() {
-					files = append(files, path)
-				}
-				return err
-			}); err != nil {
-				t.Fatalf("walk %s: %v", userHome, err)
-			}
-			if want := []string{filepath.Join(userHome, ".config", "mempro", "config.toml")}; !slices.Equal(files, want) {
-				t.Errorf("refused init left files %v under HOME, want only %v", files, want)
-			}
-		})
 	}
 }

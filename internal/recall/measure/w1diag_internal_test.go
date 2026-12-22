@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"mempro/internal/eventlog"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/recall/scoring"
 )
@@ -262,7 +261,7 @@ func TestW1Diag_TallyAndForensicLineCoEmit(t *testing.T) {
 
 	// Drive the production divergence hook against a REAL store so the log
 	// path is exercised end-to-end (not a nil-ops short-circuit).
-	ops, home := memopstest.Open(t, backend.Default)
+	ops, home := memopstest.Open(t)
 	svc := &Service{ops: ops}
 
 	div, class := svc.intraThreadDivergence(context.Background(), query, snap, "thr_eng")

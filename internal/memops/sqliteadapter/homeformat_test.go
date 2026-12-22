@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter"
 	"mempro/internal/version"
@@ -22,7 +21,7 @@ import (
 func TestHomeFormatOfUnrecordedRevision(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	a := sqliteadapter.New(dir, backend.SQLite)
+	a := sqliteadapter.New(dir)
 	if err := a.Init(ctx, memops.InitOptions{Quiet: true}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
@@ -41,7 +40,7 @@ func TestHomeFormatOfUnrecordedRevision(t *testing.T) {
 		t.Fatalf("close database: %v", err)
 	}
 
-	reopened := memopstest.Reopen(t, backend.SQLite, dir)
+	reopened := memopstest.Reopen(t, dir)
 	found, format, err := reopened.HomeFormat(ctx)
 	if err != nil || !found || format != 0 {
 		t.Fatalf("HomeFormat of an unrecorded revision = (%v, %d, %v), want (true, 0, nil)", found, format, err)
@@ -62,7 +61,7 @@ func TestHomeFormatOfUnfinishedInit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, sqliteadapter.DBFile), nil, 0o644); err != nil {
 		t.Fatalf("write empty database: %v", err)
 	}
-	a := sqliteadapter.New(dir, backend.SQLite)
+	a := sqliteadapter.New(dir)
 	t.Cleanup(func() { _ = a.Close(ctx) })
 	if found, format, err := a.HomeFormat(ctx); err != nil || found || format != 0 {
 		t.Fatalf("HomeFormat of an unfinished database = (%v, %d, %v), want (false, 0, nil)", found, format, err)

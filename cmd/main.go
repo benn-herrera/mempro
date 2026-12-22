@@ -38,16 +38,6 @@ verification.`,
 	SilenceUsage: true,
 }
 
-// openStore opens the store directory home through backend.Open with the
-// [store] backend setting. It runs no gate.
-func openStore(home string, s settings) (memops.MemoryOps, error) {
-	name, err := s.storeBackend()
-	if err != nil {
-		return nil, err
-	}
-	return backend.Open(home, name)
-}
-
 // closeStore closes ops and joins Close's error into *err. A verb defers it
 // right after opening the store.
 func closeStore(ops memops.MemoryOps, err *error) {
@@ -90,16 +80,13 @@ func checkHomeFormat(ctx context.Context, ops memops.MemoryOps) (memops.HomeForm
 // rearrange bytes it cannot interpret. The lock, too, comes before
 // Reconcile, which moves the turn journal of whichever process is running a
 // turn.
-func openHome(s settings) (memops.MemoryOps, error) {
+func openHome() (memops.MemoryOps, error) {
 	ctx := context.Background()
 	home, err := backend.ResolveHome(flagHome)
 	if err != nil {
 		return nil, err
 	}
-	ops, err := openStore(home, s)
-	if err != nil {
-		return nil, err
-	}
+	ops := backend.Open(home)
 	decision, err := checkHomeFormat(ctx, ops)
 	if err != nil {
 		return nil, errors.Join(err, ops.Close(ctx))
@@ -137,22 +124,11 @@ func openHome(s settings) (memops.MemoryOps, error) {
 // gate's read half, with no Reconcile, no store lock and no event-log
 // write, so it runs beside a writer.
 func openStoreForRead(ctx context.Context) (memops.MemoryOps, error) {
-	s, err := readSettings()
-	if err != nil {
-		return nil, err
-	}
 	home, err := backend.ResolveHome(flagHome)
 	if err != nil {
 		return nil, err
 	}
-	name, err := s.storeBackend()
-	if err != nil {
-		return nil, err
-	}
-	ops, err := backend.OpenReadOnly(home, name)
-	if err != nil {
-		return nil, err
-	}
+	ops := backend.OpenReadOnly(home)
 	decision, err := checkHomeFormat(ctx, ops)
 	if err != nil {
 		return nil, errors.Join(err, ops.Close(ctx))
@@ -197,16 +173,7 @@ func warnNewerHomeAccepted(logsDir string, onDisk int) {
 // A non-routine reconcile prints one terse stderr note; the full detail
 // is in the event log.
 func reconciledOps() (memops.MemoryOps, error) {
-	s, err := readSettings()
-	if err != nil {
-		return nil, err
-	}
-	return reconciledOpsWith(s)
-}
-
-// reconciledOpsWith is reconciledOps over settings the caller already read.
-func reconciledOpsWith(s settings) (memops.MemoryOps, error) {
-	ops, err := openHome(s)
+	ops, err := openHome()
 	if err != nil {
 		return nil, err
 	}

@@ -86,12 +86,8 @@ func JournalRecoveredDetails(turn string, records int, artifact string) string {
 	return fmt.Sprintf("turn=%s records=%d path=%s", turn, records, artifact)
 }
 
-// StoreLogDetails renders a store.* line's details: fields in order, then
-// backend=<name> last, sanitized to one line.
-func StoreLogDetails(backend string, fields ...string) string {
-	last := "backend=" + backend
-	if len(fields) == 0 {
-		return SanitizeDetail(last)
-	}
-	return SanitizeDetail(strings.Join(fields, " ") + " " + last)
+// StoreLogDetails renders a store.* line's details: fields in order,
+// sanitized to one line.
+func StoreLogDetails(fields ...string) string {
+	return SanitizeDetail(strings.Join(fields, " "))
 }

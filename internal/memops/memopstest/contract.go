@@ -25,8 +25,6 @@ import (
 
 // Backend is what Run needs to know of the backend under test.
 type Backend struct {
-	// Name is the backend's name in internal/memops/backend.
-	Name string
 	// CorruptArchive alters the stored bytes of threadID's archived
 	// content in the store directory dir, so restoring it must fail its
 	// integrity check. It comes from the backend's own test support.
@@ -83,7 +81,7 @@ func pinClock(t *testing.T) *time.Time {
 // included. Fails on an adapter that trims or normalizes text.
 func threadReadsBackAsWritten(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	excerpts := []struct{ edge, text string }{
 		{"trailing newline", "ends in a newline\n"},
@@ -131,7 +129,7 @@ func threadReadsBackAsWritten(t *testing.T, b Backend) {
 // LoadThreadExcerpts. Fails on unordered storage reads.
 func excerptOrder(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	written := []string{"excerpt one", "excerpt two", "excerpt three", "excerpt four", "excerpt five"}
 	id := SeedThread(t, ops, projects[0], written...).Spine.ID
@@ -182,7 +180,7 @@ func excerptTexts(es []memops.ThreadExcerpt) []string {
 // map-ordered lists or per-project ids.
 func threadIDsAcrossProjects(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	var created []string
 	for i := range 11 {
 		id := SeedThread(t, ops, projects[i%len(projects)], "excerpt").Spine.ID
@@ -209,7 +207,7 @@ func threadIDsAcrossProjects(t *testing.T, b Backend) {
 // maximum taken over the live registry alone.
 func threadIDNotReusedAfterArchival(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	first := SeedThread(t, ops, projects[0], "kept").Spine.ID
 	second := SeedThread(t, ops, projects[0], "archived").Spine.ID
@@ -230,7 +228,7 @@ func threadIDNotReusedAfterArchival(t *testing.T, b Backend) {
 // computed by the shared dedup rules from the bytes written.
 func trackedContentAndDiffs(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	id := SeedThread(t, ops, projects[0], "files excerpt").Spine.ID
 
@@ -285,7 +283,7 @@ func trackedContentAndDiffs(t *testing.T, b Backend) {
 // order, through the directive read.
 func directivesReadBack(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, dir := Open(t, b.Name)
+	ops, dir := Open(t)
 	ctx := context.Background()
 	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: t.TempDir()})
 	if err != nil {
@@ -326,7 +324,7 @@ func directivesReadBack(t *testing.T, b Backend) {
 // on an adapter that restores without the hash check.
 func archiveAndRestore(t *testing.T, b Backend) {
 	pinClock(t)
-	ops, dir := Open(t, b.Name)
+	ops, dir := Open(t)
 	ctx := context.Background()
 	written := []string{"archived one", "archived two: naïve ✓"}
 	id := SeedThread(t, ops, projects[0], written...).Spine.ID
@@ -387,7 +385,7 @@ func archiveAndRestore(t *testing.T, b Backend) {
 // replaces with the restored ones.
 func restoreSealVerify(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	written := []string{"archived twice", "restored twice: naïve ✓"}
 	id := SeedThread(t, ops, projects[0], written...).Spine.ID
@@ -469,14 +467,14 @@ func tornTurn(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops := openReady(t, b.Name, dir)
+	ops := openReady(t, dir)
 	const turnID = "torn-turn"
 	prompt, response, id := turnWrite(t, ops, turnID)
 	if err := ops.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	rep, err := reopened.Reconcile(ctx)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -506,7 +504,7 @@ func tornTurn(t *testing.T, b Backend) {
 func tornOnlyJournal(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
-	ops, dir := Open(t, b.Name)
+	ops, dir := Open(t)
 	if err := ops.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -516,7 +514,7 @@ func tornOnlyJournal(t *testing.T, b Backend) {
 		t.Fatalf("tear journal: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	rep, err := reopened.Reconcile(ctx)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -551,7 +549,7 @@ func committedTurn(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops := openReady(t, b.Name, dir)
+	ops := openReady(t, dir)
 	const turnID = "committed-turn"
 	_, _, id := turnWrite(t, ops, turnID)
 	if err := ops.CommitTurn(ctx, turnID, "contract"); err != nil {
@@ -561,7 +559,7 @@ func committedTurn(t *testing.T, b Backend) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	rep, err := reopened.Reconcile(ctx)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -582,7 +580,7 @@ func turnOutlivesWriteContext(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops := openReady(t, b.Name, dir)
+	ops := openReady(t, dir)
 	const turnID = "outliving-turn"
 	if err := ops.JournalTurn(ctx, turnID, memops.TurnContentPrompt, []byte("prompt "+turnID)); err != nil {
 		t.Fatalf("JournalTurn: %v", err)
@@ -604,7 +602,7 @@ func turnOutlivesWriteContext(t *testing.T, b Backend) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	if _, err := reopened.Reconcile(ctx); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -621,7 +619,7 @@ func turnOutlivesWriteContext(t *testing.T, b Backend) {
 func inProcessRecovery(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 
 	const tornID, nextID = "torn-turn", "next-turn"
 	if err := ops.JournalTurn(ctx, tornID, memops.TurnContentPrompt, []byte("prompt "+tornID)); err != nil {
@@ -685,7 +683,7 @@ func inProcessRecovery(t *testing.T, b Backend) {
 // a seal that is not idempotent.
 func daySeal(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	SeedThread(t, ops, projects[0], "the day's work")
 	*now = nextMorning
@@ -720,7 +718,7 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 	t.Run("CreatedLater", func(t *testing.T) {
 		now := pinClock(t)
 		*now = pinnedAt.AddDate(0, 6, 0)
-		ops, _ := Open(t, b.Name)
+		ops, _ := Open(t)
 		*now = pinnedAt
 		SeedThread(t, ops, projects[0], "the day's work")
 		*now = nextMorning
@@ -735,7 +733,7 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 	t.Run("StandaloneWriteEarlier", func(t *testing.T) {
 		now := pinClock(t)
 		*now = pinnedAt.AddDate(0, 6, 0)
-		ops, dir := Open(t, b.Name)
+		ops, dir := Open(t)
 		*now = pinnedAt.AddDate(0, 0, -3)
 		if _, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(dir, "project")}); err != nil {
 			t.Fatalf("ResolveActiveProject: %v", err)
@@ -773,7 +771,7 @@ func sealAnchoredOnCommittedTurns(t *testing.T, b Backend) {
 // deletion, or on a day list out of order or missing its events.
 func sealedDaysAndDump(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, dir := Open(t, b.Name)
+	ops, dir := Open(t)
 	ctx := context.Background()
 	project := projects[0]
 
@@ -900,7 +898,7 @@ func lifeEventsOnlyForCommittedState(t *testing.T, b Backend) {
 	now := pinClock(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops := openReady(t, b.Name, dir)
+	ops := openReady(t, dir)
 	_, _, id := turnWrite(t, ops, "uncommitted-turn")
 	if err := ops.Log(ctx, memops.LogCategoryThread, "created", id+" project="+projects[0]); err != nil {
 		t.Fatalf("Log thread.created %s: %v", id, err)
@@ -909,7 +907,7 @@ func lifeEventsOnlyForCommittedState(t *testing.T, b Backend) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	if _, err := reopened.Reconcile(ctx); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -934,7 +932,7 @@ func lifeEventsOnlyForCommittedState(t *testing.T, b Backend) {
 // 2. Fails on a seal that records only events dated on the day it seals.
 func lifeEventsOnFoldedGapDays(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	w := SeedThread(t, ops, projects[0], "the day's work")
 
@@ -974,7 +972,7 @@ func lifeEventsOnFoldedGapDays(t *testing.T, b Backend) {
 // on a seal that records thread events only.
 func lifeEventsProjectCreated(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: t.TempDir()})
 	if err != nil {
@@ -1014,7 +1012,7 @@ func lifeEventsProjectCreated(t *testing.T, b Backend) {
 // that reads the thread's current rows, which archival deleted.
 func lifeEventsCreatedAndArchivedBetweenSeals(t *testing.T, b Backend) {
 	now := pinClock(t)
-	ops, _ := Open(t, b.Name)
+	ops, _ := Open(t)
 	ctx := context.Background()
 	w := SeedThread(t, ops, projects[0], "the day's work")
 	id := w.Spine.ID
@@ -1139,7 +1137,7 @@ func tornLogTail(t *testing.T, b Backend) {
 	pinClock(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ops := openReady(t, b.Name, dir)
+	ops := openReady(t, dir)
 	SeedThread(t, ops, projects[0], "before the crash")
 	if err := ops.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -1157,7 +1155,7 @@ func tornLogTail(t *testing.T, b Backend) {
 		t.Fatalf("close day log: %v", err)
 	}
 
-	reopened := Reopen(t, b.Name, dir)
+	reopened := Reopen(t, dir)
 	if _, err := reopened.Reconcile(ctx); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -1173,13 +1171,13 @@ func tornLogTail(t *testing.T, b Backend) {
 	}
 }
 
-// storeLines: across a scripted sequence every store.* line carries the
-// backend's name last, and each commit point logs once: one
+// storeLines: across a scripted sequence each commit point logs one
+// store.* line, ending in its own fields and no backend name: one
 // turn-committed per committed turn. Fails on a missing or misnamed line.
 func storeLines(t *testing.T, b Backend) {
 	now := pinClock(t)
 	ctx := context.Background()
-	ops, dir := Open(t, b.Name) // one Reconcile
+	ops, dir := Open(t) // one Reconcile
 	SeedThread(t, ops, projects[0], "turn one", "turn two")
 	const released = "released-turn"
 	if err := ops.JournalTurn(ctx, released, memops.TurnContentPrompt, []byte("prompt")); err != nil {
@@ -1209,15 +1207,14 @@ func storeLines(t *testing.T, b Backend) {
 	}
 	got := map[string]int{}
 	prefix := memops.LogCategoryStore + "."
-	lastField := memops.StoreLogDetails(b.Name)
 	for _, line := range eventLines(t, dir) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || !strings.HasPrefix(fields[1], prefix) {
 			continue
 		}
 		got[strings.TrimPrefix(fields[1], prefix)]++
-		if fields[len(fields)-1] != lastField {
-			t.Errorf("store line does not end in %q: %s", lastField, line)
+		if strings.HasPrefix(fields[len(fields)-1], "backend=") {
+			t.Errorf("store line ends in a backend name: %s", line)
 		}
 	}
 	if !reflect.DeepEqual(got, want) {

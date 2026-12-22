@@ -23,18 +23,11 @@ in opencode's global config directory, where opencode loads it with no
 config entry. Init writes no opencode setting. Re-running over an existing
 home is a near no-op; the plugin is rewritten to match this binary.`,
 	RunE: func(cmd *cobra.Command, args []string) (err error) {
-		s, err := readSettings()
-		if err != nil {
-			return err
-		}
 		home, err := backend.ResolveHome(flagHome)
 		if err != nil {
 			return err
 		}
-		ops, err := openStore(home, s)
-		if err != nil {
-			return err
-		}
+		ops := backend.Open(home)
 		defer closeStore(ops, &err)
 		// The read-only format gate; see checkHomeFormat.
 		if _, err := checkHomeFormat(context.Background(), ops); err != nil {

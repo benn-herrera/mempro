@@ -12,7 +12,6 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/memops/sqliteadapter"
 	"mempro/internal/memops/sqliteadapter/sqliteadaptertest"
@@ -20,7 +19,6 @@ import (
 
 func TestPortContract(t *testing.T) {
 	memopstest.Run(t, memopstest.Backend{
-		Name:           backend.SQLite,
 		CorruptArchive: sqliteadaptertest.CorruptArchivedBytes,
 	})
 }
@@ -32,7 +30,7 @@ func TestPortContract(t *testing.T) {
 func TestHistoryIsInsertOnly(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	t.Cleanup(clock.SetTimeline(func() time.Time { return now }))
-	ops, dir := memopstest.Open(t, backend.SQLite)
+	ops, dir := memopstest.Open(t)
 	ctx := context.Background()
 
 	res, err := ops.ResolveActiveProject(ctx, memops.BootstrapHints{Dir: filepath.Join(t.TempDir(), "proj")})
@@ -150,7 +148,7 @@ func tableRows(t *testing.T, db *sql.DB, table string) []string {
 // reads that run on a connection outside the turn's transaction.
 func TestReadYourWrites(t *testing.T) {
 	t.Cleanup(clock.SetTimeline(func() time.Time { return time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC) }))
-	ops, _ := memopstest.Open(t, backend.SQLite)
+	ops, _ := memopstest.Open(t)
 	ctx := context.Background()
 	if err := ops.JournalTurn(ctx, "open-turn", memops.TurnContentPrompt, []byte("prompt")); err != nil {
 		t.Fatalf("JournalTurn: %v", err)

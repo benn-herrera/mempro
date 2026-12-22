@@ -1,5 +1,4 @@
-// Package backend names the memory store's backend, resolves the store
-// directory and opens the store.
+// Package backend resolves the store directory and opens the memory store.
 package backend
 
 import (
@@ -10,19 +9,6 @@ import (
 	"mempro/internal/memops"
 	"mempro/internal/memops/sqliteadapter"
 )
-
-// Table and Key name the config.toml setting that selects the backend:
-// [store] backend.
-const (
-	Table = "store"
-	Key   = "backend"
-)
-
-// SQLite names the SQLite store.
-const SQLite = "sqlite"
-
-// Default is the backend a store takes when the setting is absent.
-const Default = SQLite
 
 // EnvHome overrides the default store directory.
 const EnvHome = "MEMPRO_HOME"
@@ -47,26 +33,12 @@ func ResolveHome(flagHome string) (string, error) {
 	return filepath.Join(userHome, DefaultHomeName), nil
 }
 
-// Open opens the store in dir with the backend setting names. Open
-// refuses a setting that names no backend this mempro has, "" included.
-func Open(dir, setting string) (memops.MemoryOps, error) {
-	if err := checkSetting(setting); err != nil {
-		return nil, err
-	}
-	return sqliteadapter.New(dir, SQLite), nil
+// Open returns the store in dir. Nothing is opened until first use.
+func Open(dir string) memops.MemoryOps {
+	return sqliteadapter.New(dir)
 }
 
 // OpenReadOnly is Open for a store that refuses every write.
-func OpenReadOnly(dir, setting string) (memops.MemoryOps, error) {
-	if err := checkSetting(setting); err != nil {
-		return nil, err
-	}
-	return sqliteadapter.NewReadOnly(dir, SQLite), nil
-}
-
-func checkSetting(setting string) error {
-	if setting != SQLite {
-		return fmt.Errorf("[%s] %s = %q names no backend; this mempro has %q", Table, Key, setting, SQLite)
-	}
-	return nil
+func OpenReadOnly(dir string) memops.MemoryOps {
+	return sqliteadapter.NewReadOnly(dir)
 }

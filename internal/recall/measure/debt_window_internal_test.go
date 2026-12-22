@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"mempro/internal/memops"
-	"mempro/internal/memops/backend"
 	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/recall/scoring"
@@ -30,7 +29,7 @@ import (
 // POST-FIX the bounded lexical debt pass (EngagedDebtWindow > 0) surfaces it,
 // closing the dead zone continuously.
 func TestRecall_DebtWindowCompleteness(t *testing.T) {
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	ts := "2026-04-01T00:00:00Z"
 	rec := memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
@@ -124,7 +123,7 @@ func TestRecall_DebtWindowCompleteness(t *testing.T) {
 // exactly as before this fix. A thread whose only matching content is in the
 // (here intentionally unscanned) debt window surfaces no intra hit.
 func TestRecall_NoDebtWindow_NoExtraPass(t *testing.T) {
-	ops, _ := memopstest.Open(t, backend.Default)
+	ops, _ := memopstest.Open(t)
 	ts := "2026-04-01T00:00:00Z"
 	rec := memops.SpineRecord{
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
