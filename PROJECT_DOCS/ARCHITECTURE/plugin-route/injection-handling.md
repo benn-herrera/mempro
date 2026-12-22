@@ -1,12 +1,14 @@
 ### Injection handling
 
 opencode injects content into a request besides the user's prompt: instruction files, nested
-`AGENTS.md`, reminders, MCP content, tool definitions (context-injections report §1). The plugin
-picks each out of opencode's request and sends it with the `compose` call as content for its slot
-(SPEC §3.1 "Slots for opencode content", §1.9); the service turns each into state rather than
-history, so that nothing is stale and nothing is counted twice (SPEC §1.3).
+`AGENTS.md`, reminders, MCP content, tool definitions (context-injections report §1).
 
-Not built (ROADMAP A6): everything below. Until it is, opencode's system parts reach the model
+Not built (ROADMAP A6): this paragraph and the list below. The plugin picks each injection out of
+opencode's request and sends it with the `compose` call as content for its slot (SPEC §3.1 "Slots
+for opencode content", §1.9); the service turns each into state rather than history, so that
+nothing is stale and nothing is counted twice (SPEC §1.3).
+
+Until it is built, opencode's system parts reach the model
 unchanged ahead of the working set, and its other injections reach the model only inside the
 turn's own messages (see "Integration shape"). Built: a compaction's replay carries the turn's own
 messages and no summary (see "Integration shape", Compaction), and the plugin drops provider

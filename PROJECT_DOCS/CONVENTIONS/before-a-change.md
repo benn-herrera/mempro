@@ -12,4 +12,5 @@ clause they match, and continue only on that person's direction:
 - a backend concept added at the `memops` port without the user's approval;
 - a change that inverts a recurring pattern (ARCHITECTURE "Recurring patterns").
 
-New code emits its metrics through `internal/metrics` in the change that adds it.
+New code's latencies and counts reach the simulation's metrics output or an event-log line in the
+change that adds it.

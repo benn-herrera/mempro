@@ -38,8 +38,8 @@ prompts in `internal/prompt` (see "Isolating the model-family surface").
 - **Readiness.** opencode loads its configured providers after a plugin's setup, so the plugin
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up
   to 30 seconds for `model.list` to list the embedding model, and reports the model unknown if it
-  does not. An opencode without the route attaches and reports `no-route`. The plugin retries an
-  unanswered `connect` call, waiting 1 second and
+  does not. An opencode without the route attaches and reports `no-route`. The plugin retries a
+  `connect` call that goes unanswered or gets an HTTP error, waiting 1 second and
   doubling to 30, and calls `connect` again whenever the channel
   ends: at once when a poll gets no answer, after 60 seconds when the service refuses it (404 or
   422). Each channel run attaches as a new instance, so a service started after opencode, or

@@ -30,37 +30,23 @@ design that no longer applies. A design that is mostly dead is reduced to one RO
 holding what still applies, and deleted. One that survives loses its obsolete parts.
 
 ### "Not built" markers outside the CONVENTIONS form
-CONVENTIONS "Document conventions" defines the ARCHITECTURE "Not built" marker: a sentence opening
-"Not built (ROADMAP X):", or "(not built, ROADMAP X)" inside a sentence, X naming the ROADMAP
-ticket. These ARCHITECTURE statements predate it. Bring each to the form, naming its ticket, or
-file the ticket it lacks.
+CONVENTIONS "Document conventions" defines the ARCHITECTURE "Not built" marker. These ARCHITECTURE
+statements are in neither of its forms; bring each to one.
 
-Name no ticket:
 - "Career memory": "Cross-project recall … is not built (recall path 3)".
-- "Concurrent sessions": the opening "Not built." (B5 is named in the next sentence), and
-  `session.started active=` "(not built)", which is B25.
+- "Concurrent sessions": the opening "Not built.".
 - "Many projects, one career": "Cross-project recall is not built (recall path 3)".
-- "Memory vetting": "Not built; outcomes and open items: SPEC §1.8.", and "consolidation's content
-  review is not built".
+- "Memory vetting": "Not built; outcomes and open items: SPEC §1.8.".
 - "Thread lifecycle": fallback dissection "is not built (see "Fallback dissection")".
 - "The model drafts, deterministic code writes": the table's "Not built." rows for the clusterer's
-  grouping, model judgment on recall candidates, memory-vetting review and the lifetime tag, and
-  "Memory vetting"'s write path, "which is not built".
-- "Integration shape": a second session's call "(not built: concurrent sessions, see "Concurrent
-  sessions")".
-
-Name a ticket, in neither form:
-- "Integration shape": "(not built: the instructions and tool-definition slots, ROADMAP A6, A7)".
-- "Recall paths (four, ordered by cost)", path 3: "Not built: … (SPEC §3.1, §3.2; ROADMAP
-  "Cross-project recall")".
-- "Fallback dissection (worst-case path)": "Not built: … the work is ROADMAP B11."
+  grouping and memory-vetting review, its lifetime-tag row "Not built (the keep/toss stage is
+  deferred)", and "Memory vetting"'s write path, "which is not built".
+- "Integration shape": "(not built: the instructions and tool-definition slots, ROADMAP A6, A7)";
+  a second session's call "(not built: concurrent sessions, see "Concurrent sessions")".
 - "Memory consolidation": "is not built (ROADMAP Far-horizon, "Memory consolidation")".
 - "Start order and resume": "not built for opencode's managed background server, ROADMAP A8";
   "Not built (ROADMAP A8)." closing with a period; "is not built (ROADMAP A8)" on the retraction
   record.
-
-The Plugin route index's "what is not built yet says so (see "Tense")" restates the marker rule;
-"Tense" now cites CONVENTIONS for it.
 
 ## Pending decisions
 SPEC and ARCHITECTURE tag clauses that wait on a decision with `Open: Un`. Once a decision is made,
