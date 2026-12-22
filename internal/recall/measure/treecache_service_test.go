@@ -48,51 +48,60 @@ func indexAndRebuild(t *testing.T, svc *measure.Service, threadID string, turnco
 
 // TestTreeCache_Service_LoadNotRebuild is the O(changed)-ish gate: session 1
 // builds a thread's tree (RebuildTrees > 0) and persists the .tree; session 2
-// over the same home LOADS the .tree at startup and a RebuildTrees pass on the
-// unchanged thread rebuilds NOTHING (count 0) — the tree came off disk, not
-// from a fresh BuildTree.
+// over the same home under the same embedding model LOADS the .tree at startup
+// and a RebuildTrees pass on the unchanged thread rebuilds NOTHING (count 0) —
+// the tree came off disk, not from a fresh BuildTree. Under another model the
+// whole cache, .tree included, is discarded, so the tree is rebuilt.
 func TestTreeCache_Service_LoadNotRebuild(t *testing.T) {
-	ops, _ := newRecallHome(t)
-	const turns = 48 // > TreeBuildThreshold (32)
-	probe := "quasar-8 neutrino-11 topic-8"
-	seedThread(t, ops, "thr_big", []string{"thr_big"}, bigTurnExcerpts(turns)...)
+	for _, tc := range []struct {
+		name        string
+		model2      string
+		wantRebuilt int
+	}{
+		{name: "same model", model2: "a/one", wantRebuilt: 0},
+		{name: "other model", model2: "a/two", wantRebuilt: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := newRecallHome(t)
+			const turns = 48 // > TreeBuildThreshold (32)
+			probe := "quasar-8 neutrino-11 topic-8"
+			seedThread(t, ops, "thr_big", []string{"thr_big"}, bigTurnExcerpts(turns)...)
 
-	// Session 1: index, build the tree, persist, close.
-	svc1 := measure.NewService(ops, model.NewMockEmbedder())
-	if err := svc1.Prepare(context.Background()); err != nil {
-		t.Fatalf("Prepare 1: %v", err)
-	}
-	if built := indexAndRebuild(t, svc1, "thr_big", turns, probe); built != 1 {
-		t.Fatalf("session 1 RebuildTrees = %d, want 1 (the above-threshold thread built fresh)", built)
-	}
-	if err := svc1.Close(); err != nil {
-		t.Fatalf("Close 1: %v", err)
-	}
+			// Session 1: index, build the tree, persist, close.
+			svc1 := measure.NewService(ops, model.NewMockEmbedder(), "a/one", 0)
+			if err := svc1.Prepare(context.Background()); err != nil {
+				t.Fatalf("Prepare 1: %v", err)
+			}
+			if built := indexAndRebuild(t, svc1, "thr_big", turns, probe); built != 1 {
+				t.Fatalf("session 1 RebuildTrees = %d, want 1 (the above-threshold thread built fresh)", built)
+			}
+			if err := svc1.Close(); err != nil {
+				t.Fatalf("Close 1: %v", err)
+			}
 
-	// The .tree sidecar exists on disk, beside the .vec, in the recall cache.
-	treePath := filepath.Join(recallCacheDir(t, ops), "threads", "thr_big.tree")
-	if _, err := os.Stat(treePath); err != nil {
-		t.Fatalf("expected thr_big.tree on disk after session 1: %v", err)
-	}
+			// The .tree sidecar exists on disk, beside the .vec, in the recall cache.
+			treePath := filepath.Join(recallCacheDir(t, ops), "threads", "thr_big.tree")
+			if _, err := os.Stat(treePath); err != nil {
+				t.Fatalf("expected thr_big.tree on disk after session 1: %v", err)
+			}
 
-	// Session 2: Prepare loads the persisted .tree. A RebuildTrees pass on the
-	// unchanged leaf set rebuilds nothing — the tree was loaded, not rebuilt.
-	svc2 := measure.NewService(ops, model.NewMockEmbedder())
-	if err := svc2.Prepare(context.Background()); err != nil {
-		t.Fatalf("Prepare 2: %v", err)
-	}
-	t.Cleanup(func() { _ = svc2.Close() })
-	if again, err := svc2.RebuildTrees(context.Background()); err != nil {
-		t.Fatalf("session 2 RebuildTrees: %v", err)
-	} else if again != 0 {
-		t.Errorf("session 2 rebuilt %d trees, want 0 (the unchanged tree loaded from .tree)", again)
-	}
+			svc2 := measure.NewService(ops, model.NewMockEmbedder(), tc.model2, 0)
+			if err := svc2.Prepare(context.Background()); err != nil {
+				t.Fatalf("Prepare 2: %v", err)
+			}
+			t.Cleanup(func() { _ = svc2.Close() })
+			if again, err := svc2.RebuildTrees(context.Background()); err != nil {
+				t.Fatalf("session 2 RebuildTrees: %v", err)
+			} else if again != tc.wantRebuilt {
+				t.Errorf("session 2 rebuilt %d trees, want %d", again, tc.wantRebuilt)
+			}
 
-	// And the descent is live from session start: the engaged intra-pass still
-	// recalls the probed early content (the loaded tree drives it; divergence
-	// from the flat scan is 0 by W1).
-	if d, _ := svc2.IntraThreadDivergence(context.Background(), probe, "thr_big"); d != 0 {
-		t.Errorf("session 2 descent diverged from flat (loaded tree): %d, want 0", d)
+			// The descent is live: the engaged intra-pass still recalls the
+			// probed early content (divergence from the flat scan is 0 by W1).
+			if d, _ := svc2.IntraThreadDivergence(context.Background(), probe, "thr_big"); d != 0 {
+				t.Errorf("session 2 descent diverged from flat: %d, want 0", d)
+			}
+		})
 	}
 }
 
@@ -107,7 +116,7 @@ func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
 	seedThread(t, ops, "thr_big", []string{"thr_big"}, bigTurnExcerpts(turns)...)
 
 	// Session 1: build, persist, capture the descent result, close.
-	svc1 := measure.NewService(ops, model.NewMockEmbedder())
+	svc1 := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc1.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 1: %v", err)
 	}
@@ -130,7 +139,7 @@ func TestTreeCache_Service_DeleteRebuilds(t *testing.T) {
 
 	// Session 2: Prepare rebuilds the leaf tier (full miss); the .tree is gone,
 	// so a sleep-cycle RebuildTrees rebuilds it from the canonical leaves.
-	svc2 := measure.NewService(ops, model.NewMockEmbedder())
+	svc2 := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc2.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 2: %v", err)
 	}

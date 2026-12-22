@@ -53,7 +53,7 @@ func embeddingState(t *testing.T, home testHome, meta memops.ProjectMeta) *State
 	t.Helper()
 	ops := home.ops
 	state := NewState(ops, meta, model.NewScriptedMock(nil))
-	state.Recaller = measure.NewService(ops, model.NewMockEmbedder())
+	state.Recaller = measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := state.Recaller.Prepare(context.Background()); err != nil {
 		t.Fatalf("Recaller.Prepare: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestSurfaceRecall_IntraThreadFires(t *testing.T) {
 		"## Turn 3\nledger reconciliation accrual depreciation")
 
 	ops := home.ops
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Recaller.Prepare: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestRecall_IntraHitIsNotFetched(t *testing.T) {
 		"## Turn 3\nledger reconciliation accrual depreciation")
 
 	ops := home.ops
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Recaller.Prepare: %v", err)
 	}

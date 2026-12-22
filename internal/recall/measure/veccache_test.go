@@ -93,7 +93,7 @@ func TestVecCache_RoundTrip(t *testing.T) {
 
 	// First session: index and write through.
 	emb1 := newCountingEmbedder()
-	svc1 := measure.NewService(ops, emb1)
+	svc1 := measure.NewService(ops, emb1, "test/mock", 0)
 	if err := svc1.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 1: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestVecCache_RoundTrip(t *testing.T) {
 	// Second session: Reconcile loads the cache. An unchanged thread costs
 	// zero embed calls at startup (AC4). The query embed still costs one.
 	emb2 := newCountingEmbedder()
-	svc2 := measure.NewService(ops, emb2)
+	svc2 := measure.NewService(ops, emb2, "test/mock", 0)
 	if err := svc2.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 2: %v", err)
 	}
@@ -140,6 +140,51 @@ func TestVecCache_RoundTrip(t *testing.T) {
 	}
 }
 
+// TestVecCache_EmbeddingKey: a start under another embedding model or vector
+// length than the cache was built with re-embeds every text of the thread;
+// a later start under the same pair re-embeds none.
+func TestVecCache_EmbeddingKey(t *testing.T) {
+	excerpts := []string{
+		"## Turn 1\nquasar redshift spectroscopy luminosity\n",
+		"## Turn 2\nglacier moraine sediment erosion\n",
+		"## Turn 3\nenzyme catalysis substrate kinetics\n",
+	}
+	all := len(excerpts) + 1 // every chunk and the body
+	type start struct {
+		model      string
+		length     int
+		wantEmbeds int
+	}
+	for _, tc := range []struct {
+		name   string
+		starts []start
+	}{
+		{name: "model change", starts: []start{{"a/one", 0, all}, {"a/two", 0, all}, {"a/two", 0, 0}}},
+		{name: "length change", starts: []start{{"a/one", 0, all}, {"a/one", 256, all}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := newRecallHome(t)
+			cacheDir := recallCacheDir(t, ops)
+			seedThread(t, ops, "thr_1", []string{"thr_1"}, excerpts...)
+			for i, s := range tc.starts {
+				emb := newCountingEmbedder()
+				svc := measure.NewService(ops, emb, s.model, s.length)
+				if err := svc.Prepare(context.Background()); err != nil {
+					t.Fatalf("start %d Prepare: %v", i+1, err)
+				}
+				got := emb.embedded()
+				waitForIndexerIdle(t, cacheDir, 1)
+				if err := svc.Close(); err != nil {
+					t.Fatalf("start %d Close: %v", i+1, err)
+				}
+				if got != s.wantEmbeds {
+					t.Errorf("start %d (%s, %d) embedded %d texts at startup, want %d", i+1, s.model, s.length, got, s.wantEmbeds)
+				}
+			}
+		})
+	}
+}
+
 // TestVecCache_StartupO_Changed is AC4: a restart re-embeds only the changed
 // content. Three scenarios share one home:
 //   - unchanged thread → 0 startup embeds
@@ -154,7 +199,7 @@ func TestVecCache_StartupO_Changed(t *testing.T) {
 		"## Turn 1\nenzyme catalysis substrate\n", "## Turn 2\nlepton boson neutrino\n")
 
 	// Session 1: index both threads, write through, close.
-	svc1 := measure.NewService(ops, newCountingEmbedder())
+	svc1 := measure.NewService(ops, newCountingEmbedder(), "test/mock", 0)
 	if err := svc1.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 1: %v", err)
 	}
@@ -171,7 +216,7 @@ func TestVecCache_StartupO_Changed(t *testing.T) {
 	// Session 2: Reconcile runs synchronously in Prepare, so the embed count
 	// is final on return — no indexer wait needed for the startup pass.
 	emb2 := newCountingEmbedder()
-	svc2 := measure.NewService(ops, emb2)
+	svc2 := measure.NewService(ops, emb2, "test/mock", 0)
 	if err := svc2.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 2: %v", err)
 	}
@@ -207,7 +252,7 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 	}
 
 	// Session 1: build the cache.
-	svc1 := measure.NewService(ops, newCountingEmbedder())
+	svc1 := measure.NewService(ops, newCountingEmbedder(), "test/mock", 0)
 	if err := svc1.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 1: %v", err)
 	}
@@ -223,7 +268,7 @@ func TestVecCache_NeverCanonical(t *testing.T) {
 	}
 
 	// Session 2: rebuild from canonical (full misses), then probe.
-	svc2 := measure.NewService(ops, newCountingEmbedder())
+	svc2 := measure.NewService(ops, newCountingEmbedder(), "test/mock", 0)
 	if err := svc2.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare 2: %v", err)
 	}
@@ -271,7 +316,7 @@ func TestVecCache_Sweep(t *testing.T) {
 	seedThread(t, ops, live, []string{"live"}, "## Turn 1\nquasar redshift\n")
 	seedThread(t, ops, gone, []string{"gone"}, "## Turn 1\nglacier moraine\n")
 
-	svc := measure.NewService(ops, newCountingEmbedder())
+	svc := measure.NewService(ops, newCountingEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -347,7 +392,7 @@ func TestPrepare_FailedThreadEmbedDegradesAndCatchUpIndexesIt(t *testing.T) {
 	emb := &poisonEmbedder{inner: model.NewMockEmbedder(), poison: "neutrino"}
 	emb.armed.Store(true)
 
-	svc := measure.NewService(ops, emb)
+	svc := measure.NewService(ops, emb, "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare with one failed thread embedding: %v", err)
 	}

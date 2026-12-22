@@ -82,7 +82,7 @@ func setupLiveElements(t *testing.T, d time.Duration) (
 		log.Info("sim-live: installing live §3.4 embedder — url=%s model=%s dims=native (embedding-in-loop)",
 			url, embeddingModel)
 		recaller = func(ops memops.MemoryOps) measure.Recaller {
-			return measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
+			return measure.NewService(ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel, 0)
 		}
 	}
 

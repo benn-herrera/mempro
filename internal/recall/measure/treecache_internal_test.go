@@ -48,7 +48,7 @@ func TestTreeCache_RoundTrip(t *testing.T) {
 	tree := scoring.BuildTree(fine, scoring.TreeBranchingFactor, scoring.ExemplarSummarizer)
 	rootHash := composeLeafHash(hashes)
 
-	cache := newVecCache(nil, nil, t.TempDir())
+	cache := newVecCache(nil, nil, embeddingKey{}, t.TempDir())
 	if err := cache.WriteTree(context.Background(), "thr_1", tree, rootHash, leafHashMap(fine, hashes)); err != nil {
 		t.Fatalf("WriteTree: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestTreeCache_NilTree_RemovesSidecar(t *testing.T) {
 	const dim = 4
 	fine, hashes := fineFixture(dim, 40)
 	tree := scoring.BuildTree(fine, scoring.TreeBranchingFactor, scoring.ExemplarSummarizer)
-	cache := newVecCache(nil, nil, t.TempDir())
+	cache := newVecCache(nil, nil, embeddingKey{}, t.TempDir())
 	ctx := context.Background()
 
 	if err := cache.WriteTree(ctx, "thr_1", tree, composeLeafHash(hashes), leafHashMap(fine, hashes)); err != nil {
@@ -116,7 +116,7 @@ func TestTreeCache_MissingLeaf_DropsTree(t *testing.T) {
 	const dim = 4
 	fine, hashes := fineFixture(dim, 40)
 	tree := scoring.BuildTree(fine, scoring.TreeBranchingFactor, scoring.ExemplarSummarizer)
-	cache := newVecCache(nil, nil, t.TempDir())
+	cache := newVecCache(nil, nil, embeddingKey{}, t.TempDir())
 	if err := cache.WriteTree(context.Background(), "thr_1", tree, composeLeafHash(hashes), leafHashMap(fine, hashes)); err != nil {
 		t.Fatalf("WriteTree: %v", err)
 	}

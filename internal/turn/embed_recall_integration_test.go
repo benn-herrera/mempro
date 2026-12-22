@@ -52,7 +52,7 @@ func TestEmbeddingRecall_Live(t *testing.T) {
 		"Neutrino oscillation is the quantum phenomenon in which a neutrino "+
 			"changes lepton flavor as it propagates, implying nonzero neutrino mass.")
 
-	svc := measure.NewService(home.ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0))
+	svc := measure.NewService(home.ops, model.NewHTTPEmbedder(url, key, embeddingModel, 0), embeddingModel, 0)
 	err := svc.Prepare(context.Background())
 	testsupport.FailOnErr(t, "embedding recall prepare", err)
 

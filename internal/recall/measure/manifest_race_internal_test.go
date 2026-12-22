@@ -23,7 +23,7 @@ import (
 // dead set), so their saves race the writers' saves. Run under `GOFLAGS=-race`
 // for the added memory-safety check on manifestMu.
 func TestVecCache_WriteSweepManifestRace(t *testing.T) {
-	c := newVecCache(nil, nil, t.TempDir())
+	c := newVecCache(nil, nil, embeddingKey{}, t.TempDir())
 	ctx := context.Background()
 
 	// Pre-seed a dead set the Sweeps will delete, so every Sweep does a real

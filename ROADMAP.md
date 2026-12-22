@@ -557,14 +557,6 @@ cost grows with the archive. Add a depth
 option, a quick structural pass by default and the archive re-hash on request, when
 `mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path.
 
-### The recall cache does not record its embedding model.
-Each `.recall-cache/` sidecar's staleness key covers its content, not the model that embedded it
-(`internal/recall/measure/veccache.go`; ARCHITECTURE "Store directory layout"). After the
-configured embedding model changes, sidecars from the old model load as fresh: vectors of another
-dimension fail, and vectors of the same dimension score silently wrong against the new model's
-queries. The key gains the embedding model's id and the vector dimension, so a sidecar from another
-model is stale and rebuilt on load. Wanted before the embedding model changes.
-
 ### Embedding model: Qwen3-VL-Embedding-8B.
 A multimodal embedding model, served on the inference host and confirmed there to embed text and
 images. Its vector space is incompatible with the current model's, so the switch is one-way: every

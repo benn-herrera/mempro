@@ -20,6 +20,8 @@ import (
 
 	"mempro/internal/clock"
 	"mempro/internal/eventlog"
+	"mempro/internal/memops"
+	"mempro/internal/memops/memopstest"
 	"mempro/internal/model"
 	"mempro/internal/prompt"
 )
@@ -127,14 +129,23 @@ func vectors(r embedRequest) hostResult {
 // the plugin reaches it.
 func newChannelHarness(t *testing.T, modelRef string) (*harness, string) {
 	t.Helper()
-	h := newEmbeddingHarness(t, Embedding{Model: modelRef})
-	srv := httptest.NewServer(h.h)
-	t.Cleanup(srv.Close)
+	ops, storeDir := memopstest.Open(t)
+	h, url := newChannelHarnessOn(t, modelRef, ops, storeDir)
 	t.Cleanup(func() {
 		if err := h.svc.Stop(context.Background()); err != nil {
 			t.Errorf("Stop: %v", err)
 		}
 	})
+	return h, url
+}
+
+// newChannelHarnessOn is newChannelHarness over the store ops, opened in
+// storeDir, and leaves stopping the service to the caller.
+func newChannelHarnessOn(t *testing.T, modelRef string, ops memops.MemoryOps, storeDir string) (*harness, string) {
+	t.Helper()
+	h := newEmbeddingHarnessOn(t, Embedding{Model: modelRef}, ops, storeDir)
+	srv := httptest.NewServer(h.h)
+	t.Cleanup(srv.Close)
 	return h, srv.URL
 }
 
@@ -384,6 +395,47 @@ func TestFailedIndexBuildRetriesAtReattach(t *testing.T) {
 			h.svc.mu.Unlock()
 			waitFor(t, "the thread indexed", func() bool { return r.CatchUp(context.Background()) == 0 })
 		})
+	}
+}
+
+// TestEmbeddingModelChange_Reembeds fails when a service started under
+// another embedding model reuses the vectors the store's cache holds from
+// the first.
+func TestEmbeddingModelChange_Reembeds(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	ops1, close1 := memopstest.OpenInClosable(t, dir)
+	h1, url1 := newChannelHarnessOn(t, "lab/embed-a", ops1, dir)
+	h1.turn(1, "why does the parser drop the trailing token")
+	p1 := attachPlugin(t, url1, "i1", embedReady, vectors)
+	h1.waitPrepared()
+	h1.svc.mu.Lock()
+	r := h1.svc.recaller
+	h1.svc.mu.Unlock()
+	waitFor(t, "the thread indexed", func() bool { return r.CatchUp(ctx) == 0 })
+	p1.detach()
+	if err := h1.svc.Stop(ctx); err != nil {
+		t.Fatalf("Stop 1: %v", err)
+	}
+	if err := close1(ctx); err != nil {
+		t.Fatalf("close store 1: %v", err)
+	}
+
+	ops2 := memopstest.Reopen(t, dir)
+	if _, err := ops2.Reconcile(ctx); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	h2, url2 := newChannelHarnessOn(t, "lab/embed-b", ops2, dir)
+	t.Cleanup(func() {
+		if err := h2.svc.Stop(ctx); err != nil {
+			t.Errorf("Stop 2: %v", err)
+		}
+	})
+	p2 := attachPlugin(t, url2, "i1", embedReady, vectors)
+	h2.waitPrepared()
+	if !slices.ContainsFunc(p2.requests(), func(r embedRequest) bool { return r.Purpose == "document" }) {
+		t.Errorf("the service under lab/embed-b sent no document embedding; requests = %+v", p2.requests())
 	}
 }
 

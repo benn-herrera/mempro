@@ -445,11 +445,16 @@ type recallCacheLocator interface {
 // Prepare runs the O(changed) reconcile and the indexer write-through
 // persists vectors. A port that does not expose the directory runs without
 // a cache — correct, just no startup-cost savings.
-func NewService(ops memops.MemoryOps, embedder model.Embedder) *Service {
+//
+// embeddingModel and vectorLength name what embedder produces (vectorLength
+// 0: the model's own length); the cache is discarded and rebuilt at Prepare
+// when it was built under another pair.
+func NewService(ops memops.MemoryOps, embedder model.Embedder, embeddingModel string, vectorLength int) *Service {
 	s := &Service{ops: ops, embedder: embedder}
 	if embedder != nil {
 		if loc, ok := ops.(recallCacheLocator); ok {
-			s.cache = newVecCache(ops, embedder, loc.RecallCacheDir())
+			key := embeddingKey{Model: embeddingModel, VectorLength: vectorLength}
+			s.cache = newVecCache(ops, embedder, key, loc.RecallCacheDir())
 		}
 	}
 	s.cur.Store(emptySnapshot())

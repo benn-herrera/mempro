@@ -41,7 +41,7 @@ import (
 // the deterministic MockEmbedder. It satisfies threadIndexer (AddThread on
 // measure.Service), so the harness drives per-thread-creation index upkeep.
 func mockEmbedderRecaller(ops memops.MemoryOps) measure.Recaller {
-	return measure.NewService(ops, model.NewMockEmbedder())
+	return measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 }
 
 // TestSimEmbeddingHeadToHead_Machinery drives a short deterministic sim

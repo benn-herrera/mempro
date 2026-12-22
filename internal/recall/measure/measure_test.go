@@ -59,7 +59,7 @@ func TestService_SymbolicOnly(t *testing.T) {
 	ops, _ := newRecallHome(t)
 	seedThread(t, ops, "thr_1", []string{"alpha", "beta", "gamma", "delta"})
 
-	svc := measure.NewService(ops, nil)
+	svc := measure.NewService(ops, nil, "", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestService_EmbeddingFires(t *testing.T) {
 	seedThread(t, ops, "thr_1", []string{"thr_1"}, "trefoil knot topology invariant chirality\n")
 	seedThread(t, ops, "thr_2", []string{"thr_2"}, "neutrino oscillation flavor lepton boson\n")
 
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestService_CosineOpsMeasured(t *testing.T) {
 	seedThread(t, ops, "thr_2", []string{"thr_2"}, "neutrino oscillation flavor lepton boson\n")
 
 	// Symbolic-only: no embedding pass → no cosine ops, no recall queries.
-	sym := measure.NewService(ops, nil)
+	sym := measure.NewService(ops, nil, "", 0)
 	if err := sym.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare (symbolic): %v", err)
 	}
@@ -134,7 +134,7 @@ func TestService_CosineOpsMeasured(t *testing.T) {
 	// Embedding: each query runs the coarse pass over the 2 coarse vectors, so
 	// after two queries RecallQueries==2 and CosineOps grows monotonically and
 	// is at least one comparison per coarse vector per query.
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare (embedding): %v", err)
 	}
@@ -167,7 +167,7 @@ func TestService_MergesLayers(t *testing.T) {
 		[]string{"trefoil", "knot", "topology", "invariant"},
 		"trefoil knot topology invariant chirality\n")
 
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestService_Exclude(t *testing.T) {
 	ops, _ := newRecallHome(t)
 	seedThread(t, ops, "thr_1", []string{"alpha", "beta", "gamma", "delta"}, "alpha beta gamma delta\n")
 
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}

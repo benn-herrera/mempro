@@ -27,7 +27,8 @@ import (
 //
 //	.recall-cache/
 //	  threads/thr_<id>.vec   one file per thread (vecFile: coarse + chunks + hashes + watermark)
-//	  manifest.json          [derived] roll-up: thread_id → {watermark, body_hash, chunk_count}
+//	  manifest.json          [derived] roll-up: the embedding model and vector length the
+//	                         cache was built with, and thread_id → {watermark, body_hash, chunk_count}
 //
 // Format is JSON v0.1: vectors are []float64, not human-edited; JSON is the
 // simpler correctness-first choice. A length-prefixed binary format is a
@@ -51,6 +52,7 @@ const (
 type vecCache struct {
 	ops      memops.MemoryOps // canonical reads only
 	embedder model.Embedder   // partial-miss re-embeds during Reconcile
+	key      embeddingKey     // the configured model and length every write records
 	dir      string           // $MEMPRO_HOME/.recall-cache
 
 	// manifestMu serializes the manifest.json read-modify-write cycle. Write
@@ -69,8 +71,8 @@ type vecCache struct {
 // newVecCache constructs the cache rooted at dir (the adapter's cache
 // directory). It does no I/O — directories are created lazily on first
 // Write, so a read-only run that never indexes leaves no cache dir.
-func newVecCache(ops memops.MemoryOps, embedder model.Embedder, dir string) *vecCache {
-	return &vecCache{ops: ops, embedder: embedder, dir: dir}
+func newVecCache(ops memops.MemoryOps, embedder model.Embedder, key embeddingKey, dir string) *vecCache {
+	return &vecCache{ops: ops, embedder: embedder, key: key, dir: dir}
 }
 
 // vecFile is one thread's persisted vectors plus the content-hash staleness
@@ -102,9 +104,18 @@ type manifestEntry struct {
 	ChunkCount int    `json:"chunk_count"`
 }
 
-// manifest is the [derived] thread_id → entry roll-up.
+// embeddingKey is the embedding model reference and requested vector length
+// (0: the model's own) a cache's vectors came from.
+type embeddingKey struct {
+	Model        string `json:"model"`
+	VectorLength int    `json:"vector_length"`
+}
+
+// manifest is the [derived] thread_id → entry roll-up. A nil Embedding is a
+// manifest that records no key.
 type manifest struct {
-	Threads map[string]manifestEntry `json:"threads"`
+	Embedding *embeddingKey            `json:"embedding,omitempty"`
+	Threads   map[string]manifestEntry `json:"threads"`
 }
 
 // contentHash is the staleness key: a hex SHA-256 of the exact text fed to
@@ -144,11 +155,14 @@ func (c *vecCache) loadManifest() (manifest, error) {
 	return m, nil
 }
 
-// saveManifest writes the manifest, creating the cache dir if needed.
+// saveManifest writes the manifest, recording the cache's embedding key and
+// creating the cache dir if needed.
 func (c *vecCache) saveManifest(m manifest) error {
 	if err := os.MkdirAll(c.dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir cache: %w", err)
 	}
+	key := c.key
+	m.Embedding = &key
 	b, err := json.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("marshal manifest: %w", err)
@@ -192,6 +206,9 @@ func (c *vecCache) loadVecFile(threadID string) (*vecFile, error) {
 //     not total-chunk count (AC4).
 //   - FULL MISS (no manifest entry / no .vec): embed from scratch and persist.
 //
+// A manifest that records no embedding key, or another one, discards the
+// whole cache first, so every thread is a FULL MISS.
+//
 // On a warm cache (the steady state) the changed set is small, so the pass
 // is O(changed) embed calls regardless of how many threads or chunks exist.
 //
@@ -205,6 +222,11 @@ func (c *vecCache) Reconcile(ctx context.Context) (snap *indexSnapshot, missed i
 	m, err := c.loadManifest()
 	if err != nil {
 		return nil, 0, err
+	}
+	if m.Embedding == nil || *m.Embedding != c.key {
+		if m, err = c.discard(); err != nil {
+			return nil, 0, err
+		}
 	}
 
 	snap = emptySnapshot()
@@ -242,6 +264,22 @@ func (c *vecCache) Reconcile(ctx context.Context) (snap *indexSnapshot, missed i
 		}
 	}
 	return snap, missed, nil
+}
+
+// discard removes every per-thread sidecar (.vec and .tree alike) and saves
+// an empty manifest recording the cache's embedding key: vectors from another
+// model or length cannot be compared with the configured one's.
+func (c *vecCache) discard() (manifest, error) {
+	if err := os.RemoveAll(c.threadsDir()); err != nil {
+		return manifest{}, fmt.Errorf("discard cache threads: %w", err)
+	}
+	m := manifest{Threads: map[string]manifestEntry{}}
+	c.manifestMu.Lock()
+	defer c.manifestMu.Unlock()
+	if err := c.saveManifest(m); err != nil {
+		return manifest{}, err
+	}
+	return m, nil
 }
 
 // errThreadEmbed marks a reconcile error as the embedder's, not the store's.

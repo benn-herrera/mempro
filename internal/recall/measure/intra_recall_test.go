@@ -47,7 +47,7 @@ func TestService_NilEmbedder_ByteIdenticalSymbolic(t *testing.T) {
 	ops, _ := newRecallHome(t)
 	seedThread(t, ops, "thr_1", []string{"alpha", "beta", "gamma", "delta"}, "alpha beta gamma delta\n")
 
-	svc := measure.NewService(ops, nil)
+	svc := measure.NewService(ops, nil, "", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestService_IndexerEnqueueSwap(t *testing.T) {
 		"## Turn 2\nglacier moraine sediment erosion\n",
 		"## Turn 3\nenzyme catalysis substrate kinetics\n")
 
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestService_EngagedBypassBelowCoarse(t *testing.T) {
 	// A second, unrelated thread so the coarse tier is non-trivial.
 	seedThread(t, ops, "thr_2", []string{"thr_2"}, "neutrino oscillation flavor lepton\n")
 
-	svc := measure.NewService(ops, model.NewMockEmbedder())
+	svc := measure.NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 	if err := svc.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}

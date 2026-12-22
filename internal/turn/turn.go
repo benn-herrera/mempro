@@ -278,7 +278,7 @@ func NewState(ops memops.MemoryOps, project memops.ProjectMeta, client model.Cli
 		staging:       newStagingBuffer(),
 		// Default to symbolic-only recall; callers with an embedding
 		// provider replace this with an embedding-enabled Service.
-		Recaller: measure.NewService(ops, nil),
+		Recaller: measure.NewService(ops, nil, "", 0),
 	}
 	for _, opt := range opts {
 		opt(s)

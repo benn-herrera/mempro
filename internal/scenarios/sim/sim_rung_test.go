@@ -137,7 +137,7 @@ type rungReport struct {
 // harness keeps the symbolic-only default recaller, and the run is
 // byte-for-byte a mock rung with no embedder. The live-embedding path
 // (TestSim under -sim.live-embedding) passes a factory that builds
-// measure.NewService(ops, embedder); the harness installs it, Prepares the
+// measure.NewService(ops, embedder, model, length); the harness installs it, Prepares the
 // index, and keeps it current via the per-thread-creation AddThread seam.
 //
 // oracleBlind is the inference-in-loop guard. When true (set

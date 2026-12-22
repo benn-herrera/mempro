@@ -20,7 +20,7 @@ func newLifecycleService(t *testing.T) *Service {
 		ID: "thr_1", Project: "prj_1", Anchors: []string{"thr_1"}, Summary: "thr_1",
 		State: memops.ThreadActive, Created: ts, LastEngaged: ts, StateChanged: ts, TurnCount: 1,
 	}, nil)
-	return NewService(ops, model.NewMockEmbedder())
+	return NewService(ops, model.NewMockEmbedder(), "test/mock", 0)
 }
 
 // TestEnqueueFlush_AfterClose is the guard that an enqueue arriving after

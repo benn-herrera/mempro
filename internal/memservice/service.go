@@ -207,7 +207,7 @@ func (s *Service) indexRecall(ctx context.Context) bool {
 	if r != nil {
 		return r.CatchUp(ctx) > 0
 	}
-	r = measure.NewService(s.ops, hostEmbedder{s.host})
+	r = measure.NewService(s.ops, hostEmbedder{s.host}, s.embedding.Model, s.embedding.VectorLength)
 	if err := r.Prepare(ctx); err != nil {
 		_ = r.Close()
 		_ = s.ops.Log(ctx, memops.LogCategoryRecall, "index-error", "prepare: "+memops.SanitizeDetail(err.Error()))

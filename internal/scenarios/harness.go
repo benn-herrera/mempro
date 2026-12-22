@@ -563,7 +563,7 @@ type Scenario struct {
 	// so every existing scenario is unaffected.
 	//
 	// This is the embedding-in-loop seam: the live-sim path passes a
-	// factory that builds measure.NewService(ops, embedder). A recaller that
+	// factory that builds measure.NewService(ops, embedder, model, length). A recaller that
 	// also satisfies the threadIndexer interface (measure.Service does) gets
 	// per-thread-creation index upkeep wired automatically — see runStep.
 	Recaller func(ops memops.MemoryOps) measure.Recaller

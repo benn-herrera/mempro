@@ -101,7 +101,7 @@ func TestSnapshotImmutability(t *testing.T) {
 // nil-embedder Service starts no goroutine (jobs/indexerDone stay nil),
 // EnqueueFlush is a no-op, and Close is a clean no-op.
 func TestNilEmbedder_NoIndexerGoroutine(t *testing.T) {
-	s := NewService(nil, nil)
+	s := NewService(nil, nil, "", 0)
 	if err := s.Prepare(context.Background()); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}

@@ -46,6 +46,12 @@ func (r *recordingOps) Log(ctx context.Context, category, action, details string
 	return r.MemoryOps.Log(ctx, category, action, details)
 }
 
+// RecallCacheDir exposes the wrapped store's recall cache, so recall in the
+// harness runs on the persisted cache as it does over the bare store.
+func (r *recordingOps) RecallCacheDir() string {
+	return r.MemoryOps.(interface{ RecallCacheDir() string }).RecallCacheDir()
+}
+
 func (r *recordingOps) CommitTurn(ctx context.Context, turnID, reason string) error {
 	if r.failCommit {
 		return errors.New("commit failed")
@@ -89,6 +95,13 @@ func newHarness(t *testing.T) *harness {
 func newEmbeddingHarness(t *testing.T, embedding Embedding) *harness {
 	t.Helper()
 	ops, storeDir := memopstest.Open(t)
+	return newEmbeddingHarnessOn(t, embedding, ops, storeDir)
+}
+
+// newEmbeddingHarnessOn is newEmbeddingHarness over the store ops, opened
+// in storeDir.
+func newEmbeddingHarnessOn(t *testing.T, embedding Embedding, ops memops.MemoryOps, storeDir string) *harness {
+	t.Helper()
 	rec := &recordingOps{MemoryOps: ops}
 	svc := New(rec, embedding, DefaultAddr)
 	h := &harness{t: t, svc: svc, h: svc.Handler(), rec: rec, storeDir: storeDir, dir: t.TempDir(), load: "load-1"}

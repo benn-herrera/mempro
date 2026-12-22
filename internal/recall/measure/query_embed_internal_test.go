@@ -26,7 +26,7 @@ func (r *queryRecorder) EmbedQuery(ctx context.Context, texts []string) ([][]flo
 func TestQueryEmbedKeepsNewestText(t *testing.T) {
 	ops, _ := memopstest.Open(t)
 	emb := &queryRecorder{MockEmbedder: *model.NewMockEmbedder()}
-	svc := NewService(ops, emb)
+	svc := NewService(ops, emb, "test/mock", 0)
 
 	const newest = "the newest delta."
 	query := strings.Repeat("é", maxQueryEmbedChars) + newest

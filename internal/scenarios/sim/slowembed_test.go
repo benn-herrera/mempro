@@ -87,7 +87,7 @@ func TestSimSlowEmbedder_DeadZoneWidenedBand(t *testing.T) {
 	ops, _ := memopstest.Open(t)
 
 	slow := newSlowEmbedder(model.NewMockEmbedder())
-	s := measure.NewService(ops, slow)
+	s := measure.NewService(ops, slow, "test/mock", 0)
 	// Prepare on the EMPTY store: no threads to embed, so no gated batch — the
 	// warm build is a no-op and the indexer starts clean. This is what lets the
 	// lag survive: the thread is seeded AFTER Prepare, so its scrolled-out tail is
