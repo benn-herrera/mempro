@@ -292,7 +292,7 @@ log shows `withheldRemaining: "none"` once all of them are. Contract and open it
 |---|---|---|
 | `$MEMPRO_HOME` (default `~/.mempro/`) | the memory store; no settings file | `mempro init` creates it; the service writes it |
 | `plugins/mempro/index.ts` under opencode's global config directory | the plugin | `mempro init` |
-| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` and `[store]` | you; `init` does not write it yet |
+| `~/.config/mempro/config.toml` | mempro's own settings, such as `[embedding]` | you; `init` does not write it yet |
 | opencode config (global or a project's `opencode.json`) | providers, models, `limit` and `capabilities` | you |
 
 Contract: [`SPEC.md`](SPEC.md) §8.1, §8.2.2 and §2.1; [`ARCHITECTURE.md`](ARCHITECTURE.md) "One
@@ -416,17 +416,6 @@ The memory store is one SQLite database file, `mempro.db`, under `~/.mempro/`. O
 directory with `$MEMPRO_HOME`, set for `init`, `serve` and the plugin's service alike so all use
 one store; `--home` is a per-invocation testing override, not a setting to rely on.
 The tree: [`ARCHITECTURE.md`](ARCHITECTURE.md) "Store directory layout"; outcomes: [`SPEC.md`](SPEC.md) §2.
-
-### Backend
-
-SQLite is the only backend, so `[store] backend` in `~/.config/mempro/config.toml` need not be
-set. Set, it takes one value, `"sqlite"`; any other value makes `init`, `serve` and every verb
-refuse to open the store, naming the value ([`SPEC.md`](SPEC.md) §8.2.2).
-
-```toml
-[store]
-backend = "sqlite"
-```
 
 ## Crash Recovery
 
