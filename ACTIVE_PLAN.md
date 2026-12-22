@@ -304,6 +304,9 @@ before it has landed.
   being edited, so find it by the search); the sentence runs onto the next line.
 - **Scope:** `ROADMAP.md` (the B21 sentence; the retired ticket). The stage `../mempro-test/recall-test/`
   is outside the repository and is not committed.
+- **User direction:** step 1's recall session ran and graded FAIL (rollover): the chat model
+  emitted no topic tag, so `thr_1` never left the active set. Topic tagging is replaced by ROADMAP
+  A13, so the run is not repeated and does not gate P5. Step 2 reads that run's stage as it stands.
 - **Parts, in order:**
   1. The session runs `tools/test/recall-session.md` itself, end to end on stage `recall-test`.
      Its grade step, `just session-grade-recall recall-test`, must exit 0. **Stop** on a FAIL or a
@@ -325,8 +328,10 @@ before it has landed.
 ## P6 Post-plan review
 
 - **Lifetime:** persistent. **Rating:** expert.
-- **Before the reviewers start:** `just DURATION=1d sim-fidelity`, into its log. A non-zero exit is
-  a stop and a finding of this review; the report quotes the log's first failing line.
+- **User direction:** no `sim-fidelity` run. A finding about topic tagging, thread lifecycle or
+  thread switching, or how the model makes memory choices, is out of scope: ROADMAP A13 replaces
+  that system. The review document lists such findings under their own heading and drafts no item
+  from them.
 - **Scope:** the post-plan reviewers review the diff `c43caa0..HEAD` (`c43caa0` is the ROADMAP
   commit just before this plan's commits), given the project documents
   and the design, not this plan:

@@ -479,11 +479,13 @@ index exposed upstream. (SPEC §1.5; ARCHITECTURE "Ordering and correlation".)
 ### B21. The embedding query runs on the composition's critical path.
 With embedding available, each composition waits up to 2 seconds for its query vector
 (`internal/memservice/hostchannel.go` `queryTimeout`) while holding the service lock that every
-plugin call takes. In the first demo run every query timeout was a reply wait, clustered with chat
-generation on the same local inference server. Candidate: embed the query off the critical path
-and compose with a vector one step behind, which may need SPEC §3.4 wording. Re-measure the
-2-second bound from the `recall.query-embed` lines (`ms=`, `outcome=`) first. (SPEC §3.4;
-ARCHITECTURE "Model access and inference telemetry".)
+plugin call takes. Candidate: embed the query off the critical path
+and compose with a vector one step behind, which may need SPEC §3.4 wording. With chat and
+embedding on separate hosts, query embeds made while a chat exchange was in flight stayed within the
+2-second bound (10 embeds, median 379 ms, max 527 ms, none failed); outside a chat exchange, 14 of
+33 failed at the bound (median 582 ms, max 2002 ms), the query competing with the service's own
+background index batches on the embedding host. (SPEC §3.4; ARCHITECTURE "Model access and
+inference telemetry".)
 
 ### B22. Turn close and the day rollover run inside the next prompt's hook RPC.
 Closing the previous turn (its commit and the working-set save) and the day rollover
@@ -562,16 +564,13 @@ cost grows with the archive. Add a depth
 option, a quick structural pass by default and the archive re-hash on request, when
 `mempro verify` becomes slow in use or when `Verify` joins a per-start or per-day path.
 
-### Embedding model: Qwen3-VL-Embedding-8B.
-A multimodal embedding model, served on the inference host and confirmed there to embed text and
-images. Its vector space is incompatible with the current model's, so the switch is one-way: every
-existing vector is re-embedded. Taken up after "The recall cache does not record its embedding
-model." lands. The switch re-runs the live recall session
-(`tools/test/recall-session.md`) on the new model to recalibrate recall's acceptance thresholds,
-and measures query-embedding latency against chat generation on the shared host, where query
-embeds already time out. Text recall only: matching on images needs image parts captured from
-opencode and an embed route that carries them, a separate design. (SPEC §3.4; ARCHITECTURE "Recall
-paths (four, ordered by cost)".)
+### Recall does not match on images.
+Recall matches text only, so an image the user shows ("does this graph ring a bell") recalls
+nothing. The live embedding model, Qwen3-VL-Embedding-8B, embeds text and images in one space.
+Image recall needs image parts captured from opencode messages, an embed route through the host
+that carries images, and an image used as the query against all stored vectors. Open: whether the
+store keeps an image's bytes, or a reference to it plus its vector. (SPEC §3.4; ARCHITECTURE
+"Recall paths (four, ordered by cost)".)
 
 ### Project metadata's `thread_count` is never written.
 `memops.ProjectMeta.ThreadCount` is
