@@ -736,6 +736,11 @@ session-carries NAME *ARGS:
 session-history NAME *ARGS:
     @{{ STAGED_SESSION }} history "$@"
 
+# Write recall.query-embed latency, classed by whether a chat exchange was in flight, to evidence/.
+[positional-arguments]
+session-query-embed-latency NAME:
+    @{{ STAGED_SESSION }} query-embed-latency "$@"
+
 # Print a recall-session prompt's exact text (tools/test/recall-session.md).
 [positional-arguments]
 session-recall-prompt ID:

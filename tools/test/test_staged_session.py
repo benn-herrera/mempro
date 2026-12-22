@@ -1,6 +1,7 @@
 """Tests for the staged-session readers, against one probe turn's real records
 (tools/test/testdata/staged_session/probe) and small synthetic inputs."""
 
+import io
 import json
 import os
 import shutil
@@ -238,6 +239,39 @@ class LedgerAndWaitTest(TempStage):
         self.assertEqual((result["closed"], result["responses"], result["active_threads"]), (True, 2, ["thr_1"]))
         turn = ss.read_turn(self.stage, ss.read_ledger(self.stage), 0)
         self.assertEqual((turn.active_threads, turn.active_source), (["thr_1"], "at turn close"))
+
+
+class QueryEmbedLatencyTest(TempStage):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.stage.mempro_home / "logs").mkdir(parents=True)
+        self.stage.capture.mkdir()
+
+    def write_capture(self, stem: str, *, path: str, time: str, duration_ms: int) -> None:
+        request = {"seq": int(stem), "time": time, "method": "POST", "path": path, "body": {"messages": []}}
+        (self.stage.capture / f"{stem}.request.json").write_text(json.dumps(request), encoding="utf-8")
+        meta = {"status": 200, "headers": {}, "duration_ms": duration_ms}
+        (self.stage.capture / f"{stem}.response.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    def test_classes_lines_by_chat_exchange_in_flight(self) -> None:
+        # Chat window 18:00:04Z-18:00:07Z; the first line, at 10:00:05-08:00, falls inside it only
+        # when its offset is applied and the response's duration counts.
+        self.write_capture("0001", path="/v1/chat/completions", time="2026-12-19T18:00:04.000000Z", duration_ms=3000)
+        (self.stage.mempro_home / "logs" / "2026-12-19.log").write_text(
+            "2026-12-19T10:00:05-08:00 recall.query-embed ms=900 outcome=ok\n"
+            "2026-12-19T10:00:06-08:00 context.modified source=model.response bytes=1\n"
+            "2026-12-19T10:00:20-08:00 recall.query-embed ms=1500 outcome=ok\n"
+            "2026-12-19T10:00:30-08:00 recall.query-embed ms=2000 outcome=failed\n",
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": str(self.stage.root.parent)}), \
+                patch("sys.stdout", new_callable=io.StringIO):
+            self.assertEqual(ss.main(["query-embed-latency", self.stage.root.name]), 0)
+        written = json.loads((self.stage.evidence / "query-embed-latency.json").read_text(encoding="utf-8"))
+        self.assertEqual(written, {
+            "during_chat": {"count": 1, "median_ms": 900, "max_ms": 900, "failed": 0},
+            "outside_chat": {"count": 2, "median_ms": 1750, "max_ms": 2000, "failed": 1},
+        })
 
 
 if __name__ == "__main__":

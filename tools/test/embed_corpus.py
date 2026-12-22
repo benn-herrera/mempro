@@ -22,9 +22,9 @@ Stdlib only (CONVENTIONS.md auxiliary-script constraint): urllib for HTTP.
 
 Stored side = article text (truncated to the model's context), not the
 5-anchor set: embeddings need real text, and the article is the
-realistic thread substrate. Qwen3-Embedding prompt format is applied:
-documents are embedded with no prefix; queries are embedded as
-`Instruct: <task>\nQuery: <query>`.
+realistic thread substrate. Documents are embedded with no prefix;
+queries take the prefix internal/prompt/embedding-query-instructions.json
+gives the model, as the memory service's recall queries do.
 """
 
 import argparse
@@ -46,9 +46,21 @@ DEFAULT_ENDPOINT = "http://reaper.local:4000/v1/embeddings"
 DEFAULT_MODEL = "Qwen3-Embedding-8B"
 DEFAULT_MAX_CHARS = 28000  # keep article text within the model context
 BATCH = 32
-QUERY_INSTRUCTION = (
-    "Instruct: Given a search query, retrieve the passage it is about\nQuery: "
+# Shared with the memory service (internal/prompt/embedquery.go), so the sweep embeds queries as
+# recall does.
+QUERY_INSTRUCTIONS = json.loads(
+    (REPO_ROOT / "internal" / "prompt" / "embedding-query-instructions.json").read_text(encoding="utf-8")
 )
+
+
+def query_text(model: str, query: str) -> str:
+    """The query as `model` receives it: behind the prefix of the first instruction whose match
+    the lowercased model reference contains, or unchanged when none matches."""
+    ref = model.lower()
+    for entry in QUERY_INSTRUCTIONS:
+        if entry["match"] in ref:
+            return entry["prefix"] + query
+    return query
 
 
 def slug(title):
@@ -80,11 +92,11 @@ def embed_batch(endpoint, model, texts, retries=2):
             raise RuntimeError(f"embeddings request failed: {exc}") from exc
 
 
-def embed_all(endpoint, model, items, prefix):
+def embed_all(endpoint, model, items):
     """Embed a list of (key, text) pairs; return {key: vector}."""
     out = {}
     keys = [k for k, _ in items]
-    texts = [prefix + t for _, t in items]
+    texts = [t for _, t in items]
     for i in range(0, len(texts), BATCH):
         batch = texts[i : i + BATCH]
         vecs = embed_batch(endpoint, model, batch)
@@ -130,7 +142,8 @@ def main(argv):
     parser.add_argument(
         "--no-prefix",
         action="store_true",
-        help="skip the Qwen3-Embedding query instruction (documents take no prefix)",
+        help="skip the query prefix internal/prompt/embedding-query-instructions.json gives "
+        "the model (documents take no prefix)",
     )
     args = parser.parse_args(argv)
 
@@ -142,15 +155,15 @@ def main(argv):
         print("no corpus_queries_m*.json found — run `just recall-corpus-sweep-data`", file=sys.stderr)
         return 1
 
-    doc_prefix = ""
-    qry_prefix = "" if args.no_prefix else QUERY_INSTRUCTION
-
     topic_texts = load_topic_texts(args.max_chars)
     print(f"embedding {len(topic_texts)} topic article texts ...")
-    topics = embed_all(args.endpoint, args.model, sorted(topic_texts.items()), doc_prefix)
+    topics = embed_all(args.endpoint, args.model, sorted(topic_texts.items()))
 
     print(f"embedding {len(query_texts)} distinct query strings ...")
-    queries = embed_all(args.endpoint, args.model, sorted(query_texts.items()), qry_prefix)
+    query_items = sorted(query_texts.items())
+    if not args.no_prefix:
+        query_items = [(key, query_text(args.model, text)) for key, text in query_items]
+    queries = embed_all(args.endpoint, args.model, query_items)
 
     dim = len(next(iter(topics.values())))
     doc = {

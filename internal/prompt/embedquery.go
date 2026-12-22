@@ -1,18 +1,46 @@
 package prompt
 
-import "strings"
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
 
-// qwen3EmbeddingQueryTask is the task named in a Qwen3-Embedding query instruction.
-const qwen3EmbeddingQueryTask = "Given the current turn of a coding agent's work (the user's request, the agent's latest output and tool results), retrieve records of the agent's past work on the same or a related problem"
+// Test tooling outside Go reads the same file, so the corpus calibration
+// embeds queries as recall does.
+//
+//go:embed embedding-query-instructions.json
+var embeddingQueryInstructionsFile []byte
 
-// EmbeddingQuery returns query as the embedding model modelRef, a
-// reference opaque to the service, should receive a search query. A Qwen3-Embedding
-// model takes a query behind an instruction, in the model card's
-// "Instruct: <task>\nQuery:<query>" form, and a document bare; any other
-// model takes the query unchanged.
-func EmbeddingQuery(modelRef, query string) string {
-	if !strings.Contains(strings.ToLower(modelRef), "qwen3-embedding") {
-		return query
+type embeddingQueryInstruction struct {
+	Match  string `json:"match"`
+	Prefix string `json:"prefix"`
+}
+
+var embeddingQueryInstructions = parseEmbeddingQueryInstructions(embeddingQueryInstructionsFile)
+
+// parseEmbeddingQueryInstructions panics on malformed input: the input is
+// compiled into the binary, so a malformed file is a build defect that every
+// test in this package reports.
+func parseEmbeddingQueryInstructions(data []byte) []embeddingQueryInstruction {
+	var entries []embeddingQueryInstruction
+	if err := json.Unmarshal(data, &entries); err != nil {
+		panic(fmt.Sprintf("embedding-query-instructions.json: %v", err))
 	}
-	return "Instruct: " + qwen3EmbeddingQueryTask + "\nQuery:" + query
+	return entries
+}
+
+// EmbeddingQuery returns query as the embedding model modelRef, a reference
+// opaque to the service, should receive a search query: behind the prefix of
+// the first instruction whose match the lowercased modelRef contains, or
+// unchanged when none matches. Documents always go to the model bare.
+func EmbeddingQuery(modelRef, query string) string {
+	ref := strings.ToLower(modelRef)
+	for _, e := range embeddingQueryInstructions {
+		if strings.Contains(ref, e.Match) {
+			return e.Prefix + query
+		}
+	}
+	return query
 }

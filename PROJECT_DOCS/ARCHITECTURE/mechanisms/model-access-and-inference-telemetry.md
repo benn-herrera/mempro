@@ -35,8 +35,13 @@ reports a reference with no provider portion as `unknown-model`. The plugin call
 `experimental.generate.embed` with the provider and model, the request's texts, its purpose
 (`query` or `document`), and `dimensions` where a vector length was named. The OpenAI-compatible
 embeddings protocol drops the purpose, so a query to a model that wants a query instruction
-(Qwen3-Embedding) carries mempro's instruction in its text; the instruction lives with the memory
-prompts in `internal/prompt` (see "Isolating the model-family surface").
+(Qwen3-Embedding, Qwen3-VL-Embedding) carries mempro's instruction in its text; the instruction lives with the memory
+prompts in `internal/prompt` (see "Isolating the model-family surface"), in
+`embedding-query-instructions.json`: each entry names a text that a model reference, lowercased,
+contains, and the prefix a query to that model takes. The first entry that matches applies; a
+model no entry matches takes the query unchanged. The corpus calibration script
+(`tools/test/embed_corpus.py`) reads the same file, so the calibration sweep embeds queries as
+recall does.
 
 - **Readiness.** opencode loads its configured providers after a plugin's setup, so the plugin
   attaches to the channel once its opencode offers `experimental.generate.embed`; it then waits up

@@ -16,7 +16,9 @@ The driver keeps a turn ledger, `ledger.jsonl`, one line per prompt sent:
 `ledger-add` writes a line, taking the baselines (`mark`) at that moment, so it runs just
 before the prompt is sent. A turn's records are those between its mark and the next entry's.
 `wait-turn` waits for the newest entry's turn to close and writes the active set at that
-moment to `evidence/turn-<k>.close.json`.
+moment to `evidence/turn-<k>.close.json`. `query-embed-latency` writes its summary to
+`evidence/query-embed-latency.json`; it reads each capture's NNNN.response.meta.json
+`duration_ms` beside the request's `time`.
 
 Stdlib only; Python 3.12 floor.
 """
@@ -26,11 +28,13 @@ import json
 import os
 import re
 import sqlite3
+import statistics
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -614,6 +618,52 @@ def wait_turn(stage: Stage, *, timeout_s: float, settle_s: float) -> dict:
     }
 
 
+# ---- query-embed latency ----
+
+
+def chat_windows(stage: Stage) -> list[tuple[datetime, datetime]]:
+    """Each chat exchange's span: its request `time` to that plus its response's `duration_ms`.
+    An exchange the relay recorded no response for has no span."""
+    windows = []
+    for path in sorted(stage.capture.glob("*.request.json"), key=capture_number):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        meta = path.with_name(path.name.removesuffix(".request.json") + ".response.meta.json")
+        if not Capture(capture_number(path), record.get("path", ""), record.get("body")).is_chat or not meta.is_file():
+            continue
+        start = datetime.fromisoformat(record["time"])
+        duration_ms = json.loads(meta.read_text(encoding="utf-8"))["duration_ms"]
+        windows.append((start, start + timedelta(milliseconds=duration_ms)))
+    return windows
+
+
+def chat_in_flight(at: datetime, windows: list[tuple[datetime, datetime]]) -> bool:
+    return any(start <= at <= end for start, end in windows)
+
+
+def latency_summary(samples: list[tuple[int, str]]) -> dict:
+    times = [ms for ms, _ in samples]
+    return {
+        "count": len(samples),
+        "median_ms": statistics.median(times) if times else None,
+        "max_ms": max(times, default=None),
+        "failed": sum(outcome == "failed" for _, outcome in samples),
+    }
+
+
+def query_embed_latency(lines: list[str], windows: list[tuple[datetime, datetime]]) -> dict:
+    """The log's `recall.query-embed` lines, classed by whether a chat exchange was in flight at
+    the line's timestamp, as count, median and maximum `ms` and `outcome=failed` count per class."""
+    classes: dict[str, list[tuple[int, str]]] = {"during_chat": [], "outside_chat": []}
+    for line in lines:
+        if line_event(line) != "recall.query-embed":
+            continue
+        fields = dict(re.findall(r"(\w+)=(\S+)", line))
+        at = datetime.fromisoformat(line.split(" ", 1)[0])
+        key = "during_chat" if chat_in_flight(at, windows) else "outside_chat"
+        classes[key].append((int(fields["ms"]), fields.get("outcome", "")))
+    return {name: latency_summary(samples) for name, samples in classes.items()}
+
+
 def poll(check: Callable[[], dict | None], timeout_s: float) -> dict | None:
     deadline = time.monotonic() + timeout_s
     while True:
@@ -712,6 +762,15 @@ def cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_query_embed_latency(args: argparse.Namespace) -> int:
+    stage = stage_for(args.name)
+    result = query_embed_latency(read_log(stage), chat_windows(stage))
+    stage.evidence.mkdir(exist_ok=True)
+    (stage.evidence / "query-embed-latency.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    emit(result)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -746,6 +805,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--regex", action="store_true", help="TEXT is a Python regular expression, matched per line")
     with_entry(p)
     with_entry(command("history", cmd_history, "HISTORY(turn): the history slot of the turn's first composed request."))
+    command("query-embed-latency", cmd_query_embed_latency,
+            "Write recall.query-embed latency, classed by whether a chat exchange was in flight, "
+            "to evidence/query-embed-latency.json.")
     return parser
 
 

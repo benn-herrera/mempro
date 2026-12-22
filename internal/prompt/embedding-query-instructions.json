@@ -1,0 +1,10 @@
+[
+  {
+    "match": "qwen3-embedding",
+    "prefix": "Instruct: Given the current turn of a coding agent's work (the user's request, the agent's latest output and tool results), retrieve records of the agent's past work on the same or a related problem\nQuery:"
+  },
+  {
+    "match": "qwen3-vl-embedding",
+    "prefix": "Instruct: Given the current turn of a coding agent's work (the user's request, the agent's latest output and tool results), retrieve records of the agent's past work on the same or a related problem\nQuery:"
+  }
+]
