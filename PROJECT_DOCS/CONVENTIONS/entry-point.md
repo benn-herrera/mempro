@@ -7,6 +7,7 @@ Must-see:
 - No consumer-facing behaviors or outcomes are designed here – that belongs to SPEC
 - No project mechanisms or code structure are put forth – that belongs to ARCHITECTURE
 - Always read [Two gates](build-test/two-gates-do-not-conflate-them.md) before choosing a gate check
+- A question re-asked is reopened in zed, not retyped: [Pending questions](house-rules-for-agents/pending-questions.md)
 
 Contents:
 
@@ -28,4 +29,5 @@ Contents:
   - [opencode clone: referent only](house-rules-for-agents/opencode-clone-referent-only.md)
   - [Spawned processes: verified dead](house-rules-for-agents/spawned-processes-verified-dead.md)
   - [Test-cache hygiene](house-rules-for-agents/test-cache-hygiene.md)
+  - [Pending questions](house-rules-for-agents/pending-questions.md)
 - [Document conventions](document-conventions.md)

@@ -9,3 +9,4 @@ Contents:
 - [opencode clone: referent only](opencode-clone-referent-only.md)
 - [Spawned processes: verified dead](spawned-processes-verified-dead.md)
 - [Test-cache hygiene](test-cache-hygiene.md)
+- [Pending questions](pending-questions.md)
