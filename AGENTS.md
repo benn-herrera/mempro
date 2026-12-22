@@ -184,6 +184,13 @@ changes cannot be seen at its source or corrected there.
 
  <!-- ^^^-devpro do not edit at or between marker lines. devpro-^^^ -->
 
+## Live-session stages
+
+The one exception to *Scratch space*: a live-session stage and the project it stages go in
+`../mempro-test/`, the directory beside the repository (the justfile's `STAGE_ROOT`), so that no
+instruction or opencode configuration file of the repository's lies above a stage. All other
+scratch stays in `.devpro-temp/`.
+
 Must-see:
 
 - Each PROJECT_DOCS/ subtree entry point has a "Must-see:" section for critical content before any H2 or 'Contents:'

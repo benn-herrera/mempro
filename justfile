@@ -572,13 +572,19 @@ integration-test: build
 recall-returns-evicted-thread: build
     {{ LIVE_ENV }} MEMPRO_LIVE_TESTS=1 go test ./internal/memservice -run '^TestRecallReturnsEvictedThread_Live$' -count=1 -v -timeout {{ GOTESTTIMEOUT }}
 
-# Wipes and restages .devpro-temp/NAME/; fails, not skips, when the chat endpoint LIVE_ENV
+# Live-session stages sit beside the repository, never inside it, so no instruction or
+# opencode configuration file of the repository's lies above a stage. Built from
+# parent_directory, not "..": the preflight compares opencode's reported paths to it as text.
+STAGE_ROOT := parent_directory(justfile_directory()) / "mempro-test"
+
+# Wipes and restages STAGE_ROOT/NAME/; fails, not skips, when the chat endpoint LIVE_ENV
 # names or the embedding endpoint LIVE_EMBEDDING_URL is unreachable, or the staged opencode
 # loads config from outside the stage.
 # Not part of `just test`.
-[doc("Stage a contained opencode + mempro environment under .devpro-temp/NAME/ for a tmux-driven live session")]
+[doc("Stage a contained opencode + mempro environment under ../mempro-test/NAME/ for a tmux-driven live session")]
 stage-integration-test NAME: build
     {{ LIVE_EMBEDDING_KEY_READ }} {{ LIVE_ENV }} \
+      MEMPRO_STAGE_ROOT={{ quote(STAGE_ROOT) }} \
       MEMPRO_LIVE_EMBEDDING_PROVIDER={{ quote(LIVE_EMBEDDING_PROVIDER) }} \
       MEMPRO_LIVE_EMBEDDING_URL={{ quote(LIVE_EMBEDDING_URL) }} \
       tools/test/stage-integration-test.sh {{ quote(NAME) }}
@@ -590,7 +596,7 @@ stage-integration-test NAME: build
 stage-tmux-up NAME:
     #!/usr/bin/env bash
     set -euo pipefail
-    stage={{ quote(justfile_directory() / ".devpro-temp" / NAME) }}
+    stage={{ quote(STAGE_ROOT / NAME) }}
     name={{ quote(NAME) }}
     if [[ "$(uname -s)" != Darwin ]]; then
       printf 'stage-tmux-up: macOS only: it launches tmux through Terminal (open, osascript) for its Local Network permission\n' >&2
@@ -637,11 +643,53 @@ stage-tmux-up NAME:
       osascript -e 'quit app "Terminal"'
     fi
 
+# Pane processes are tmux's children, not this recipe's, so they are collected by pid (each
+# pane's process and its descendants) before the server goes, then checked for exit by pid.
+[doc("End stage NAME's tmux server and every process its panes started; fail listing any still alive after 10s")]
+stage-tmux-down NAME:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name={{ quote(NAME) }}
+    if ! panes="$(tmux -L "${name}" list-panes -a -F '#{pane_pid}' 2>&1 < /dev/null)"; then
+      if [[ "${panes}" == *"no server running"* || "${panes}" == *"error connecting to"* ]]; then
+        printf 'stage-tmux-down: no tmux server on socket %s\n' "${name}" >&2
+        exit 0
+      fi
+      printf 'stage-tmux-down: %s\n' "${panes}" >&2
+      exit 1
+    fi
+    pids=()
+    # Unquoted on purpose: split the newline-separated pid list; pids are digits, so no globbing.
+    queue=(${panes})
+    while (( ${#queue[@]} > 0 )); do
+      pid="${queue[0]}"
+      queue=("${queue[@]:1}")
+      pids+=("${pid}")
+      if children="$(pgrep -P "${pid}")"; then
+        queue+=(${children})
+      else
+        status=$?
+        # pgrep exits 1 when nothing matches; anything above is its own failure.
+        (( status == 1 )) || exit "${status}"
+      fi
+    done
+    tmux -L "${name}" kill-server < /dev/null
+    for _ in $(seq 20); do
+      alive=()
+      for pid in "${pids[@]}"; do
+        if kill -0 "${pid}" 2>/dev/null; then alive+=("${pid}"); fi
+      done
+      if (( ${#alive[@]} == 0 )); then exit 0; fi
+      sleep 0.5
+    done
+    printf 'stage-tmux-down: still alive 10s after killing tmux server %s: %s\n' "${name}" "${alive[*]}" >&2
+    exit 1
+
 # The session-* recipes read a stage while a live session runs against it; each takes the
 # stage NAME and passes the rest through (`just session-turn NAME --help`). The ledger
 # protocol and the files read are in the docstring of tools/test/staged_session.py.
-STAGED_SESSION := "PYTHONPATH=. python3 tools/test/staged_session.py"
-RECALL_SESSION := "PYTHONPATH=. python3 tools/test/recall_session.py"
+STAGED_SESSION := "MEMPRO_STAGE_ROOT=" + quote(STAGE_ROOT) + " PYTHONPATH=. python3 tools/test/staged_session.py"
+RECALL_SESSION := "MEMPRO_STAGE_ROOT=" + quote(STAGE_ROOT) + " PYTHONPATH=. python3 tools/test/recall_session.py"
 
 # Print the current baselines: log lines, model.response count, highest capture.
 [positional-arguments]

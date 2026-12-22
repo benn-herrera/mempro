@@ -18,3 +18,4 @@ Contents:
 - [Simulation-harness structure](simulation-harness-structure/index.md)
 - [Event log format](event-log-format.md)
 - [opencode-in-loop harness](opencode-in-loop-harness.md)
+- [Live-session stage](live-session-stage.md)

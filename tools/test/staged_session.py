@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Readers and waits for a live session run against a stage built by
-`just stage-integration-test NAME` (`.devpro-temp/NAME/`).
+`just stage-integration-test NAME` (`../mempro-test/NAME/`, given as `$MEMPRO_STAGE_ROOT/NAME`).
 
 The stage's records, as read here:
   mempro-home/logs/*.log      mempro's log; the day files read in name order as one log
@@ -106,7 +106,10 @@ class Stage:
 
 
 def stage_for(name: str) -> Stage:
-    stage = Stage(REPO / ".devpro-temp" / name)
+    root = os.environ.get("MEMPRO_STAGE_ROOT")
+    if not root:
+        raise StageError("MEMPRO_STAGE_ROOT is unset or empty; run through the justfile's recipes, which set it")
+    stage = Stage(Path(root) / name)
     if not stage.root.is_dir():
         raise StageError(f"no stage at {stage.root}; run `just stage-integration-test {name}`")
     return stage
@@ -715,7 +718,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def command(name: str, handler: Callable[[argparse.Namespace], int], help_text: str) -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=help_text, description=help_text)
-        p.add_argument("name", help="stage name: .devpro-temp/NAME/")
+        p.add_argument("name", help="stage name: $MEMPRO_STAGE_ROOT/NAME/ (../mempro-test/NAME/)")
         p.set_defaults(handler=handler)
         return p
 

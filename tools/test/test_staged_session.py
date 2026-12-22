@@ -2,11 +2,13 @@
 (tools/test/testdata/staged_session/probe) and small synthetic inputs."""
 
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.test import staged_session as ss
 
@@ -43,6 +45,27 @@ class TempStage(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+
+class StageForTest(TempStage):
+    def setUp(self) -> None:
+        super().setUp()
+        self.stage.root.mkdir()
+
+    def test_resolves_name_under_stage_root(self) -> None:
+        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": self.tmp.name}):
+            self.assertEqual(ss.stage_for("stage").root, self.stage.root)
+
+    def test_unset_root_raises_naming_variable(self) -> None:
+        with patch.dict(os.environ):
+            os.environ.pop("MEMPRO_STAGE_ROOT", None)
+            with self.assertRaisesRegex(ss.StageError, "MEMPRO_STAGE_ROOT"):
+                ss.stage_for("stage")
+
+    def test_empty_root_raises_naming_variable(self) -> None:
+        with patch.dict(os.environ, {"MEMPRO_STAGE_ROOT": ""}):
+            with self.assertRaisesRegex(ss.StageError, "MEMPRO_STAGE_ROOT"):
+                ss.stage_for("stage")
 
 
 class ProbeTurnTest(TempStage):

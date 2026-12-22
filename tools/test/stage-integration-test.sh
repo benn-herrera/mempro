@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Stages a contained opencode + mempro environment under .devpro-temp/<name>/ for a
+# Stages a contained opencode + mempro environment under ${MEMPRO_STAGE_ROOT}/<name>/ for a
 # model-in-the-loop session driven through tmux, then preflights it. Run it through
-# `just stage-integration-test <name>`, which supplies the MEMPRO_LIVE_* settings.
+# `just stage-integration-test <name>`, which supplies MEMPRO_STAGE_ROOT (mempro-test/ beside
+# the repository) and the MEMPRO_LIVE_* settings.
 #
 # Contained: opencode's config, data (database, logs), state and cache, and the memory
 # store, live under the stage. HOME is left alone so provider setups that read it keep
@@ -53,6 +54,8 @@ function check_url() {
 function check_inputs() {
   (( $# == 1 )) || die "usage: stage-integration-test.sh NAME"
   [[ "${1}" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "NAME '${1}' must be one path component of [A-Za-z0-9._-] not starting with '.'"
+  # A relative root would resolve from the working directory, putting the stage inside the repository.
+  [[ "${MEMPRO_STAGE_ROOT:-}" == /* ]] || die "MEMPRO_STAGE_ROOT '${MEMPRO_STAGE_ROOT:-}' must be an absolute path; run through just stage-integration-test"
   local var
   for var in MEMPRO_LIVE_URL MEMPRO_LIVE_API_KEY MEMPRO_LIVE_PROVIDER MEMPRO_LIVE_CHAT_MODEL MEMPRO_LIVE_EMBEDDING_MODEL \
     MEMPRO_LIVE_EMBEDDING_PROVIDER MEMPRO_LIVE_EMBEDDING_URL MEMPRO_LIVE_EMBEDDING_API_KEY; do
@@ -397,7 +400,7 @@ function report_agents() {
 
 function main() {
   check_inputs "$@"
-  local stage="${REPO}/.devpro-temp/${1}"
+  local stage="${MEMPRO_STAGE_ROOT}/${1}"
   preflight_endpoint "${MEMPRO_LIVE_URL}" "${MEMPRO_LIVE_API_KEY}" "${MEMPRO_LIVE_CHAT_MODEL}"
   preflight_endpoint "${MEMPRO_LIVE_EMBEDDING_URL}" "${MEMPRO_LIVE_EMBEDDING_API_KEY}" "${MEMPRO_LIVE_EMBEDDING_MODEL}"
   stage_tree "${stage}"

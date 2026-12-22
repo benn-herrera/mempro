@@ -34,7 +34,9 @@ Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
 
 ## Notation
 
-- `NAME` is `recall-test`. The stage is `.devpro-temp/recall-test/` under the repository root.
+- `NAME` is `recall-test`. The stage is `../mempro-test/recall-test/`, beside the repository root
+  (the justfile's `STAGE_ROOT` names `../mempro-test/`). Your own logs stay in `.devpro-temp/`.
+- However the run ends, graded or stopped at any step, it ends with section 7.
 - Run every recipe from the repository root. Shell variables do not survive between your shell
   calls, so give absolute paths or use the recipes.
 - Run every wait recipe (`session-wait-*`) backgrounded and pick up its exit when it arrives. Do
@@ -50,7 +52,7 @@ Do not curl the endpoints or open `opencode.jsonc`: it holds keys.
   A permission request in the TUI during a problem turn: allow it. During the control or recall
   turn: reject it, and write down the turn and the request.
 - A stalled turn (exit 1 from `session-wait-turn`): save a pane capture under
-  `.devpro-temp/recall-test/evidence/`, then go to section 6. This is a **setup** failure.
+  `../mempro-test/recall-test/evidence/`, then go to section 6. This is a **setup** failure.
 
 ## Run
 
@@ -125,18 +127,24 @@ The exit code is the result:
 - 1: FAIL
 - 2: usage error, meaning the grader could not read the stage
 
-The grader writes `.devpro-temp/recall-test/report.md` and `evidence/`. Add a `## Driver notes`
+The grader writes `../mempro-test/recall-test/report.md` and `evidence/`. Add a `## Driver notes`
 section to the end of `report.md` with:
 - every permission request you rejected, and its turn
 - any stalled turn, with its pane capture
 - any step where you stopped early
 
-Then report the verdict and quote the report's first failing check.
+Then go to section 7, and report the verdict and quote the report's first failing check.
 
 A failure's class is the class its check has under *What the grader checks*; the report gives it
 for every check. A run you stopped before grading — staging, `stage-tmux-up`, a readiness wait, a
 send, a stalled turn — is a **setup** failure. A `recall defect: recall on a retire turn` finding
 is reported but does not change the verdict.
+
+### 7. Tear down
+
+Run `just stage-tmux-down recall-test`. It ends the `recall-test` tmux server and every process its
+panes started, and exits 0 when there is no server. A non-zero exit lists the processes still
+alive: quote them in your report.
 
 ## What the grader checks
 

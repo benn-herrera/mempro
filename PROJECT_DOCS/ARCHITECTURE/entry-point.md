@@ -84,6 +84,7 @@ Contents:
     - [Acceptance-run mechanics](testing-as-the-measurement-instrument/simulation-harness-structure/acceptance-run-mechanics.md)
   - [Event log format](testing-as-the-measurement-instrument/event-log-format.md)
   - [opencode-in-loop harness](testing-as-the-measurement-instrument/opencode-in-loop-harness.md)
+  - [Live-session stage](testing-as-the-measurement-instrument/live-session-stage.md)
 - [Deferred work](deferred-work.md)
 - [Anti-patterns to push back on](anti-patterns-to-push-back-on.md)
 - [Document map](document-map.md)

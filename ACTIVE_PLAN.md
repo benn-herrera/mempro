@@ -115,11 +115,6 @@ before it has landed.
   - The four parts' files are disjoint; they may run concurrently. Each part runs only its own
     failure observation below; a failure in another part's test file while the parts run is not a
     finding.
-- **Before any part is dispatched** (the session runs it): with `.opencode/` in place,
-  `MEMPRO_LIVE_CHAT_MODEL=Ornith-1.5-122B just stage-integration-test recall-test`, into
-  `.devpro-temp/embed-switch-stage-integration-test-before.log`. It must exit non-zero on the
-  `preflight_opencode_config` containment check. **Stop** if it exits 0, or if it fails on any
-  other line; the report quotes the line.
 - **Failure before the change completes:**
   - Python part: with the new `test_staged_session.py` test written and `stage_for` unchanged,
     `just py-test` fails it: the set case's root is under `.devpro-temp/`, and the unset and empty

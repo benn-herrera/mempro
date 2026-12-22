@@ -75,6 +75,17 @@ class StageTreeTest(ScratchTest):
         self.assertEqual(kept.read_text(encoding="utf-8"), "kept\n")
 
 
+class CheckInputsTest(ScratchTest):
+    def test_relative_stage_root_is_refused_naming_it(self) -> None:
+        # Fails on a check_inputs that accepts a relative root, which resolves inside the repository.
+        result = subprocess.run(
+            ["bash", "-c", '. "$1"; check_inputs recall-test', "bash", str(SCRIPT)],
+            env={**os.environ, "MEMPRO_STAGE_ROOT": "mempro-test"},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MEMPRO_STAGE_ROOT", result.stderr)
+
+
 class DeclareEmbeddingProviderTest(ScratchTest):
     def setUp(self) -> None:
         super().setUp()

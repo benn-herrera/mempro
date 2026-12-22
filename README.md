@@ -327,7 +327,7 @@ just sim-fidelity         # mock sim compared against the committed baseline (se
 just sim-baseline         # mock sim recorded as the committed baseline
 just sim-completeness-rung  # live-embedder recall-completeness rung
 just sim-tokenceiling-rung  # live-inference whole-request token-ceiling rung
-just stage-integration-test NAME  # stage a contained opencode + mempro under .devpro-temp/NAME/ (see below)
+just stage-integration-test NAME  # stage a contained opencode + mempro under ../mempro-test/NAME/ (see below)
 just sim-shadow-slow-test # opt-in slow sim rungs
 just integration-test     # live reaper endpoint tests (opt-in)
 just recall-madlibs       # regenerate derived query fixtures from committed templates
@@ -354,7 +354,7 @@ The table is not exhaustive: `just` alone lists every recipe with its descriptio
 - **Diagnostic:** `just test-changed` runs only the packages the working tree could affect;
   `just LIST=1 test-changed` prints the selection without running it.
 
-`just stage-integration-test NAME` wipes and restages `.devpro-temp/NAME/` for a live,
+`just stage-integration-test NAME` wipes and restages `../mempro-test/NAME/` (beside the repository) for a live,
 tmux-driven opencode session. Its variables, key files and tmux socket:
 [`tools/test/recall-session.md`](tools/test/recall-session.md).
 
